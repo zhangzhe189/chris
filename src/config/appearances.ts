@@ -9,6 +9,12 @@ export const APPEARANCE_LIST: AppearanceConfig[] = [
     englishName: 'Midnight Glow',
     tagline: '极夜蓝星空、细腻香槟金与纤细螺旋光带',
     available: true,
+    capabilities: {
+      sceneType: 'starlight-tree',
+      supportsBloom: true,
+      supportsHandTracking: true,
+      supportsStarlightSettings: true,
+    },
     previewGradient:
       'radial-gradient(circle at 55% 60%, rgba(216,183,123,0.4) 0%, rgba(20,36,60,0.88) 46%, #050913 100%)',
     swatches: ['#050913', '#14243C', '#D8B77B', '#F5E8CF', '#762C40'],
@@ -111,11 +117,17 @@ export const APPEARANCE_LIST: AppearanceConfig[] = [
     id: 'vintage-noel',
     name: '复古圣诞',
     englishName: 'Vintage Noel',
-    tagline: '墨绿丝绒、暖色烛光、古董金饰与勃艮第丝带',
+    tagline: '冬夜暖炉、写实松树、复古书房与窗外飘雪',
     available: true,
+    capabilities: {
+      sceneType: 'vintage-cabin',
+      supportsBloom: false,
+      supportsHandTracking: false,
+      supportsStarlightSettings: false,
+    },
     previewGradient:
-      'radial-gradient(circle at 55% 60%, rgba(185,151,91,0.42) 0%, rgba(24,61,45,0.9) 46%, #091B15 100%)',
-    swatches: ['#091B15', '#183D2D', '#B9975B', '#E8DCC4', '#681E2B'],
+      'radial-gradient(circle at 50% 58%, rgba(230,155,80,0.44) 0%, rgba(53,35,27,0.92) 50%, #160d09 100%)',
+    swatches: ['#35231B', '#183D2D', '#B9975B', '#E8DCC4', '#681E2B'],
     space: {
       skyZenith: '#091B15',
       skyHorizon: '#183D2D',
@@ -158,12 +170,12 @@ export const APPEARANCE_LIST: AppearanceConfig[] = [
       candleFlicker: true,
     },
     ui: {
-      glassBg: 'rgba(11, 28, 22, 0.78)',
-      glassBorder: 'rgba(185, 151, 91, 0.28)',
-      dockBg: 'rgba(11, 28, 22, 0.64)',
-      dockBorder: 'rgba(185, 151, 91, 0.28)',
+      glassBg: 'rgba(26, 17, 13, 0.80)',
+      glassBorder: 'rgba(185, 151, 91, 0.30)',
+      dockBg: 'rgba(26, 17, 13, 0.66)',
+      dockBorder: 'rgba(185, 151, 91, 0.30)',
       textPrimary: '#E8DCC4',
-      textSecondary: 'rgba(232, 220, 196, 0.64)',
+      textSecondary: 'rgba(232, 220, 196, 0.72)',
       accent: '#B9975B',
       ivory: '#E8DCC4',
       velvetAccent: '#681E2B',
@@ -189,7 +201,7 @@ export const APPEARANCE_LIST: AppearanceConfig[] = [
       polaroidCaptionColor: '#4a3728',
     },
     defaults: {
-      bgColor: '#091B15',
+      bgColor: '#120b08',
       accentColor: '#B9975B',
       particleColor1: '#B9975B',
       particleColor2: '#E8DCC4',
@@ -218,6 +230,12 @@ export const APPEARANCE_LIST: AppearanceConfig[] = [
     englishName: 'Memory Galaxy',
     tagline: '蓝紫星云、玫瑰金微尘、水晶礼盒与多层星轨',
     available: true,
+    capabilities: {
+      sceneType: 'starlight-tree',
+      supportsBloom: true,
+      supportsHandTracking: true,
+      supportsStarlightSettings: true,
+    },
     previewGradient:
       'radial-gradient(circle at 55% 60%, rgba(242,205,160,0.36) 0%, rgba(48,39,80,0.92) 48%, #090B20 100%)',
     swatches: ['#090B20', '#302750', '#C5B3EF', '#F2CDA0', '#F4EFFF'],
@@ -324,6 +342,14 @@ export function getAppearance(id: AppearanceId): AppearanceConfig {
 
 export function loadSavedAppearanceId(): AppearanceId {
   try {
+    if (typeof window !== 'undefined') {
+      const fromUrl = new URLSearchParams(window.location.search).get(
+        'appearance'
+      ) as AppearanceId | null;
+      if (fromUrl && APPEARANCE_LIST.some((a) => a.id === fromUrl && a.available)) {
+        return fromUrl;
+      }
+    }
     const raw = localStorage.getItem(APPEARANCE_STORAGE_KEY) as AppearanceId | null;
     if (raw && APPEARANCE_LIST.some((a) => a.id === raw && a.available)) {
       return raw;

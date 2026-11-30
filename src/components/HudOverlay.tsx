@@ -4,6 +4,8 @@ import {
   Check,
   ChevronLeft,
   ChevronRight,
+  Compass,
+  Flame,
   Hand,
   Image as ImageIcon,
   Plus,
@@ -17,6 +19,7 @@ import { APPEARANCE_LIST } from '../config/appearances';
 import type {
   AppearanceConfig,
   AppearanceId,
+  CabinAmbienceState,
   GalleryPhoto,
   GestureType,
   SceneConfig,
@@ -121,33 +124,40 @@ function AppearanceThumbnailArt({ item }: { item: AppearanceConfig }) {
         </g>
       )}
 
-      {/* Vintage Noel: emerald velvet warmth, candle halo, burgundy ribbons & antique gold */}
+      {/* Vintage Noel: cozy wooden cabin interior with stone hearth, evergreen tree & moonlit blue window */}
       {item.id === 'vintage-noel' && (
         <g>
-          {/* Warm candlelight radial wash */}
-          <ellipse cx="58" cy="54" rx="28" ry="26" fill={c2} fillOpacity="0.16" />
-          <ellipse cx="58" cy="79" rx="32" ry="5" fill={c2} fillOpacity="0.24" />
-          <path d="M58 18 L80 75 L36 75 Z" fill={`url(#ed-tree-${item.id})`} />
-          {/* Burgundy heritage garland ribbons */}
+          {/* Warm wooden cabin floor & hearth fire glow on left */}
+          <rect x="0" y="68" width="116" height="28" fill="#24150e" />
+          <ellipse cx="22" cy="64" rx="22" ry="18" fill="#E69B50" fillOpacity="0.26" />
+          {/* Left fireplace firebox arch */}
+          <rect x="6" y="42" width="22" height="28" rx="1.5" fill="#4e3d32" />
+          <path d="M11 70 L11 54 Q17 48 23 54 L23 70 Z" fill="#180d09" />
+          <path d="M14 69 Q17 55 20 69 Z" fill="#ff9e3d" />
+          <path d="M15.5 69 Q17 60 18.5 69 Z" fill="#ffe5a3" />
+          {/* Right moonlit winter blue window */}
+          <rect x="86" y="14" width="24" height="38" fill="#14243C" stroke="#3c2618" strokeWidth="2" />
+          <circle cx="103" cy="23" r="3" fill="#e6f2ff" />
+          <line x1="98" y1="14" x2="98" y2="52" stroke="#3c2618" strokeWidth="1.2" />
+          <line x1="86" y1="33" x2="110" y2="33" stroke="#3c2618" strokeWidth="1.2" />
+          {/* Crimson hearth rug */}
+          <ellipse cx="58" cy="79" rx="36" ry="7" fill={c4} fillOpacity="0.72" />
+          {/* Lush evergreen pine tree center */}
+          <path d="M58 17 L78 72 L38 72 Z" fill="#183D2D" />
+          <path d="M58 17 L74 60 L42 60 Z" fill="#214d38" fillOpacity="0.7" />
+          {/* Burgundy velvet ribbons & warm fairy lights */}
           <path
-            d="M48 37 Q58 43 68 37 M43 52 Q58 59 73 52 M38 67 Q58 74 78 67"
+            d="M49 36 Q58 42 67 36 M44 51 Q58 58 72 51 M40 65 Q58 71 76 65"
             fill="none"
             stroke={c4}
-            strokeOpacity="0.88"
-            strokeWidth="1.5"
+            strokeOpacity="0.92"
+            strokeWidth="1.6"
           />
-          <path
-            d="M49 35 Q58 40 67 35 M44 50 Q58 56 72 50 M40 64 Q58 70 76 64"
-            fill="none"
-            stroke={c2}
-            strokeOpacity="0.72"
-            strokeWidth="0.65"
-          />
-          {/* Antique gold baubles */}
-          <circle cx="51" cy="46" r="1.8" fill={c2} />
-          <circle cx="66" cy="60" r="1.9" fill={c2} />
-          <circle cx="56" cy="66" r="1.6" fill={c3} />
-          <circle cx="58" cy="16" r="2.3" fill={c3} />
+          <circle cx="52" cy="44" r="1.4" fill="#ffe4a0" />
+          <circle cx="64" cy="49" r="1.5" fill={c2} />
+          <circle cx="55" cy="59" r="1.4" fill="#ffe4a0" />
+          <circle cx="66" cy="63" r="1.5" fill={c2} />
+          <circle cx="58" cy="15" r="2.6" fill="#f5cf84" />
         </g>
       )}
 
@@ -306,6 +316,9 @@ interface HudOverlayProps {
   config: SceneConfig;
   onConfigPatch: (patch: Partial<SceneConfig>) => void;
   onToggleBloom: () => void;
+  cabinAmbience: CabinAmbienceState;
+  onCabinAmbiencePatch: (patch: Partial<CabinAmbienceState>) => void;
+  onResetCabinView: () => void;
   isPlaying: boolean;
   onTogglePlay: () => void;
   audioName: string;
@@ -336,6 +349,9 @@ export function HudOverlay({
   config,
   onConfigPatch,
   onToggleBloom,
+  cabinAmbience,
+  onCabinAmbiencePatch,
+  onResetCabinView,
   isPlaying,
   onTogglePlay,
   audioName,
@@ -392,7 +408,8 @@ export function HudOverlay({
     onSelectPhoto(photos[nextIdx].id);
   };
 
-  const isBloomed = sceneState === 'BLOOM';
+  const isBloomed = appearance.capabilities.supportsBloom && sceneState === 'BLOOM';
+  const isVintageCabin = appearance.capabilities.sceneType === 'vintage-cabin';
   const soundActive = isPlaying && !autoplayBlocked;
 
   const gestureStatusText =
@@ -418,6 +435,30 @@ export function HudOverlay({
         paddingBottom: 'max(0.95rem, env(safe-area-inset-bottom))',
       }}
     >
+      {/* =====================================================================
+          ULTRA-SUBTLE EDGE TEXT-CONTRAST FEATHERS (Vintage Cabin legibility without opaque chrome)
+         ===================================================================== */}
+      {isVintageCabin && (
+        <>
+          <div
+            className="fixed inset-x-0 top-0 h-32 pointer-events-none -z-10"
+            style={{
+              background:
+                'linear-gradient(to bottom, rgba(16, 10, 7, 0.52) 0%, rgba(16, 10, 7, 0.18) 52%, transparent 100%)',
+            }}
+            aria-hidden="true"
+          />
+          <div
+            className="fixed inset-x-0 bottom-0 h-28 pointer-events-none -z-10"
+            style={{
+              background:
+                'linear-gradient(to top, rgba(16, 10, 7, 0.68) 0%, rgba(16, 10, 7, 0.24) 55%, transparent 100%)',
+            }}
+            aria-hidden="true"
+          />
+        </>
+      )}
+
       {/* =====================================================================
           TOP BAR: Magazine Cover Masthead (Left) + Editorial Numbered Nav (Right)
          ===================================================================== */}
@@ -794,42 +835,44 @@ export function HudOverlay({
                 <span className="text-[10.5px] tracking-[0.14em] text-white/45">场景设置</span>
               </div>
 
-              {/* Quiet <-> Bloom Segmented Control */}
-              <div className="grid grid-cols-2 gap-2">
-                {(
-                  [
-                    { id: 'QUIET', en: 'Quiet', zh: '静谧树形' },
-                    { id: 'BLOOM', en: 'Bloom', zh: '星河绽放' },
-                  ] as const
-                ).map((item) => {
-                  const active = sceneState === item.id;
-                  return (
-                    <button
-                      key={item.id}
-                      type="button"
-                      onClick={() => onSceneStateChange(item.id)}
-                      className="py-2 px-3 rounded-[2px] border text-left transition-all duration-250 cursor-pointer active:opacity-80"
-                      style={{
-                        borderColor: active ? ui.accent : 'rgba(255, 255, 255, 0.12)',
-                        background: active ? `${ui.accent}14` : 'transparent',
-                      }}
-                    >
-                      <div
-                        className="font-cinzel text-[9.5px] tracking-[0.2em] uppercase"
-                        style={{ color: active ? ui.accent : 'rgba(255,255,255,0.45)' }}
+              {/* Quiet <-> Bloom Segmented Control (ONLY for Appearances supporting Bloom) */}
+              {appearance.capabilities.supportsBloom && (
+                <div className="grid grid-cols-2 gap-2">
+                  {(
+                    [
+                      { id: 'QUIET', en: 'Quiet', zh: '静谧树形' },
+                      { id: 'BLOOM', en: 'Bloom', zh: '星河绽放' },
+                    ] as const
+                  ).map((item) => {
+                    const active = sceneState === item.id;
+                    return (
+                      <button
+                        key={item.id}
+                        type="button"
+                        onClick={() => onSceneStateChange(item.id)}
+                        className="py-2 px-3 rounded-[2px] border text-left transition-all duration-250 cursor-pointer active:opacity-80"
+                        style={{
+                          borderColor: active ? ui.accent : 'rgba(255, 255, 255, 0.12)',
+                          background: active ? `${ui.accent}14` : 'transparent',
+                        }}
                       >
-                        {item.en}
-                      </div>
-                      <div
-                        className="text-[11px] mt-0.5"
-                        style={{ color: active ? ui.ivory : 'rgba(255,255,255,0.58)' }}
-                      >
-                        {item.zh}
-                      </div>
-                    </button>
-                  );
-                })}
-              </div>
+                        <div
+                          className="font-cinzel text-[9.5px] tracking-[0.2em] uppercase"
+                          style={{ color: active ? ui.accent : 'rgba(255,255,255,0.45)' }}
+                        >
+                          {item.en}
+                        </div>
+                        <div
+                          className="text-[11px] mt-0.5"
+                          style={{ color: active ? ui.ivory : 'rgba(255,255,255,0.58)' }}
+                        >
+                          {item.zh}
+                        </div>
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
 
               {/* Sound & Custom Audio Controls */}
               <div
@@ -894,137 +937,305 @@ export function HudOverlay({
               </div>
             </section>
 
-            <div className="h-px" style={{ backgroundColor: ui.glassBorder }} />
+            {appearance.capabilities.supportsStarlightSettings ? (
+              <>
+                <div className="h-px" style={{ backgroundColor: ui.glassBorder }} />
 
-            {/* 02 / STARLIGHT — 星光微尘 */}
-            <section className="space-y-3">
-              <div className="flex items-baseline justify-between">
-                <span
-                  className="font-cinzel text-[9.5px] tracking-[0.26em] uppercase"
-                  style={{ color: ui.accent }}
+                {/* 02 / STARLIGHT — 星光微尘 */}
+                <section className="space-y-3">
+                  <div className="flex items-baseline justify-between">
+                    <span
+                      className="font-cinzel text-[9.5px] tracking-[0.26em] uppercase"
+                      style={{ color: ui.accent }}
+                    >
+                      02 / Starlight
+                    </span>
+                    <span className="text-[10.5px] tracking-[0.14em] text-white/45">星光微尘</span>
+                  </div>
+
+                  <EditorialRange
+                    label="粒子密度"
+                    value={config.particleCount}
+                    min={1000}
+                    max={8000}
+                    step={400}
+                    accent={ui.accent}
+                    thumbBg={config.bgColor}
+                    onChange={(val) => onConfigPatch({ particleCount: val })}
+                  />
+                </section>
+
+                <div className="h-px" style={{ backgroundColor: ui.glassBorder }} />
+
+                {/* 03 / DECORATION — 装饰布置 */}
+                <section className="space-y-3.5">
+                  <div className="flex items-baseline justify-between">
+                    <span
+                      className="font-cinzel text-[9.5px] tracking-[0.26em] uppercase"
+                      style={{ color: ui.accent }}
+                    >
+                      03 / Decoration
+                    </span>
+                    <span className="text-[10.5px] tracking-[0.14em] text-white/45">装饰布置</span>
+                  </div>
+
+                  <EditorialRange
+                    label="礼盒数量"
+                    value={config.boxCount}
+                    min={0}
+                    max={240}
+                    step={8}
+                    accent={ui.accent}
+                    thumbBg={config.bgColor}
+                    onChange={(val) => onConfigPatch({ boxCount: val })}
+                  />
+
+                  <EditorialRange
+                    label="铃铛与星饰数量"
+                    value={config.bellCount}
+                    min={0}
+                    max={280}
+                    step={8}
+                    accent={ui.accent}
+                    thumbBg={config.bgColor}
+                    onChange={(val) => onConfigPatch({ bellCount: val })}
+                  />
+                </section>
+
+                <div className="h-px" style={{ backgroundColor: ui.glassBorder }} />
+
+                {/* 04 / CUSTOMIZATION — 自定义颜色 */}
+                <section className="space-y-3">
+                  <div className="flex items-baseline justify-between">
+                    <span
+                      className="font-cinzel text-[9.5px] tracking-[0.26em] uppercase"
+                      style={{ color: ui.accent }}
+                    >
+                      04 / Customization
+                    </span>
+                    <span className="text-[10.5px] tracking-[0.14em] text-white/45">自定义颜色</span>
+                  </div>
+
+                  <div className="grid grid-cols-3 gap-x-2.5 gap-y-3">
+                    <EditorialSwatch
+                      label="主光色"
+                      value={config.particleColor1}
+                      borderColor={ui.glassBorder}
+                      onChange={(v) => onConfigPatch({ particleColor1: v })}
+                    />
+                    <EditorialSwatch
+                      label="高光点缀"
+                      value={config.particleColor2}
+                      borderColor={ui.glassBorder}
+                      onChange={(v) => onConfigPatch({ particleColor2: v })}
+                    />
+                    <EditorialSwatch
+                      label="星饰彩球"
+                      value={config.bellColor}
+                      borderColor={ui.glassBorder}
+                      onChange={(v) => onConfigPatch({ bellColor: v })}
+                    />
+                    <EditorialSwatch
+                      label="礼盒 A"
+                      value={config.boxColor1}
+                      borderColor={ui.glassBorder}
+                      onChange={(v) => onConfigPatch({ boxColor1: v })}
+                    />
+                    <EditorialSwatch
+                      label="礼盒 B"
+                      value={config.boxColor2}
+                      borderColor={ui.glassBorder}
+                      onChange={(v) => onConfigPatch({ boxColor2: v })}
+                    />
+                    <EditorialSwatch
+                      label="丝带"
+                      value={config.ribbonColor}
+                      borderColor={ui.glassBorder}
+                      onChange={(v) => onConfigPatch({ ribbonColor: v })}
+                    />
+                  </div>
+                </section>
+
+                {/* Quiet Atelier Guide */}
+                <div
+                  className="pt-4 border-t text-[10px] leading-[1.7] text-white/45 space-y-0.5"
+                  style={{ borderColor: 'rgba(255,255,255,0.08)' }}
                 >
-                  02 / Starlight
-                </span>
-                <span className="text-[10.5px] tracking-[0.14em] text-white/45">星光微尘</span>
-              </div>
+                  <div
+                    className="font-cinzel text-[8.5px] tracking-[0.26em] uppercase mb-1"
+                    style={{ color: ui.accent }}
+                  >
+                    Notes
+                  </div>
+                  <div>拖拽旋转视角 · 滚轮 / 双指缩放 · 轻点夜空触发雪花光尾</div>
+                  <div>点击 3D 拍立得居中预览 · 手势支持单指 / 张掌 / 握拳 / 移动 / 捏合</div>
+                </div>
+              </>
+            ) : (
+              <>
+                <div className="h-px" style={{ backgroundColor: ui.glassBorder }} />
 
-              <EditorialRange
-                label="粒子密度"
-                value={config.particleCount}
-                min={1000}
-                max={8000}
-                step={400}
-                accent={ui.accent}
-                thumbBg={config.bgColor}
-                onChange={(val) => onConfigPatch({ particleCount: val })}
-              />
-            </section>
+                {/* 02 / CABIN AMBIENCE — 复古小屋氛围控制（预留阶段二/四扩展接口） */}
+                <section className="space-y-3">
+                  <div className="flex items-baseline justify-between">
+                    <span
+                      className="font-cinzel text-[9.5px] tracking-[0.26em] uppercase"
+                      style={{ color: ui.accent }}
+                    >
+                      02 / Ambience
+                    </span>
+                    <span className="text-[10.5px] tracking-[0.14em] text-white/45">小屋氛围</span>
+                  </div>
 
-            <div className="h-px" style={{ backgroundColor: ui.glassBorder }} />
+                  <div className="grid grid-cols-2 gap-2">
+                    <button
+                      type="button"
+                      onClick={() =>
+                        onCabinAmbiencePatch({
+                          fireplaceLevel:
+                            cabinAmbience.fireplaceLevel === 'normal' ? 'bright' : 'normal',
+                        })
+                      }
+                      className="py-2 px-3 rounded-[2px] border text-left transition-all duration-200 cursor-pointer"
+                      style={{
+                        borderColor:
+                          cabinAmbience.fireplaceLevel === 'bright'
+                            ? ui.accent
+                            : 'rgba(255, 255, 255, 0.14)',
+                        background:
+                          cabinAmbience.fireplaceLevel === 'bright'
+                            ? `${ui.accent}18`
+                            : 'transparent',
+                      }}
+                    >
+                      <div
+                        className="font-cinzel text-[9px] tracking-[0.18em] uppercase"
+                        style={{ color: ui.accent }}
+                      >
+                        Hearth
+                      </div>
+                      <div className="text-[11px] mt-0.5" style={{ color: ui.ivory }}>
+                        {cabinAmbience.fireplaceLevel === 'bright' ? '炉火旺盛' : '柔和暖火'}
+                      </div>
+                    </button>
 
-            {/* 03 / DECORATION — 装饰布置 */}
-            <section className="space-y-3.5">
-              <div className="flex items-baseline justify-between">
-                <span
-                  className="font-cinzel text-[9.5px] tracking-[0.26em] uppercase"
-                  style={{ color: ui.accent }}
+                    <button
+                      type="button"
+                      onClick={() =>
+                        onCabinAmbiencePatch({ deskLampOn: !cabinAmbience.deskLampOn })
+                      }
+                      className="py-2 px-3 rounded-[2px] border text-left transition-all duration-200 cursor-pointer"
+                      style={{
+                        borderColor: cabinAmbience.deskLampOn
+                          ? ui.accent
+                          : 'rgba(255, 255, 255, 0.14)',
+                        background: cabinAmbience.deskLampOn ? `${ui.accent}18` : 'transparent',
+                      }}
+                    >
+                      <div
+                        className="font-cinzel text-[9px] tracking-[0.18em] uppercase"
+                        style={{ color: ui.accent }}
+                      >
+                        Desk Lamp
+                      </div>
+                      <div className="text-[11px] mt-0.5" style={{ color: ui.ivory }}>
+                        {cabinAmbience.deskLampOn ? '台灯已亮' : '台灯已熄'}
+                      </div>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() =>
+                        onCabinAmbiencePatch({
+                          windowSnowLevel:
+                            cabinAmbience.windowSnowLevel === 'light' ? 'heavy' : 'light',
+                        })
+                      }
+                      className="py-2 px-3 rounded-[2px] border text-left transition-all duration-200 cursor-pointer"
+                      style={{
+                        borderColor:
+                          cabinAmbience.windowSnowLevel === 'heavy'
+                            ? ui.accent
+                            : 'rgba(255, 255, 255, 0.14)',
+                        background:
+                          cabinAmbience.windowSnowLevel === 'heavy'
+                            ? `${ui.accent}18`
+                            : 'transparent',
+                      }}
+                    >
+                      <div
+                        className="font-cinzel text-[9px] tracking-[0.18em] uppercase"
+                        style={{ color: ui.accent }}
+                      >
+                        Window Snow
+                      </div>
+                      <div className="text-[11px] mt-0.5" style={{ color: ui.ivory }}>
+                        {cabinAmbience.windowSnowLevel === 'heavy' ? '窗外密雪' : '窗外轻雪'}
+                      </div>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() =>
+                        onCabinAmbiencePatch({
+                          treeLightsMode:
+                            cabinAmbience.treeLightsMode === 'twinkle' ? 'steady' : 'twinkle',
+                        })
+                      }
+                      className="py-2 px-3 rounded-[2px] border text-left transition-all duration-200 cursor-pointer"
+                      style={{
+                        borderColor:
+                          cabinAmbience.treeLightsMode === 'twinkle'
+                            ? ui.accent
+                            : 'rgba(255, 255, 255, 0.14)',
+                        background:
+                          cabinAmbience.treeLightsMode === 'twinkle'
+                            ? `${ui.accent}18`
+                            : 'transparent',
+                      }}
+                    >
+                      <div
+                        className="font-cinzel text-[9px] tracking-[0.18em] uppercase"
+                        style={{ color: ui.accent }}
+                      >
+                        Tree Lights
+                      </div>
+                      <div className="text-[11px] mt-0.5" style={{ color: ui.ivory }}>
+                        {cabinAmbience.treeLightsMode === 'twinkle' ? '星灯微闪' : '温暖常亮'}
+                      </div>
+                    </button>
+                  </div>
+
+                  <button
+                    type="button"
+                    onClick={onResetCabinView}
+                    className="w-full py-1.5 px-3 rounded-[2px] border text-[10.5px] tracking-wider flex items-center justify-center gap-1.5 transition-colors duration-200 hover:bg-white/[0.05] cursor-pointer"
+                    style={{
+                      borderColor: 'rgba(255, 255, 255, 0.14)',
+                      color: ui.textSecondary,
+                    }}
+                  >
+                    <RotateCcw size={11} strokeWidth={1.6} />
+                    <span>恢复小屋默认视角</span>
+                  </button>
+                </section>
+
+                {/* Cabin Exploration Guide */}
+                <div
+                  className="pt-4 border-t text-[10px] leading-[1.7] text-white/45 space-y-0.5"
+                  style={{ borderColor: 'rgba(255,255,255,0.08)' }}
                 >
-                  03 / Decoration
-                </span>
-                <span className="text-[10.5px] tracking-[0.14em] text-white/45">装饰布置</span>
-              </div>
-
-              <EditorialRange
-                label="礼盒数量"
-                value={config.boxCount}
-                min={0}
-                max={240}
-                step={8}
-                accent={ui.accent}
-                thumbBg={config.bgColor}
-                onChange={(val) => onConfigPatch({ boxCount: val })}
-              />
-
-              <EditorialRange
-                label="铃铛与星饰数量"
-                value={config.bellCount}
-                min={0}
-                max={280}
-                step={8}
-                accent={ui.accent}
-                thumbBg={config.bgColor}
-                onChange={(val) => onConfigPatch({ bellCount: val })}
-              />
-            </section>
-
-            <div className="h-px" style={{ backgroundColor: ui.glassBorder }} />
-
-            {/* 04 / CUSTOMIZATION — 自定义颜色 */}
-            <section className="space-y-3">
-              <div className="flex items-baseline justify-between">
-                <span
-                  className="font-cinzel text-[9.5px] tracking-[0.26em] uppercase"
-                  style={{ color: ui.accent }}
-                >
-                  04 / Customization
-                </span>
-                <span className="text-[10.5px] tracking-[0.14em] text-white/45">自定义颜色</span>
-              </div>
-
-              <div className="grid grid-cols-3 gap-x-2.5 gap-y-3">
-                <EditorialSwatch
-                  label="主光色"
-                  value={config.particleColor1}
-                  borderColor={ui.glassBorder}
-                  onChange={(v) => onConfigPatch({ particleColor1: v })}
-                />
-                <EditorialSwatch
-                  label="高光点缀"
-                  value={config.particleColor2}
-                  borderColor={ui.glassBorder}
-                  onChange={(v) => onConfigPatch({ particleColor2: v })}
-                />
-                <EditorialSwatch
-                  label="星饰彩球"
-                  value={config.bellColor}
-                  borderColor={ui.glassBorder}
-                  onChange={(v) => onConfigPatch({ bellColor: v })}
-                />
-                <EditorialSwatch
-                  label="礼盒 A"
-                  value={config.boxColor1}
-                  borderColor={ui.glassBorder}
-                  onChange={(v) => onConfigPatch({ boxColor1: v })}
-                />
-                <EditorialSwatch
-                  label="礼盒 B"
-                  value={config.boxColor2}
-                  borderColor={ui.glassBorder}
-                  onChange={(v) => onConfigPatch({ boxColor2: v })}
-                />
-                <EditorialSwatch
-                  label="丝带"
-                  value={config.ribbonColor}
-                  borderColor={ui.glassBorder}
-                  onChange={(v) => onConfigPatch({ ribbonColor: v })}
-                />
-              </div>
-            </section>
-
-            {/* Quiet Atelier Guide */}
-            <div
-              className="pt-4 border-t text-[10px] leading-[1.7] text-white/45 space-y-0.5"
-              style={{ borderColor: 'rgba(255,255,255,0.08)' }}
-            >
-              <div
-                className="font-cinzel text-[8.5px] tracking-[0.26em] uppercase mb-1"
-                style={{ color: ui.accent }}
-              >
-                Notes
-              </div>
-              <div>拖拽旋转视角 · 滚轮 / 双指缩放 · 轻点夜空触发雪花光尾</div>
-              <div>点击 3D 拍立得居中预览 · 手势支持单指 / 张掌 / 握拳 / 移动 / 捏合</div>
-            </div>
+                  <div
+                    className="font-cinzel text-[8.5px] tracking-[0.26em] uppercase mb-1"
+                    style={{ color: ui.accent }}
+                  >
+                    Notes
+                  </div>
+                  <div>轻拖屏幕环视圣诞小屋 · 滚轮 / 双指适度缩放</div>
+                  <div>书架相框自动展示相册首张回忆照片</div>
+                </div>
+              </>
+            )}
           </div>
         </aside>
       )}
@@ -1324,88 +1535,160 @@ export function HudOverlay({
               aria-hidden="true"
             />
 
-            {/* Zone 2: FEATURED ACTION — ✧ Bloom / Gather */}
-            <button
-              type="button"
-              onClick={onToggleBloom}
-              data-active={isBloomed}
-              className="editorial-link group flex flex-col items-center px-3 sm:px-8 py-1 transition-all duration-300 cursor-pointer active:opacity-75"
-            >
-              <span
-                className="font-cinzel text-[7.5px] sm:text-[9px] tracking-[0.16em] sm:tracking-[0.26em] uppercase whitespace-nowrap transition-colors duration-300"
-                style={{ color: ui.accent }}
-              >
-                Featured Action
-              </span>
-              <span className="mt-0.5 inline-flex items-baseline gap-1 sm:gap-2 whitespace-nowrap">
-                <span
-                  className="text-[11px] sm:text-[13px] transition-transform duration-300 group-hover:rotate-45"
-                  style={{ color: ui.accent }}
-                  aria-hidden="true"
+            {isVintageCabin ? (
+              <>
+                {/* Vintage Noel Center Action: Reset / Explore Cabin View (Bloom completely removed) */}
+                <button
+                  type="button"
+                  onClick={onResetCabinView}
+                  className="editorial-link group flex flex-col items-center px-3 sm:px-8 py-1 transition-all duration-300 cursor-pointer active:opacity-75"
                 >
-                  ✧
-                </span>
-                <span
-                  className="font-editorial italic text-[19px] sm:text-[25px] leading-none font-normal tracking-[0.03em] transition-colors duration-300"
-                  style={{ color: ui.ivory }}
-                >
-                  {isBloomed ? 'Gather' : 'Bloom'}
-                </span>
-                <span
-                  className="hidden sm:inline text-[11px] tracking-[0.14em] transition-colors duration-300"
-                  style={{ color: isBloomed ? ui.accent : ui.textSecondary }}
-                >
-                  {isBloomed ? '聚拢星光' : '星光绽放'}
-                </span>
-              </span>
-            </button>
-
-            <span
-              className="w-px h-7 sm:h-8 shrink-0"
-              style={{ backgroundColor: ui.glassBorder }}
-              aria-hidden="true"
-            />
-
-            {/* Zone 3: 02 / INTERACTION */}
-            <button
-              type="button"
-              onClick={onToggleHandTracking}
-              data-active={handTrackingEnabled}
-              className="editorial-link group flex flex-col items-center px-2.5 sm:px-6 py-1 transition-all duration-250 cursor-pointer active:opacity-75"
-            >
-              <span
-                className="font-cinzel text-[7.5px] sm:text-[9px] tracking-[0.14em] sm:tracking-[0.24em] uppercase whitespace-nowrap transition-colors duration-250 inline-flex items-center gap-1"
-                style={{
-                  color: handTrackingEnabled ? ui.accent : 'rgba(255,255,255,0.42)',
-                }}
-              >
-                {handTrackingEnabled && (
                   <span
-                    className="w-1.5 h-1.5 rounded-full shrink-0"
-                    style={{ backgroundColor: ui.accent }}
-                  />
-                )}
-                <span>{handTrackingEnabled ? 'Gesture Active' : '02 / Interaction'}</span>
-              </span>
-              <span
-                className="mt-1 inline-flex items-center gap-1 sm:gap-1.5 text-[11.5px] sm:text-[13px] tracking-[0.1em] sm:tracking-[0.12em] whitespace-nowrap transition-colors duration-250 group-hover:text-white"
-                style={{
-                  color: handTrackingEnabled ? ui.ivory : ui.textSecondary,
-                }}
-              >
-                <Hand size={12.5} strokeWidth={1.4} style={{ color: ui.accent }} />
-                <span>
-                  {handTrackingEnabled ? (
-                    <>
-                      <span className="sm:hidden">已开启</span>
-                      <span className="hidden sm:inline">手势已开启</span>
-                    </>
-                  ) : (
-                    '手势'
-                  )}
-                </span>
-              </span>
-            </button>
+                    className="font-cinzel text-[7.5px] sm:text-[9px] tracking-[0.16em] sm:tracking-[0.26em] uppercase whitespace-nowrap transition-colors duration-300"
+                    style={{ color: ui.accent }}
+                  >
+                    Cabin View
+                  </span>
+                  <span className="mt-0.5 inline-flex items-baseline gap-1 sm:gap-2 whitespace-nowrap">
+                    <Compass
+                      size={12}
+                      strokeWidth={1.5}
+                      style={{ color: ui.accent }}
+                      className="self-center"
+                    />
+                    <span
+                      className="font-editorial italic text-[19px] sm:text-[24px] leading-none font-normal tracking-[0.03em] transition-colors duration-300"
+                      style={{ color: ui.ivory }}
+                    >
+                      Explore
+                    </span>
+                    <span
+                      className="hidden sm:inline text-[11px] tracking-[0.14em] transition-colors duration-300"
+                      style={{ color: ui.textSecondary }}
+                    >
+                      恢复视角
+                    </span>
+                  </span>
+                </button>
+
+                <span
+                  className="w-px h-7 sm:h-8 shrink-0"
+                  style={{ backgroundColor: ui.glassBorder }}
+                  aria-hidden="true"
+                />
+
+                {/* Vintage Noel Zone 3: 02 / AMBIENCE */}
+                <button
+                  type="button"
+                  onClick={() => togglePanel('settings')}
+                  data-active={activePanel === 'settings'}
+                  className="editorial-link group flex flex-col items-center px-2.5 sm:px-6 py-1 transition-all duration-250 cursor-pointer active:opacity-75"
+                >
+                  <span
+                    className="font-cinzel text-[7.5px] sm:text-[9px] tracking-[0.14em] sm:tracking-[0.24em] uppercase whitespace-nowrap transition-colors duration-250"
+                    style={{
+                      color: activePanel === 'settings' ? ui.accent : 'rgba(255,255,255,0.42)',
+                    }}
+                  >
+                    02 / Ambience
+                  </span>
+                  <span
+                    className="mt-1 inline-flex items-center gap-1 sm:gap-1.5 text-[11.5px] sm:text-[13px] tracking-[0.1em] sm:tracking-[0.12em] whitespace-nowrap transition-colors duration-250 group-hover:text-white"
+                    style={{
+                      color: activePanel === 'settings' ? ui.ivory : ui.textSecondary,
+                    }}
+                  >
+                    <Flame size={12.5} strokeWidth={1.4} style={{ color: ui.accent }} />
+                    <span>氛围</span>
+                  </span>
+                </button>
+              </>
+            ) : (
+              <>
+                {/* Zone 2: FEATURED ACTION — ✧ Bloom / Gather (Midnight Glow & Memory Galaxy) */}
+                <button
+                  type="button"
+                  onClick={onToggleBloom}
+                  data-active={isBloomed}
+                  className="editorial-link group flex flex-col items-center px-3 sm:px-8 py-1 transition-all duration-300 cursor-pointer active:opacity-75"
+                >
+                  <span
+                    className="font-cinzel text-[7.5px] sm:text-[9px] tracking-[0.16em] sm:tracking-[0.26em] uppercase whitespace-nowrap transition-colors duration-300"
+                    style={{ color: ui.accent }}
+                  >
+                    Featured Action
+                  </span>
+                  <span className="mt-0.5 inline-flex items-baseline gap-1 sm:gap-2 whitespace-nowrap">
+                    <span
+                      className="text-[11px] sm:text-[13px] transition-transform duration-300 group-hover:rotate-45"
+                      style={{ color: ui.accent }}
+                      aria-hidden="true"
+                    >
+                      ✧
+                    </span>
+                    <span
+                      className="font-editorial italic text-[19px] sm:text-[25px] leading-none font-normal tracking-[0.03em] transition-colors duration-300"
+                      style={{ color: ui.ivory }}
+                    >
+                      {isBloomed ? 'Gather' : 'Bloom'}
+                    </span>
+                    <span
+                      className="hidden sm:inline text-[11px] tracking-[0.14em] transition-colors duration-300"
+                      style={{ color: isBloomed ? ui.accent : ui.textSecondary }}
+                    >
+                      {isBloomed ? '聚拢星光' : '星光绽放'}
+                    </span>
+                  </span>
+                </button>
+
+                <span
+                  className="w-px h-7 sm:h-8 shrink-0"
+                  style={{ backgroundColor: ui.glassBorder }}
+                  aria-hidden="true"
+                />
+
+                {/* Zone 3: 02 / INTERACTION */}
+                <button
+                  type="button"
+                  onClick={onToggleHandTracking}
+                  data-active={handTrackingEnabled}
+                  className="editorial-link group flex flex-col items-center px-2.5 sm:px-6 py-1 transition-all duration-250 cursor-pointer active:opacity-75"
+                >
+                  <span
+                    className="font-cinzel text-[7.5px] sm:text-[9px] tracking-[0.14em] sm:tracking-[0.24em] uppercase whitespace-nowrap transition-colors duration-250 inline-flex items-center gap-1"
+                    style={{
+                      color: handTrackingEnabled ? ui.accent : 'rgba(255,255,255,0.42)',
+                    }}
+                  >
+                    {handTrackingEnabled && (
+                      <span
+                        className="w-1.5 h-1.5 rounded-full shrink-0"
+                        style={{ backgroundColor: ui.accent }}
+                      />
+                    )}
+                    <span>{handTrackingEnabled ? 'Gesture Active' : '02 / Interaction'}</span>
+                  </span>
+                  <span
+                    className="mt-1 inline-flex items-center gap-1 sm:gap-1.5 text-[11.5px] sm:text-[13px] tracking-[0.1em] sm:tracking-[0.12em] whitespace-nowrap transition-colors duration-250 group-hover:text-white"
+                    style={{
+                      color: handTrackingEnabled ? ui.ivory : ui.textSecondary,
+                    }}
+                  >
+                    <Hand size={12.5} strokeWidth={1.4} style={{ color: ui.accent }} />
+                    <span>
+                      {handTrackingEnabled ? (
+                        <>
+                          <span className="sm:hidden">已开启</span>
+                          <span className="hidden sm:inline">手势已开启</span>
+                        </>
+                      ) : (
+                        '手势'
+                      )}
+                    </span>
+                  </span>
+                </button>
+              </>
+            )}
           </div>
 
           {/* Right Extending Decorative Hairline */}

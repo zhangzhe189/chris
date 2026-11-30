@@ -8,6 +8,44 @@ export type AppearanceId = 'midnight-glow' | 'vintage-noel' | 'memory-galaxy';
 /** @deprecated Alias kept for backward compatibility during incremental upgrades */
 export type ThemeId = AppearanceId;
 
+export type AppearanceSceneType = 'starlight-tree' | 'vintage-cabin';
+
+export interface AppearanceCapabilities {
+  /** Which independent 3D scene world this Appearance mounts */
+  sceneType: AppearanceSceneType;
+  /** Whether Quiet <-> Bloom particle/orbital transformation is supported */
+  supportsBloom: boolean;
+  /** Whether camera hand-tracking controls are enabled for this Appearance */
+  supportsHandTracking: boolean;
+  /** Whether particle / starlight customization sliders apply */
+  supportsStarlightSettings: boolean;
+}
+
+/** Extensible Vintage Cabin ambient state (pre-wired for Phases 2–4) */
+export interface CabinAmbienceState {
+  fireplaceLevel: 'normal' | 'bright';
+  deskLampOn: boolean;
+  windowSnowLevel: 'light' | 'heavy';
+  treeLightsMode: 'twinkle' | 'steady';
+  fireAmbienceEnabled: boolean;
+}
+
+/** Extensible Vintage Cabin interactive target IDs (pre-wired for Phase 3) */
+export type CabinInteractiveTarget =
+  | 'fireplace'
+  | 'stocking-1'
+  | 'stocking-2'
+  | 'stocking-3'
+  | 'stocking-4'
+  | 'gift-1'
+  | 'gift-2'
+  | 'gift-3'
+  | 'bookshelf-photo'
+  | 'desk-letter'
+  | 'desk-lamp'
+  | 'window'
+  | 'tree-lights';
+
 export type OrnamentStyle = 'velvet' | 'vintage' | 'crystal';
 
 export interface HandData {
@@ -124,6 +162,7 @@ export interface AppearanceConfig {
   englishName: string;
   tagline: string;
   available: boolean;
+  capabilities: AppearanceCapabilities;
   previewGradient: string;
   swatches: [string, string, string, string, string];
   space: AppearanceSpaceConfig;

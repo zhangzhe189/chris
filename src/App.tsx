@@ -1,4 +1,4 @@
-import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { ChangeEvent } from 'react';
 import {
   createSceneConfigFromAppearance,
@@ -23,6 +23,7 @@ import { HudOverlay } from './components/HudOverlay';
 import { HandTracker } from './components/HandTracker';
 import type {
   AppearanceId,
+  CabinAmbienceState,
   GalleryPhoto,
   GestureType,
   HandData,
@@ -31,18 +32,40 @@ import type {
   SnowBurstRequest,
 } from './types';
 
+const VintageCabinScene = lazy(() =>
+  import('./components/cabin/VintageCabinScene').then((m) => ({
+    default: m.VintageCabinScene,
+  }))
+);
+
 function detectLiteMode(): boolean {
   if (typeof window === 'undefined') return false;
   return new URLSearchParams(window.location.search).has('lite');
 }
 
+function detectSoloDebugMode(): boolean {
+  if (typeof window === 'undefined') return false;
+  return new URLSearchParams(window.location.search).get('cabinDebug') === 'tree';
+}
+
 export function App() {
   const isLite = useMemo(() => detectLiteMode(), []);
+  const isSoloDebug = useMemo(() => detectSoloDebugMode(), []);
 
   // Appearance and SceneState are strictly independent
   const [appearanceId, setAppearanceId] = useState<AppearanceId>(() => loadSavedAppearanceId());
   const appearance = useMemo(() => getAppearance(appearanceId), [appearanceId]);
   const [sceneState, setSceneState] = useState<SceneState>('QUIET');
+
+  // Extensible Vintage Cabin ambient state (pre-wired for Phases 2–4)
+  const [cabinAmbience, setCabinAmbience] = useState<CabinAmbienceState>({
+    fireplaceLevel: 'normal',
+    deskLampOn: true,
+    windowSnowLevel: 'light',
+    treeLightsMode: 'twinkle',
+    fireAmbienceEnabled: false,
+  });
+  const [cabinResetViewNonce, setCabinResetViewNonce] = useState(0);
 
   const [config, setConfig] = useState<SceneConfig>(() =>
     createSceneConfigFromAppearance(getAppearance(loadSavedAppearanceId()), isLite)
@@ -129,19 +152,39 @@ export function App() {
     };
   }, []);
 
-  // Escape closes focused Polaroid; Space toggles Quiet <-> Bloom
+  // Escape closes focused Polaroid; Space toggles Quiet <-> Bloom ONLY for Appearances that support Bloom
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
         setFocusedPhotoId(null);
       } else if (e.code === 'Space' && e.target === document.body) {
+        if (!appearance.capabilities.supportsBloom) return;
         e.preventDefault();
         setSceneState((prev) => (prev === 'QUIET' ? 'BLOOM' : 'QUIET'));
       }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, []);
+  }, [appearance.capabilities.supportsBloom]);
+
+  // Ensure hand-tracking state cleanly disengages when entering a theme without hand tracking
+  useEffect(() => {
+    if (!appearance.capabilities.supportsHandTracking && handTrackingEnabled) {
+      setHandTrackingEnabled(false);
+      handDataRef.current = {
+        x: 0.5,
+        y: 0.5,
+        vx: 0,
+        vy: 0,
+        gesture: 'IDLE',
+        isPresent: false,
+        source: 'mouse',
+      };
+      if (cursorElRef.current) cursorElRef.current.style.opacity = '0';
+      setHudGesture('IDLE');
+      setIsHandPresent(false);
+    }
+  }, [appearance.capabilities.supportsHandTracking, handTrackingEnabled]);
 
   const galleryPhotos = useMemo<GalleryPhoto[]>(() => {
     const activeDefaults = DEFAULT_POSTCARDS.filter((p) => !removedDefaultIds.includes(p.id));
@@ -159,6 +202,11 @@ export function App() {
       const next = getAppearance(nextId);
       setAppearanceId(next.id);
       saveAppearanceId(next.id);
+      // Switching into a non-Bloom world (e.g. Vintage Noel cabin) cleanly disengages Bloom & Polaroid focus
+      if (!next.capabilities.supportsBloom) {
+        setSceneState('QUIET');
+        setFocusedPhotoId(null);
+      }
       setConfig((prev) => ({
         ...createSceneConfigFromAppearance(next, isLite),
         particleCount: prev.particleCount,
@@ -173,9 +221,29 @@ export function App() {
     setConfig((prev) => ({ ...prev, ...patch }));
   }, []);
 
-  const handleToggleBloom = useCallback(() => {
-    setSceneState((prev) => (prev === 'QUIET' ? 'BLOOM' : 'QUIET'));
+  const handleCabinAmbiencePatch = useCallback((patch: Partial<CabinAmbienceState>) => {
+    setCabinAmbience((prev) => ({ ...prev, ...patch }));
   }, []);
+
+  const handleResetCabinView = useCallback(() => {
+    setCabinResetViewNonce((n) => n + 1);
+  }, []);
+
+  const handleToggleBloom = useCallback(() => {
+    if (!appearance.capabilities.supportsBloom) return;
+    setSceneState((prev) => (prev === 'QUIET' ? 'BLOOM' : 'QUIET'));
+  }, [appearance.capabilities.supportsBloom]);
+
+  const handleSceneStateChange = useCallback(
+    (nextState: SceneState) => {
+      if (!appearance.capabilities.supportsBloom) {
+        setSceneState('QUIET');
+        return;
+      }
+      setSceneState(nextState);
+    },
+    [appearance.capabilities.supportsBloom]
+  );
 
   const queueSnowBurst = useCallback((nx: number, ny: number) => {
     const now = performance.now();
@@ -301,45 +369,57 @@ export function App() {
     });
   }, []);
 
+  const effectiveSceneState: SceneState = appearance.capabilities.supportsBloom
+    ? sceneState
+    : 'QUIET';
+  const effectiveHandTracking =
+    appearance.capabilities.supportsHandTracking && handTrackingEnabled;
+  const isVintageCabin = appearance.capabilities.sceneType === 'vintage-cabin';
+
   return (
     <div
       className="fixed inset-0 w-full h-[100dvh] text-white overflow-hidden transition-colors duration-700"
       style={{ background: config.bgColor }}
     >
-      <HudOverlay
-        sceneState={sceneState}
-        onSceneStateChange={setSceneState}
-        appearance={appearance}
-        onSelectAppearance={handleSelectAppearance}
-        config={config}
-        onConfigPatch={handleConfigPatch}
-        onToggleBloom={handleToggleBloom}
-        isPlaying={isPlaying}
-        onTogglePlay={() => setIsPlaying((p) => !p)}
-        audioName={audioName}
-        hasCustomAudio={customAudioUrl !== null}
-        onAudioUpload={handleAudioUpload}
-        onResetAudio={handleResetAudio}
-        autoplayBlocked={autoplayBlocked}
-        onUnlockAudio={unlockAudio}
-        photos={galleryPhotos}
-        focusedPhotoId={focusedPhotoId}
-        onSelectPhoto={setFocusedPhotoId}
-        onPhotoUpload={handlePhotoUpload}
-        onRemovePhoto={handleRemovePhoto}
-        onRestoreDefaultPhotos={handleRestoreDefaultPhotos}
-        hasRemovedDefaults={removedDefaultIds.length > 0}
-        handTrackingEnabled={handTrackingEnabled}
-        onToggleHandTracking={handleToggleHandTracking}
-        gesture={hudGesture}
-        isHandPresent={isHandPresent}
-        cursorRef={cursorElRef}
-      />
+      {!isSoloDebug && (
+        <HudOverlay
+          sceneState={effectiveSceneState}
+          onSceneStateChange={handleSceneStateChange}
+          appearance={appearance}
+          onSelectAppearance={handleSelectAppearance}
+          config={config}
+          onConfigPatch={handleConfigPatch}
+          onToggleBloom={handleToggleBloom}
+          cabinAmbience={cabinAmbience}
+          onCabinAmbiencePatch={handleCabinAmbiencePatch}
+          onResetCabinView={handleResetCabinView}
+          isPlaying={isPlaying}
+          onTogglePlay={() => setIsPlaying((p) => !p)}
+          audioName={audioName}
+          hasCustomAudio={customAudioUrl !== null}
+          onAudioUpload={handleAudioUpload}
+          onResetAudio={handleResetAudio}
+          autoplayBlocked={autoplayBlocked}
+          onUnlockAudio={unlockAudio}
+          photos={galleryPhotos}
+          focusedPhotoId={focusedPhotoId}
+          onSelectPhoto={setFocusedPhotoId}
+          onPhotoUpload={handlePhotoUpload}
+          onRemovePhoto={handleRemovePhoto}
+          onRestoreDefaultPhotos={handleRestoreDefaultPhotos}
+          hasRemovedDefaults={removedDefaultIds.length > 0}
+          handTrackingEnabled={effectiveHandTracking}
+          onToggleHandTracking={handleToggleHandTracking}
+          gesture={hudGesture}
+          isHandPresent={isHandPresent}
+          cursorRef={cursorElRef}
+        />
+      )}
 
-      {handTrackingEnabled && (
+      {effectiveHandTracking && (
         <HandTracker
           onHandUpdate={handleHandUpdate}
-          onRequestSceneState={setSceneState}
+          onRequestSceneState={handleSceneStateChange}
           onPointBurst={queueSnowBurst}
           accentColor={config.accentColor}
         />
@@ -352,23 +432,32 @@ export function App() {
               className="absolute inset-0 flex items-center justify-center font-editorial italic text-xl tracking-[0.16em] animate-pulse"
               style={{ color: appearance.ui.ivory }}
             >
-              Entering Christmas Wonderland...
+              {isVintageCabin ? 'Entering Vintage Noel Cabin...' : 'Entering Christmas Wonderland...'}
             </div>
           }
         >
-          <ChristmasScene
-            sceneState={sceneState}
-            appearance={appearance}
-            config={config}
-            photos={galleryPhotos}
-            audioMetricsRef={audioMetricsRef}
-            handDataRef={handDataRef}
-            burstQueueRef={burstQueueRef}
-            focusedPhotoId={focusedPhotoId}
-            onSelectPhoto={setFocusedPhotoId}
-            onTriggerSkyBurst={queueSnowBurst}
-            isLite={isLite}
-          />
+          {isVintageCabin ? (
+            <VintageCabinScene
+              photos={galleryPhotos}
+              ambience={cabinAmbience}
+              resetViewNonce={cabinResetViewNonce}
+              isLite={isLite}
+            />
+          ) : (
+            <ChristmasScene
+              sceneState={effectiveSceneState}
+              appearance={appearance}
+              config={config}
+              photos={galleryPhotos}
+              audioMetricsRef={audioMetricsRef}
+              handDataRef={handDataRef}
+              burstQueueRef={burstQueueRef}
+              focusedPhotoId={focusedPhotoId}
+              onSelectPhoto={setFocusedPhotoId}
+              onTriggerSkyBurst={queueSnowBurst}
+              isLite={isLite}
+            />
+          )}
         </Suspense>
       </div>
     </div>
