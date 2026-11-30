@@ -1,8 +1,9 @@
-import { useEffect, useMemo, useRef } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef } from 'react';
 import { useFrame } from '@react-three/fiber';
-import { RoundedBox } from '@react-three/drei';
+import { useGLTF, useTexture } from '@react-three/drei';
 import * as THREE from 'three';
 import type { CabinTextureBundle } from './cabinTextures';
+import { resolveVintageModelUrl, resolveVintageTextureUrl } from './vintageAssets';
 
 function mulberry32(seed: number): () => number {
   let a = seed >>> 0;
@@ -51,69 +52,27 @@ function createStockingGeometry(): THREE.BufferGeometry {
   return geo;
 }
 
-/**
- * Smooth sculpted curved cloth blanket draping naturally over the armchair cushion & front edge
- * (organic fabric folds, zero sharp box corners!).
- */
-function createDrapedKnitThrowGeometry(): THREE.BufferGeometry {
-  const segU = 22;
-  const segV = 28;
-  const geo = new THREE.PlaneGeometry(1, 1, segU, segV);
-  const pos = geo.attributes.position;
-
-  for (let i = 0; i < pos.count; i++) {
-    const u = pos.getX(i) + 0.5; // 0 .. 1 across chair width
-    const v = pos.getY(i) + 0.5; // 0 (floor hem) .. 1 (back seat tuck)
-
-    // Drape smoothly from seat cushion forward over the rounded front bullnose down toward floor
-    let y: number;
-    let z: number;
-    if (v > 0.56) {
-      // Lying softly across the seat cushion
-      const t = (v - 0.56) / 0.44;
-      y = 0.625 + Math.sin(t * Math.PI) * 0.03;
-      z = 0.38 - t * 0.48;
-    } else {
-      // Cascading gently over front edge of cushion with natural curved belly
-      const t = (0.56 - v) / 0.56; // 0 at lip .. 1 at bottom hem
-      y = 0.625 - Math.pow(t, 0.92) * 0.54;
-      z = 0.38 + Math.sin(t * Math.PI * 0.72) * 0.14 + t * 0.06;
-    }
-
-    // Organic thick knitted cloth folds & soft side curl
-    const foldWave = Math.sin(u * Math.PI * 5.0 + v * 2.2) * 0.028 * (1 - Math.abs(v - 0.45));
-    const widthCurve = 0.72 + (1 - v) * 0.14;
-    const x = (u - 0.5) * widthCurve - 0.06 + Math.sin(v * Math.PI) * 0.05;
-
-    pos.setXYZ(i, x, y + foldWave * 0.5, z + foldWave);
-  }
-
-  geo.computeVertexNormals();
-  return geo;
+/** Soft circular floor contact-shadow AO decal for grounding armchair & side table onto floor. */
+function createRoundContactAoTexture(): THREE.CanvasTexture {
+  const size = 256;
+  const canvas = document.createElement('canvas');
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext('2d')!;
+  const c = size / 2;
+  const g = ctx.createRadialGradient(c, c, size * 0.08, c, c, c);
+  g.addColorStop(0, 'rgba(6, 3, 1, 0.72)');
+  g.addColorStop(0.55, 'rgba(8, 4, 2, 0.34)');
+  g.addColorStop(1, 'rgba(8, 4, 2, 0)');
+  ctx.fillStyle = g;
+  ctx.fillRect(0, 0, size, size);
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.needsUpdate = true;
+  return tex;
 }
 
-/** Plump pinched throw pillow geometry (rounded cushion bulge, NOT a hard box). */
-function createPlumpPillowGeometry(): THREE.BufferGeometry {
-  const geo = new THREE.SphereGeometry(0.24, 24, 18);
-  const pos = geo.attributes.position;
-  for (let i = 0; i < pos.count; i++) {
-    const x = pos.getX(i);
-    const y = pos.getY(i);
-    const z = pos.getZ(i);
-    const nx = x / 0.24;
-    const ny = y / 0.24;
-    // Softly square off the silhouette like a plush sewn corner cushion
-    const cornerPull = 1 + 0.24 * Math.abs(nx * ny);
-    const sx = x * 1.04 * cornerPull;
-    const sy = y * 0.96 * cornerPull;
-    const sz = z * 0.42 * (1 - 0.25 * (nx * nx + ny * ny));
-    pos.setXYZ(i, sx, sy, sz);
-  }
-  geo.computeVertexNormals();
-  return geo;
-}
-
-/** Tall ivory taper candle in antique brass holder with soft radial candlelight halo. */
+/** Tall ivory taper candle in an antique brass holder with flickering flame & warm halo. */
 function TaperCandle({
   position,
   height = 0.24,
@@ -164,7 +123,7 @@ function TaperCandle({
           map={glowMap}
           color="#ffc974"
           transparent
-          opacity={0.55}
+          opacity={0.5}
           blending={THREE.AdditiveBlending}
           depthWrite={false}
           toneMapped={false}
@@ -174,7 +133,7 @@ function TaperCandle({
   );
 }
 
-/** Glowing frosted glass votive candle cup with warm radial glow halo. */
+/** Glowing frosted glass votive candle cup with warm radial halo. */
 function VotiveCandle({
   position,
   scale = 1,
@@ -201,7 +160,7 @@ function VotiveCandle({
         <meshStandardMaterial
           color="#f8cd84"
           emissive="#f4a448"
-          emissiveIntensity={0.95}
+          emissiveIntensity={0.9}
           roughness={0.28}
           transparent
           opacity={0.82}
@@ -211,12 +170,12 @@ function VotiveCandle({
         <sphereGeometry args={[0.022, 8, 8]} />
         <meshBasicMaterial color="#fff3cc" transparent opacity={0.95} toneMapped={false} />
       </mesh>
-      <sprite position={[0, 0.06, 0]} scale={[0.28, 0.28, 1]}>
+      <sprite position={[0, 0.06, 0]} scale={[0.26, 0.26, 1]}>
         <spriteMaterial
           map={glowMap}
           color="#ffbc5e"
           transparent
-          opacity={0.52}
+          opacity={0.48}
           blending={THREE.AdditiveBlending}
           depthWrite={false}
           toneMapped={false}
@@ -233,10 +192,12 @@ interface FireplaceProps {
 }
 
 /**
- * Left-zone Vintage Stone Fireplace with Open Blazing Fire, Feathery Pine & Berry Mantel Garland,
- * 4 Distinct Knitted/Plaid Stockings, Gilded Winter Oil Painting,
- * Smoothly Sculpted Cognac Leather Wingback Armchair with Curved Cable-Knit Throw & Plump Tartan Pillow,
- * and Foreground Round Side Table with Books, Votive & Porcelain Hot Cocoa Teacup.
+ * Left-zone Vintage Stone Fireplace & Cozy Reading Nook (Upgraded with Blender + Poly Haven CC0):
+ * - Real photographic European fieldstone masonry PBR (`castle_brick_01` CC0)
+ * - Poly Haven CC0 Ornate Carved Baroque Gilded Frame (`cabin_baroque_frame.glb`) around Winter Oil Painting
+ * - Blender-baked 3D Norway Spruce mantel pine garland + crimson berries + warm fairy lights
+ * - Poly Haven CC0 Carved Armchair + Blender Cloth-Simulated Ivory Knit Throw & Tartan Pillow (`cabin_armchair.glb`)
+ * - Grounded floor AO contact shadows + organic flickering multi-layered wood fire & rising sparks
  */
 export function Fireplace({
   textures,
@@ -244,45 +205,109 @@ export function Fireplace({
   fireplaceLevel = 'normal',
 }: FireplaceProps) {
   const stockingGeo = useMemo(() => createStockingGeometry(), []);
-  const throwGeo = useMemo(() => createDrapedKnitThrowGeometry(), []);
-  const pillowGeo = useMemo(() => createPlumpPillowGeometry(), []);
+  const contactAoMap = useMemo(() => createRoundContactAoTexture(), []);
   const garlandSprigsRef = useRef<THREE.InstancedMesh | null>(null);
   const flameGroupRef = useRef<THREE.Group | null>(null);
   const fireGlowRef = useRef<THREE.Sprite | null>(null);
   const embersRef = useRef<THREE.Points | null>(null);
 
-  // Feathery evergreen sprigs draping lushly across the mantel shelf & cascading softly down both sides
+  // Load Poly Haven CC0 photographic stone, wood, Blender-baked 3D spruce & alpine oil-painting canvas
+  const [stoneDiff, stoneNor, stoneRough, woodDiff, woodNor, spruceAlbedo, spruceNormal, vistaCanvas] = useTexture([
+    resolveVintageTextureUrl('stone_hearth_diff.webp'),
+    resolveVintageTextureUrl('stone_hearth_nor.webp'),
+    resolveVintageTextureUrl('stone_hearth_rough.webp'),
+    resolveVintageTextureUrl('wall_wood_diff.webp'),
+    resolveVintageTextureUrl('wall_wood_nor.webp'),
+    resolveVintageTextureUrl('spruce_bough_albedo.webp'),
+    resolveVintageTextureUrl('spruce_bough_normal.webp'),
+    resolveVintageTextureUrl('winter_window_vista.webp'),
+  ]);
+
+  // Load Blender-processed Poly Haven CC0 Armchair + Cloth Blanket & Baroque Gilded Frame
+  const armchairGltf = useGLTF(resolveVintageModelUrl('cabin_armchair.glb'));
+  const frameGltf = useGLTF(resolveVintageModelUrl('cabin_baroque_frame.glb'));
+
+  useEffect(() => {
+    const aniso = isLite ? 1 : 4;
+    for (const t of [stoneDiff, stoneNor, stoneRough]) {
+      t.wrapS = THREE.RepeatWrapping;
+      t.wrapT = THREE.RepeatWrapping;
+      t.repeat.set(1.6, 1.5);
+      t.anisotropy = aniso;
+      t.colorSpace = t === stoneDiff ? THREE.SRGBColorSpace : THREE.NoColorSpace;
+      t.needsUpdate = true;
+    }
+    woodDiff.colorSpace = THREE.SRGBColorSpace;
+    woodNor.colorSpace = THREE.NoColorSpace;
+    spruceAlbedo.colorSpace = THREE.SRGBColorSpace;
+    spruceNormal.colorSpace = THREE.NoColorSpace;
+    vistaCanvas.colorSpace = THREE.SRGBColorSpace;
+  }, [stoneDiff, stoneNor, stoneRough, woodDiff, woodNor, spruceAlbedo, spruceNormal, vistaCanvas, isLite]);
+
+  const armchairScene = useMemo(() => {
+    const c = armchairGltf.scene.clone(true);
+    c.traverse((o) => {
+      if (o instanceof THREE.Mesh) {
+        o.castShadow = !isLite;
+        o.receiveShadow = true;
+      }
+    });
+    return c;
+  }, [armchairGltf, isLite]);
+
+  const baroqueFrameScene = useMemo(() => {
+    const c = frameGltf.scene.clone(true);
+    c.traverse((o) => {
+      if (o instanceof THREE.Mesh) {
+        o.castShadow = !isLite;
+        o.receiveShadow = true;
+      }
+    });
+    return c;
+  }, [frameGltf, isLite]);
+
+  const stoneNormalScale = useMemo(() => new THREE.Vector2(1.45, 1.45), []);
+  const spruceNormalScale = useMemo(() => new THREE.Vector2(1.15, 1.15), []);
+
+  // Feathery cascading 3D-baked Norway spruce mantel garland draping richly over the mantel lip!
   const mantelGarlandData = useMemo(() => {
     const rand = mulberry32(6401);
-    const sprigs: { pos: THREE.Vector3; rot: THREE.Euler; scale: number; color: THREE.Color }[] = [];
+    const sprigs: { pos: THREE.Vector3; quat: THREE.Quaternion; scale: number; color: THREE.Color }[] = [];
     const lightPositions: number[] = [];
+    const up = new THREE.Vector3(0, 1, 0);
+    const dir = new THREE.Vector3();
+    const q = new THREE.Quaternion();
+    const roll = new THREE.Quaternion();
 
-    const count = isLite ? 38 : 74;
+    const count = isLite ? 56 : 112;
     for (let i = 0; i < count; i++) {
       const f = i / (count - 1);
-      const z = -1.24 + f * 2.48;
-      // Graceful slight swag dip along front edge + deeper cascade at far left/right ends
-      const endDrop = Math.pow(Math.max(0, Math.abs(f - 0.5) * 2 - 0.8), 1.6) * 1.1;
-      const y = 1.94 - Math.sin(f * Math.PI) * 0.04 - endDrop * 0.36 + (rand() - 0.5) * 0.05;
-      const x = 0.44 + (rand() - 0.5) * 0.09;
+      const z = -1.28 + f * 2.56;
+      const endDrop = Math.pow(Math.max(0, Math.abs(f - 0.5) * 2 - 0.78), 1.55) * 1.15;
+      const y = 1.915 - Math.sin(f * Math.PI) * 0.03 - endDrop * 0.42 + (rand() - 0.5) * 0.04;
+      const x = 0.48 + (rand() - 0.5) * 0.09;
+
+      // Orient feathery spruce shoots outward (+X), cascading gracefully along the mantel edge & hanging down at ends!
+      const alongZ = f < 0.14 ? -0.55 : f > 0.86 ? 0.55 : (rand() - 0.5) * 1.15;
+      const droopY = endDrop > 0.04 ? -0.78 - rand() * 0.25 : -0.32 + (rand() - 0.5) * 0.36;
+      dir.set(0.68 + rand() * 0.32, droopY, alongZ).normalize();
+      q.setFromUnitVectors(up, dir);
+      roll.setFromAxisAngle(dir, (rand() - 0.5) * 1.2);
+      q.premultiply(roll);
 
       sprigs.push({
         pos: new THREE.Vector3(x, y, z),
-        rot: new THREE.Euler(
-          (rand() - 0.5) * 1.3 + (f < 0.12 ? 0.8 : f > 0.88 ? -0.8 : 0),
-          Math.PI / 2 + (rand() - 0.5) * 0.9,
-          (rand() - 0.5) * 1.1
-        ),
+        quat: q.clone(),
         scale: 0.24 + rand() * 0.14,
         color: new THREE.Color().setRGB(
-          0.52 + rand() * 0.26,
-          0.66 + rand() * 0.22,
-          0.46 + rand() * 0.16
+          0.56 + rand() * 0.28,
+          0.68 + rand() * 0.24,
+          0.48 + rand() * 0.16
         ),
       });
 
-      if (i % 3 === 0) {
-        lightPositions.push(x + 0.06, y + 0.01, z);
+      if (i % 4 === 0) {
+        lightPositions.push(x + 0.07, y - 0.01, z);
       }
     }
 
@@ -290,6 +315,11 @@ export function Fireplace({
     lightGeo.setAttribute('position', new THREE.Float32BufferAttribute(lightPositions, 3));
     return { sprigs, lightGeo };
   }, [isLite]);
+
+  const garlandMeshArgs = useMemo<[THREE.BufferGeometry | undefined, THREE.Material | undefined, number]>(
+    () => [undefined, undefined, mantelGarlandData.sprigs.length],
+    [mantelGarlandData.sprigs.length]
+  );
 
   const emberGeo = useMemo(() => {
     const count = isLite ? 18 : 38;
@@ -304,13 +334,13 @@ export function Fireplace({
     return g;
   }, [isLite]);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (garlandSprigsRef.current) {
       const dummy = new THREE.Object3D();
       mantelGarlandData.sprigs.forEach((s, i) => {
         dummy.position.copy(s.pos);
-        dummy.rotation.copy(s.rot);
-        dummy.scale.set(s.scale, s.scale * 1.15, s.scale);
+        dummy.quaternion.copy(s.quat);
+        dummy.scale.set(s.scale, s.scale * 1.25, s.scale);
         dummy.updateMatrix();
         garlandSprigsRef.current!.setMatrixAt(i, dummy.matrix);
         garlandSprigsRef.current!.setColorAt(i, s.color);
@@ -320,14 +350,16 @@ export function Fireplace({
         garlandSprigsRef.current.instanceColor.needsUpdate = true;
       }
     }
+  }, [mantelGarlandData, garlandMeshArgs]);
+
+  useEffect(() => {
     return () => {
       stockingGeo.dispose();
-      throwGeo.dispose();
-      pillowGeo.dispose();
+      contactAoMap.dispose();
       mantelGarlandData.lightGeo.dispose();
       emberGeo.dispose();
     };
-  }, [mantelGarlandData, stockingGeo, throwGeo, pillowGeo, emberGeo]);
+  }, [mantelGarlandData, stockingGeo, contactAoMap, emberGeo]);
 
   useFrame((state, rawDelta) => {
     const dt = Math.min(rawDelta, 0.05);
@@ -349,7 +381,8 @@ export function Fireplace({
 
     if (fireGlowRef.current) {
       const mat = fireGlowRef.current.material as THREE.SpriteMaterial;
-      mat.opacity = (0.68 + 0.14 * Math.sin(t * 8.4) + 0.06 * Math.cos(t * 15.2)) * Math.min(1.15, boost);
+      mat.opacity =
+        (0.68 + 0.14 * Math.sin(t * 8.4) + 0.06 * Math.cos(t * 15.2)) * Math.min(1.15, boost);
     }
 
     if (embersRef.current) {
@@ -368,12 +401,14 @@ export function Fireplace({
     }
   });
 
+  // Authentic photographic CC0 European fieldstone PBR masonry!
   const stoneMatProps = {
-    map: textures.stoneHearth.map,
-    bumpMap: textures.stoneHearth.bumpMap,
-    bumpScale: 0.036,
-    roughnessMap: textures.stoneHearth.roughnessMap,
-    roughness: 0.93,
+    map: stoneDiff,
+    normalMap: stoneNor,
+    normalScale: stoneNormalScale,
+    roughnessMap: stoneRough,
+    color: '#9c8772',
+    roughness: 0.94,
     metalness: 0.02,
   };
 
@@ -382,16 +417,16 @@ export function Fireplace({
   return (
     <group name="fireplace-and-reading-nook">
       {/* =====================================================================
-          STONE FIREPLACE & WOODEN MANTELPIECE (Left Wall x = -2.80)
+          STONE FIREPLACE & CARVED WALNUT MANTELPIECE (Left Wall x = -2.80)
          ===================================================================== */}
       <group position={[-2.42, 0, -0.35]} name="fireplace">
-        {/* Stepped rustic fieldstone hearth slab */}
-        <mesh position={[0.18, 0.08, 0]} castShadow receiveShadow>
-          <boxGeometry args={[1.08, 0.16, 2.52]} />
+        {/* Stepped rustic fieldstone hearth slab grounded cleanly into floor with zero gap */}
+        <mesh position={[0.14, 0.075, 0]} castShadow receiveShadow>
+          <boxGeometry args={[1.16, 0.17, 2.58]} />
           <meshStandardMaterial {...stoneMatProps} />
         </mesh>
 
-        {/* Left & Right stone piers flanking a generous open firebox */}
+        {/* Left & Right stone piers flanking generous firebox */}
         <mesh position={[0, 0.96, -0.94]} castShadow receiveShadow>
           <boxGeometry args={[0.76, 1.66, 0.52]} />
           <meshStandardMaterial {...stoneMatProps} />
@@ -401,32 +436,32 @@ export function Fireplace({
           <meshStandardMaterial {...stoneMatProps} />
         </mesh>
 
-        {/* Stone header lintel spanning across firebox */}
+        {/* Stone header lintel spanning firebox */}
         <mesh position={[0, 1.56, 0]} castShadow receiveShadow>
           <boxGeometry args={[0.78, 0.46, 1.38]} />
           <meshStandardMaterial {...stoneMatProps} />
         </mesh>
 
-        {/* Recessed soot-blackened firebox chamber with warm reflective backbrick */}
+        {/* Soot-darkened firebox interior chamber */}
         <mesh position={[-0.24, 0.78, 0]}>
           <boxGeometry args={[0.12, 1.24, 1.38]} />
           <meshStandardMaterial
-            color="#221712"
+            color="#1c120d"
             emissive="#6e2809"
             emissiveIntensity={0.22}
-            roughness={0.95}
+            roughness={0.96}
           />
         </mesh>
         <mesh position={[0.02, 0.78, -0.66]}>
           <boxGeometry args={[0.64, 1.24, 0.06]} />
-          <meshStandardMaterial color="#1f1612" roughness={0.95} />
+          <meshStandardMaterial color="#1a120e" roughness={0.96} />
         </mesh>
         <mesh position={[0.02, 0.78, 0.66]}>
           <boxGeometry args={[0.64, 1.24, 0.06]} />
-          <meshStandardMaterial color="#1f1612" roughness={0.95} />
+          <meshStandardMaterial color="#1a120e" roughness={0.96} />
         </mesh>
 
-        {/* Wrought-iron grate, charred glowing oak logs & prominent leaping flames (shifted slightly forward so clearly visible!) */}
+        {/* Wrought-iron grate, charred oak firewood & organic flickering flames */}
         <group position={[0.12, 0.2, 0.06]}>
           {[-0.36, -0.18, 0, 0.18, 0.36].map((gz, idx) => (
             <mesh key={idx} position={[0, 0.05, gz]}>
@@ -451,55 +486,59 @@ export function Fireplace({
             <meshStandardMaterial color="#231e1c" roughness={0.44} metalness={0.85} />
           </mesh>
 
-          {/* Stacked burning oak logs */}
+          {/* Stacked charred oak logs glowing along ember cracks */}
           <mesh position={[-0.02, 0.12, -0.09]} rotation={[Math.PI / 2, 0.12, 0.24]}>
             <cylinderGeometry args={[0.072, 0.08, 0.72, 10]} />
             <meshStandardMaterial
-              color="#2d1b12"
+              map={woodDiff}
+              normalMap={woodNor}
+              color="#321e14"
               emissive="#e45814"
-              emissiveIntensity={0.62}
-              roughness={0.92}
+              emissiveIntensity={0.58}
+              roughness={0.94}
             />
           </mesh>
           <mesh position={[0.08, 0.11, 0.11]} rotation={[Math.PI / 2, -0.18, -0.16]}>
             <cylinderGeometry args={[0.064, 0.072, 0.66, 10]} />
             <meshStandardMaterial
-              color="#2a1911"
+              map={woodDiff}
+              normalMap={woodNor}
+              color="#2d1a11"
               emissive="#f26b1b"
-              emissiveIntensity={0.7}
-              roughness={0.92}
+              emissiveIntensity={0.65}
+              roughness={0.94}
             />
           </mesh>
           <mesh position={[0.03, 0.2, 0.02]} rotation={[Math.PI / 2 - 0.16, 0.28, 0.48]}>
             <cylinderGeometry args={[0.056, 0.062, 0.6, 10]} />
             <meshStandardMaterial
-              color="#341f14"
+              map={woodDiff}
+              normalMap={woodNor}
+              color="#382216"
               emissive="#f67a22"
-              emissiveIntensity={0.65}
-              roughness={0.9}
+              emissiveIntensity={0.62}
+              roughness={0.92}
             />
           </mesh>
 
-          {/* Bright glowing coal & ember bed */}
           <mesh position={[0.02, 0.03, 0]} rotation={[-Math.PI / 2, 0, 0]}>
             <circleGeometry args={[0.42, 16]} />
             <meshBasicMaterial color="#ff7e26" toneMapped={false} />
           </mesh>
 
-          {/* Prominent warm radial hearth glow sprite illuminating the firebox */}
           <sprite ref={fireGlowRef} position={[0.08, 0.38, 0.02]} scale={[1.25, 1.15, 1]}>
             <spriteMaterial
               map={textures.softGlowMap}
               color="#ff9938"
               transparent
-              opacity={0.72}
+              opacity={0.7}
               blending={THREE.AdditiveBlending}
               depthWrite={false}
               toneMapped={false}
             />
           </sprite>
 
-          {/* Painterly multi-layered organic flickering wood fire (replaces hard geometric cones!) */}
+          {/* Painterly multi-layered organic flickering wood fire */}
           <group ref={flameGroupRef} position={[0.04, 0.24, 0.02]}>
             <mesh position={[0, 0.28, 0]} rotation={[0, Math.PI / 2 - 0.12, 0]}>
               <planeGeometry args={[0.68, 0.84]} />
@@ -541,7 +580,6 @@ export function Fireplace({
             </mesh>
           </group>
 
-          {/* Soft rising glowing fire sparks */}
           <points ref={embersRef} geometry={emberGeo} position={[0.06, 0.18, 0]}>
             <pointsMaterial
               map={textures.softGlowMap}
@@ -557,43 +595,39 @@ export function Fireplace({
           </points>
         </group>
 
-        {/* Thick carved warm walnut mantelpiece shelf + decorative corbels */}
+        {/* Carved walnut mantelpiece with photographic wood PBR */}
         <mesh position={[0.1, 1.85, 0]} castShadow receiveShadow>
           <boxGeometry args={[0.94, 0.14, 2.62]} />
-          <meshStandardMaterial
-            map={textures.furnitureWood.map}
-            bumpMap={textures.furnitureWood.bumpMap}
-            bumpScale={0.015}
-            color="#72482e"
-            roughness={0.56}
-          />
+          <meshStandardMaterial map={woodDiff} normalMap={woodNor} color="#7c5034" roughness={0.58} />
         </mesh>
         <mesh position={[0.06, 1.76, 0]}>
           <boxGeometry args={[0.84, 0.06, 2.46]} />
-          <meshStandardMaterial color="#553420" roughness={0.62} />
+          <meshStandardMaterial color="#553420" roughness={0.64} />
         </mesh>
         {[-0.98, 0.98].map((cz, idx) => (
           <mesh key={idx} position={[0.4, 1.68, cz]}>
             <boxGeometry args={[0.16, 0.22, 0.14]} />
-            <meshStandardMaterial color="#583723" roughness={0.62} />
+            <meshStandardMaterial color="#583723" roughness={0.64} />
           </mesh>
         ))}
 
-        {/* LUSH FEATHERY EVERGREEN PINE MANTEL GARLAND + RED BERRIES + WARM FAIRY LIGHTS */}
+        {/* Feathery Blender-Baked 3D Norway Spruce Mantel Garland + Red Berries + Warm Fairy Lights */}
         <instancedMesh
           ref={garlandSprigsRef}
-          args={[undefined, undefined, mantelGarlandData.sprigs.length]}
+          args={garlandMeshArgs}
+          frustumCulled={false}
         >
           <planeGeometry args={[1, 1]} />
           <meshStandardMaterial
-            map={textures.pineNeedleMap}
+            map={spruceAlbedo}
+            normalMap={spruceNormal}
+            normalScale={spruceNormalScale}
             color="#ffffff"
             alphaTest={0.34}
             side={THREE.DoubleSide}
-            roughness={0.86}
+            roughness={0.82}
           />
         </instancedMesh>
-        {/* Crimson winter berry clusters nestled into pine garland */}
         {[-0.96, -0.62, -0.26, 0.12, 0.48, 0.84, 1.12].map((bz, idx) => (
           <group key={idx} position={[0.5, 1.94 - Math.abs(bz) * 0.04, bz]}>
             <mesh>
@@ -610,7 +644,6 @@ export function Fireplace({
             </mesh>
           </group>
         ))}
-        {/* Twinkling warm golden fairy lights woven through mantel garland */}
         <points geometry={mantelGarlandData.lightGeo}>
           <pointsMaterial
             map={textures.softGlowMap}
@@ -618,14 +651,14 @@ export function Fireplace({
             size={0.14}
             sizeAttenuation
             transparent
-            opacity={0.86}
+            opacity={0.84}
             blending={THREE.AdditiveBlending}
             depthWrite={false}
             toneMapped={false}
           />
         </points>
 
-        {/* Mantelpiece candles & votives with soft radial golden glow */}
+        {/* Mantelpiece candles & votives */}
         <TaperCandle position={[0.2, 1.92, -0.82]} height={0.22} phase={0.3} glowMap={textures.softGlowMap} />
         <TaperCandle position={[0.24, 1.92, -0.66]} height={0.28} phase={1.4} glowMap={textures.softGlowMap} />
         <VotiveCandle position={[0.32, 1.92, -0.44]} scale={0.95} phase={2.1} glowMap={textures.softGlowMap} />
@@ -659,177 +692,48 @@ export function Fireplace({
               <meshStandardMaterial color="#cfa862" metalness={0.85} roughness={0.25} />
             </mesh>
             <mesh geometry={stockingGeo} castShadow>
-              <meshStandardMaterial
-                map={textures.stockingMaps[idx]}
-                roughness={0.94}
-                metalness={0.0}
-              />
+              <meshStandardMaterial map={textures.stockingMaps[idx]} roughness={0.94} metalness={0.0} />
             </mesh>
           </group>
         ))}
 
-        {/* Ornate Gilded Framed Winter Cabin Oil Painting above Mantel */}
+        {/* Poly Haven CC0 Ornate Carved Baroque Gilded Frame + Warm Varnished Snowy Alpine Cabin Oil Painting! */}
         <group position={[-0.28, 2.74, 0.04]} rotation={[0, Math.PI / 2, 0]}>
-          <RoundedBox args={[1.3, 0.96, 0.068]} radius={0.025} smoothness={3} castShadow>
-            <meshStandardMaterial color="#aa8448" metalness={0.74} roughness={0.32} />
-          </RoundedBox>
-          <mesh position={[0, 0, 0.024]}>
-            <boxGeometry args={[1.14, 0.8, 0.036]} />
-            <meshStandardMaterial color="#5c4224" metalness={0.55} roughness={0.42} />
-          </mesh>
-          <mesh position={[0, 0, 0.044]}>
-            <planeGeometry args={[1.08, 0.74]} />
-            <meshStandardMaterial map={textures.oilPaintingMap} roughness={0.54} metalness={0.04} />
-          </mesh>
-          <mesh position={[0, 0.49, 0.03]}>
-            <sphereGeometry args={[0.052, 10, 8]} />
-            <meshStandardMaterial color="#c49e58" metalness={0.8} roughness={0.26} />
+          <primitive object={baroqueFrameScene} />
+          <mesh position={[0, 0, 0.018]}>
+            <planeGeometry args={[1.02, 0.72]} />
+            <meshStandardMaterial
+              map={vistaCanvas}
+              color="#c9a578"
+              roughness={0.56}
+              metalness={0.05}
+            />
           </mesh>
         </group>
       </group>
 
       {/* =====================================================================
-          FOREGROUND-LEFT SCULPTED COGNAC LEATHER WINGBACK ARMCHAIR
-          (Positioned cleanly left-foreground so roaring fireplace stays completely visible!)
+          FOREGROUND-LEFT CARVED EUROPEAN ARMCHAIR (Poly Haven CC0 ArmChair_01)
+          + BLENDER CLOTH-SIMULATED CREAM CABLE-KNIT THROW + TARTAN PILLOW
          ===================================================================== */}
-      <group
-        position={[-2.16, 0, 2.12]}
-        rotation={[0, 0.82, 0]}
-        scale={0.88}
-        name="leather-armchair"
-      >
-        {[
-          [-0.36, 0.14, -0.34],
-          [0.36, 0.14, -0.34],
-          [-0.36, 0.14, 0.34],
-          [0.36, 0.14, 0.34],
-        ].map(([lx, ly, lz], i) => (
-          <mesh key={i} position={[lx, ly, lz]} castShadow>
-            <cylinderGeometry args={[0.034, 0.022, 0.28, 10]} />
-            <meshStandardMaterial color="#341f14" roughness={0.5} />
-          </mesh>
-        ))}
-
-        {/* Softly beveled upholstered seat deck & plump seat cushion */}
-        <RoundedBox args={[0.88, 0.22, 0.84]} radius={0.05} smoothness={4} position={[0, 0.38, 0]} castShadow receiveShadow>
-          <meshStandardMaterial
-            color="#582b18"
-            bumpMap={textures.leatherBump}
-            bumpScale={0.009}
-            roughness={0.42}
-            metalness={0.08}
-          />
-        </RoundedBox>
-        <RoundedBox args={[0.76, 0.17, 0.76]} radius={0.065} smoothness={4} position={[0, 0.53, 0.04]} castShadow receiveShadow>
-          <meshStandardMaterial
-            color="#6e361e"
-            bumpMap={textures.leatherBump}
-            bumpScale={0.009}
-            roughness={0.36}
-            metalness={0.08}
-          />
-        </RoundedBox>
-
-        {/* Rounded upholstered wingback backrest */}
-        <RoundedBox
-          args={[0.86, 0.94, 0.22]}
-          radius={0.085}
-          smoothness={4}
-          position={[0, 0.96, -0.36]}
-          rotation={[-0.14, 0, 0]}
-          castShadow
-          receiveShadow
-        >
-          <meshStandardMaterial
-            color="#622f1a"
-            bumpMap={textures.leatherBump}
-            bumpScale={0.009}
-            roughness={0.38}
-            metalness={0.08}
-          />
-        </RoundedBox>
-
-        {/* Smoothly contoured curved side wings & rolled armrests */}
-        {[-1, 1].map((side) => (
-          <group key={side}>
-            <RoundedBox
-              args={[0.14, 0.64, 0.36]}
-              radius={0.055}
-              smoothness={4}
-              position={[side * 0.42, 1.04, -0.18]}
-              rotation={[0, -side * 0.2, 0]}
-              castShadow
-            >
-              <meshStandardMaterial
-                color="#5f2e1a"
-                bumpMap={textures.leatherBump}
-                bumpScale={0.009}
-                roughness={0.38}
-              />
-            </RoundedBox>
-            <RoundedBox
-              args={[0.17, 0.34, 0.76]}
-              radius={0.05}
-              smoothness={4}
-              position={[side * 0.42, 0.61, 0.05]}
-              castShadow
-            >
-              <meshStandardMaterial
-                color="#5c2c18"
-                bumpMap={textures.leatherBump}
-                bumpScale={0.008}
-                roughness={0.4}
-              />
-            </RoundedBox>
-            <mesh position={[side * 0.44, 0.78, 0.06]} rotation={[Math.PI / 2, 0, 0]} castShadow>
-              <capsuleGeometry args={[0.095, 0.62, 8, 14]} />
-              <meshStandardMaterial
-                color="#70381f"
-                bumpMap={textures.leatherBump}
-                bumpScale={0.008}
-                roughness={0.34}
-              />
-            </mesh>
-          </group>
-        ))}
-
-        {/* Plump sculpted tartan plaid throw pillow */}
-        <mesh
-          geometry={pillowGeo}
-          position={[-0.08, 0.78, -0.06]}
-          rotation={[-0.24, 0.28, -0.14]}
-          castShadow
-        >
-          <meshStandardMaterial
-            map={textures.tartanMap}
-            bumpMap={textures.tartanBump}
-            bumpScale={0.014}
-            roughness={0.92}
-          />
-        </mesh>
-
-        {/* Smoothly draped curved chunky cream cable-knit blanket (ZERO sharp box edges!) */}
-        <mesh geometry={throwGeo} castShadow receiveShadow>
-          <meshStandardMaterial
-            map={textures.cableKnitMap}
-            bumpMap={textures.cableKnitBump}
-            bumpScale={0.028}
-            roughness={0.96}
-            side={THREE.DoubleSide}
-          />
+      <group position={[-2.04, 0, 2.08]} rotation={[0, 0.76, 0]} scale={1.12} name="leather-armchair">
+        <primitive object={armchairScene} />
+        {/* Grounded Ambient Occlusion contact shadow directly beneath armchair legs */}
+        <mesh position={[0, 0.006, 0]} rotation={[-Math.PI / 2, 0, 0]}>
+          <planeGeometry args={[1.22, 1.16]} />
+          <meshBasicMaterial map={contactAoMap} transparent opacity={0.82} depthWrite={false} />
         </mesh>
       </group>
 
       {/* FOREGROUND-LEFT ROUND WALNUT SIDE TABLE WITH BOOKS, VOTIVE & TEACUP */}
-      <group position={[-1.88, 0, 2.84]} name="side-table">
+      <group position={[-1.82, 0, 2.94]} name="side-table">
+        <mesh position={[0, 0.006, 0]} rotation={[-Math.PI / 2, 0, 0]}>
+          <planeGeometry args={[0.78, 0.78]} />
+          <meshBasicMaterial map={contactAoMap} transparent opacity={0.75} depthWrite={false} />
+        </mesh>
         <mesh position={[0, 0.56, 0]} castShadow receiveShadow>
           <cylinderGeometry args={[0.36, 0.34, 0.04, 24]} />
-          <meshStandardMaterial
-            map={textures.furnitureWood.map}
-            color="#684129"
-            roughness={0.4}
-            metalness={0.06}
-          />
+          <meshStandardMaterial map={woodDiff} normalMap={woodNor} color="#764b30" roughness={0.42} metalness={0.06} />
         </mesh>
         <mesh position={[0, 0.28, 0]} castShadow>
           <cylinderGeometry args={[0.042, 0.055, 0.52, 12]} />
@@ -864,7 +768,7 @@ export function Fireplace({
 
         <VotiveCandle position={[0.02, 0.58, 0.14]} scale={0.95} phase={1.7} glowMap={textures.softGlowMap} />
 
-        {/* Painted porcelain winter teacup & saucer with hot cocoa */}
+        {/* Porcelain winter teacup & saucer with hot cocoa */}
         <group position={[0.14, 0.58, -0.04]}>
           <mesh position={[0, 0.008, 0]}>
             <cylinderGeometry args={[0.084, 0.056, 0.015, 16]} />
@@ -891,3 +795,6 @@ export function Fireplace({
     </group>
   );
 }
+
+useGLTF.preload(resolveVintageModelUrl('cabin_armchair.glb'));
+useGLTF.preload(resolveVintageModelUrl('cabin_baroque_frame.glb'));

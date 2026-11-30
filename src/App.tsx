@@ -24,6 +24,7 @@ import { HandTracker } from './components/HandTracker';
 import type {
   AppearanceId,
   CabinAmbienceState,
+  CabinViewPreset,
   GalleryPhoto,
   GestureType,
   HandData,
@@ -48,6 +49,15 @@ function detectSoloDebugMode(): boolean {
   return new URLSearchParams(window.location.search).get('cabinDebug') === 'tree';
 }
 
+function detectInitialCabinView(): CabinViewPreset {
+  if (typeof window === 'undefined') return 'overview';
+  const param = new URLSearchParams(window.location.search).get('cabinView');
+  if (param === 'overview' || param === 'tree' || param === 'fireplace' || param === 'memories') {
+    return param;
+  }
+  return window.innerWidth < 768 ? 'tree' : 'overview';
+}
+
 export function App() {
   const isLite = useMemo(() => detectLiteMode(), []);
   const isSoloDebug = useMemo(() => detectSoloDebugMode(), []);
@@ -65,6 +75,7 @@ export function App() {
     treeLightsMode: 'twinkle',
     fireAmbienceEnabled: false,
   });
+  const [cabinView, setCabinView] = useState<CabinViewPreset>(() => detectInitialCabinView());
   const [cabinResetViewNonce, setCabinResetViewNonce] = useState(0);
 
   const [config, setConfig] = useState<SceneConfig>(() =>
@@ -226,6 +237,13 @@ export function App() {
   }, []);
 
   const handleResetCabinView = useCallback(() => {
+    const defaultView: CabinViewPreset = window.innerWidth < 768 ? 'tree' : 'overview';
+    setCabinView(defaultView);
+    setCabinResetViewNonce((n) => n + 1);
+  }, []);
+
+  const handleSelectCabinView = useCallback((view: CabinViewPreset) => {
+    setCabinView(view);
     setCabinResetViewNonce((n) => n + 1);
   }, []);
 
@@ -392,6 +410,8 @@ export function App() {
           onToggleBloom={handleToggleBloom}
           cabinAmbience={cabinAmbience}
           onCabinAmbiencePatch={handleCabinAmbiencePatch}
+          cabinView={cabinView}
+          onSelectCabinView={handleSelectCabinView}
           onResetCabinView={handleResetCabinView}
           isPlaying={isPlaying}
           onTogglePlay={() => setIsPlaying((p) => !p)}
@@ -440,6 +460,7 @@ export function App() {
             <VintageCabinScene
               photos={galleryPhotos}
               ambience={cabinAmbience}
+              viewPreset={cabinView}
               resetViewNonce={cabinResetViewNonce}
               isLite={isLite}
             />

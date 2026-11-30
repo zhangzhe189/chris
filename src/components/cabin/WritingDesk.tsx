@@ -1,51 +1,26 @@
 import { useEffect, useMemo } from 'react';
-import { RoundedBox } from '@react-three/drei';
+import { RoundedBox, useGLTF, useTexture } from '@react-three/drei';
 import * as THREE from 'three';
 import type { CabinTextureBundle } from './cabinTextures';
+import { resolveVintageModelUrl, resolveVintageTextureUrl } from './vintageAssets';
 
-/**
- * Smoothly draped tartan wool throw blanket wrapping organically over the chair crest rail
- * with natural cloth ripples & gentle taper (NO flat stiff rectangular slab!).
- */
-function createChairThrowGeometry(): THREE.BufferGeometry {
-  const segU = 16;
-  const segV = 26;
-  const geo = new THREE.PlaneGeometry(1, 1, segU, segV);
-  const pos = geo.attributes.position;
-
-  for (let i = 0; i < pos.count; i++) {
-    const u = pos.getX(i) + 0.5; // 0 .. 1 across width
-    const v = pos.getY(i) + 0.5; // 0 (back bottom) .. 0.55 (over crest rail) .. 1 (front inner drape)
-
-    const width = 0.28 + Math.sin(v * Math.PI) * 0.04;
-    const x = (u - 0.5) * width;
-    const foldZ = Math.sin(u * Math.PI * 5.0) * 0.018;
-
-    let y: number;
-    let z: number;
-    if (v < 0.55) {
-      // Long sweeping rear side cascading gracefully down back of chair toward floor
-      const t = v / 0.55; // 0 bottom .. 1 crest top
-      y = 0.36 + t * 0.84;
-      z = -0.34 + t * 0.055 + Math.sin(t * Math.PI) * 0.025 + foldZ;
-    } else if (v < 0.66) {
-      // Smooth rounded arch wrapping over top wooden crest rail
-      const t = (v - 0.55) / 0.11; // 0 .. 1 over arc
-      const ang = Math.PI - t * Math.PI;
-      y = 1.2 + Math.sin(ang) * 0.048;
-      z = -0.25 + Math.cos(ang) * 0.042;
-    } else {
-      // Shorter front tail draping down inner spindle backrest
-      const t = (v - 0.66) / 0.34; // 0 top .. 1 inner hem
-      y = 1.2 - t * 0.54;
-      z = -0.21 + t * 0.045 + foldZ * 0.7;
-    }
-
-    pos.setXYZ(i, x, y, z);
-  }
-
-  geo.computeVertexNormals();
-  return geo;
+function createSoftContactShadow(): THREE.CanvasTexture {
+  const size = 256;
+  const canvas = document.createElement('canvas');
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext('2d')!;
+  const c = size / 2;
+  const g = ctx.createRadialGradient(c, c, size * 0.08, c, c, c);
+  g.addColorStop(0, 'rgba(7, 3, 1, 0.7)');
+  g.addColorStop(0.58, 'rgba(8, 4, 2, 0.3)');
+  g.addColorStop(1, 'rgba(8, 4, 2, 0)');
+  ctx.fillStyle = g;
+  ctx.fillRect(0, 0, size, size);
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.needsUpdate = true;
+  return tex;
 }
 
 interface WritingDeskProps {
@@ -54,50 +29,98 @@ interface WritingDeskProps {
 }
 
 /**
- * Right-foreground Antique Carved Honey-Walnut Writing Desk & Turned Spindle-Back Chair:
- * - Glowing vintage brass & floral parchment table lamp with soft warm halo
- * - Open vintage parchment letter with embossed crimson wax seal
- * - Brass inkwell & delicately curved ivory feather quill
- * - Small brass armillary sphere, stacked leather books, frosted mini pine, brass crimson berry pitcher
- * - Turned spindle chair with plush RoundedBox forest-green leather seat & draped wavy tartan throw
+ * Right-foreground Antique Honey-Walnut Writing Desk & Turned Spindle-Back Chair (Upgraded with Blender + CC0):
+ * - Authentic photographic hardwood PBR (`floor_wood` CC0) on carved desk & turned legs
+ * - Poly Haven CC0 Antique Brass Pitcher + Sculpted Crimson Winter Berries (`cabin_brass_berries.glb`)
+ * - Blender Cloth-Simulated Burgundy/Forest Tartan Wool Throw draped naturally over spindle chair (`cabin_chair_throw.glb`)
+ * - Restrained warm glowing floral parchment table lamp (zero overexposure!), wax-sealed letter, feather quill & armillary sphere
+ * - Grounded Ambient Occlusion floor contact shadows under desk & chair
  */
 export function WritingDesk({ textures, deskLampOn = true }: WritingDeskProps) {
-  const chairThrowGeo = useMemo(() => createChairThrowGeometry(), []);
+  const chairThrowGltf = useGLTF(resolveVintageModelUrl('cabin_chair_throw.glb'));
+  const brassBerriesGltf = useGLTF(resolveVintageModelUrl('cabin_brass_berries.glb'));
+  const [woodDiff, woodNor, woodRough] = useTexture([
+    resolveVintageTextureUrl('floor_wood_diff.webp'),
+    resolveVintageTextureUrl('floor_wood_nor.webp'),
+    resolveVintageTextureUrl('floor_wood_rough.webp'),
+  ]);
 
   useEffect(() => {
+    woodDiff.colorSpace = THREE.SRGBColorSpace;
+    woodNor.colorSpace = THREE.NoColorSpace;
+    woodRough.colorSpace = THREE.NoColorSpace;
+  }, [woodDiff, woodNor, woodRough]);
+
+  const chairThrowScene = useMemo(() => {
+    const c = chairThrowGltf.scene.clone(true);
+    c.traverse((o) => {
+      if (o instanceof THREE.Mesh) {
+        o.castShadow = true;
+        o.receiveShadow = true;
+      }
+    });
+    return c;
+  }, [chairThrowGltf]);
+
+  const brassBerriesScene = useMemo(() => {
+    const c = brassBerriesGltf.scene.clone(true);
+    c.traverse((o) => {
+      if (o instanceof THREE.Mesh) {
+        o.castShadow = true;
+        o.receiveShadow = true;
+      }
+    });
+    return c;
+  }, [brassBerriesGltf]);
+
+  const contactAoMap = useMemo(() => createSoftContactShadow(), []);
+  useEffect(() => {
     return () => {
-      chairThrowGeo.dispose();
+      contactAoMap.dispose();
     };
-  }, [chairThrowGeo]);
+  }, [contactAoMap]);
 
   const deskWoodProps = {
-    map: textures.furnitureWood.map,
-    bumpMap: textures.furnitureWood.bumpMap,
-    bumpScale: 0.012,
-    color: '#8a5a3a',
-    roughness: 0.34,
-    metalness: 0.08,
+    map: woodDiff,
+    normalMap: woodNor,
+    roughnessMap: woodRough,
+    color: '#9c6c4a',
+    roughness: 0.42,
+    metalness: 0.06,
   };
 
   return (
     <group name="writing-desk-zone">
       {/* CARVED HONEY-WALNUT WRITING DESK */}
       <group position={[2.16, 0, 1.44]} name="writing-desk">
-        <RoundedBox args={[1.04, 0.062, 2.26]} radius={0.014} smoothness={3} position={[0, 0.84, 0]} castShadow receiveShadow>
+        {/* Grounded AO contact shadow beneath desk */}
+        <mesh position={[-0.08, 0.005, 0]} rotation={[-Math.PI / 2, 0, 0]}>
+          <planeGeometry args={[1.45, 2.55]} />
+          <meshBasicMaterial map={contactAoMap} transparent opacity={0.78} depthWrite={false} />
+        </mesh>
+
+        <RoundedBox
+          args={[1.04, 0.062, 2.26]}
+          radius={0.014}
+          smoothness={3}
+          position={[0, 0.84, 0]}
+          castShadow
+          receiveShadow
+        >
           <meshStandardMaterial {...deskWoodProps} />
         </RoundedBox>
 
         <mesh position={[0, 0.71, 0]} castShadow receiveShadow>
           <boxGeometry args={[0.92, 0.21, 2.1]} />
-          <meshStandardMaterial {...deskWoodProps} color="#74492e" roughness={0.44} />
+          <meshStandardMaterial {...deskWoodProps} color="#7c5236" roughness={0.5} />
         </mesh>
 
-        {/* Twin desk drawers with antique brass drop bail handles */}
+        {/* Twin desk drawers with antique brass drop bail pulls */}
         {[-0.5, 0.5].map((dz, idx) => (
           <group key={idx} position={[-0.47, 0.71, dz]}>
             <mesh>
               <boxGeometry args={[0.024, 0.15, 0.84]} />
-              <meshStandardMaterial color="#623c24" roughness={0.46} />
+              <meshStandardMaterial color="#623c24" roughness={0.48} />
             </mesh>
             <mesh position={[-0.016, 0, 0]}>
               <boxGeometry args={[0.01, 0.045, 0.085]} />
@@ -110,7 +133,7 @@ export function WritingDesk({ textures, deskLampOn = true }: WritingDeskProps) {
           </group>
         ))}
 
-        {/* Four turned fluted dark-walnut desk legs */}
+        {/* Four turned fluted walnut desk legs */}
         {[
           [-0.42, 0.34, -0.96],
           [0.42, 0.34, -0.96],
@@ -129,7 +152,7 @@ export function WritingDesk({ textures, deskLampOn = true }: WritingDeskProps) {
           </group>
         ))}
 
-        {/* ANTIQUE BRASS & FLORAL PARCHMENT TABLE LAMP */}
+        {/* ANTIQUE BRASS & FLORAL PARCHMENT TABLE LAMP (Balanced restrained warmth — zero blowout!) */}
         <group position={[0.06, 0.87, -0.78]} name="desk-lamp">
           <mesh position={[0, 0.022, 0]}>
             <cylinderGeometry args={[0.088, 0.11, 0.044, 18]} />
@@ -148,10 +171,10 @@ export function WritingDesk({ textures, deskLampOn = true }: WritingDeskProps) {
             <cylinderGeometry args={[0.095, 0.23, 0.17, 24, 1, true]} />
             <meshStandardMaterial
               map={textures.lampShadeMap}
-              color="#fff6de"
-              emissive="#ffca74"
-              emissiveIntensity={deskLampOn ? 1.05 : 0.0}
-              roughness={0.58}
+              color="#fff2d2"
+              emissive="#f5ba5e"
+              emissiveIntensity={deskLampOn ? 0.68 : 0.0}
+              roughness={0.62}
               side={THREE.DoubleSide}
             />
           </mesh>
@@ -166,15 +189,15 @@ export function WritingDesk({ textures, deskLampOn = true }: WritingDeskProps) {
           {deskLampOn && (
             <>
               <mesh position={[0, 0.38, 0]}>
-                <sphereGeometry args={[0.036, 10, 10]} />
-                <meshBasicMaterial color="#fff5d2" toneMapped={false} />
+                <sphereGeometry args={[0.032, 10, 10]} />
+                <meshBasicMaterial color="#ffeec2" toneMapped={false} />
               </mesh>
-              <sprite position={[0, 0.4, 0]} scale={[0.92, 0.64, 1]}>
+              <sprite position={[0, 0.4, 0]} scale={[0.78, 0.54, 1]}>
                 <spriteMaterial
                   map={textures.softGlowMap}
-                  color="#ffd280"
+                  color="#ffcb72"
                   transparent
-                  opacity={0.34}
+                  opacity={0.26}
                   blending={THREE.AdditiveBlending}
                   depthWrite={false}
                   toneMapped={false}
@@ -184,7 +207,7 @@ export function WritingDesk({ textures, deskLampOn = true }: WritingDeskProps) {
           )}
         </group>
 
-        {/* Stacked antique books + frosted mini bottle-brush tree */}
+        {/* Stacked antique books + miniature frosted bottle-brush tree */}
         <group position={[-0.14, 0.87, -0.96]} rotation={[0, 0.22, 0]}>
           <mesh position={[0, 0.022, 0]}>
             <boxGeometry args={[0.25, 0.044, 0.18]} />
@@ -223,7 +246,6 @@ export function WritingDesk({ textures, deskLampOn = true }: WritingDeskProps) {
               <cylinderGeometry args={[0.0035, 0.0065, 0.28, 6]} />
               <meshStandardMaterial color="#f2e8d4" roughness={0.55} />
             </mesh>
-            {/* Delicate layered curved feather vane */}
             <mesh position={[0, 0.23, 0]} scale={[1.15, 1.35, 0.18]}>
               <sphereGeometry args={[0.042, 12, 10]} />
               <meshStandardMaterial color="#f5eedf" roughness={0.86} />
@@ -261,47 +283,9 @@ export function WritingDesk({ textures, deskLampOn = true }: WritingDeskProps) {
           </group>
         </group>
 
-        {/* Antique Brass Pitcher with Lush Red Winter Berry Stems (positioned cleanly inside desktop right frame!) */}
+        {/* Poly Haven CC0 Antique Brass Pitcher + Sculpted Crimson Winter Berries! */}
         <group position={[0.16, 0.87, 0.29]}>
-          <mesh position={[0, 0.11, 0]}>
-            <cylinderGeometry args={[0.062, 0.09, 0.22, 16]} />
-            <meshStandardMaterial color="#bd9652" metalness={0.86} roughness={0.26} />
-          </mesh>
-          <mesh position={[0, 0.22, 0]}>
-            <cylinderGeometry args={[0.074, 0.056, 0.06, 16]} />
-            <meshStandardMaterial color="#c9a25c" metalness={0.86} roughness={0.24} />
-          </mesh>
-          <mesh position={[0, 0.13, 0.075]} rotation={[0, Math.PI / 2, 0]}>
-            <torusGeometry args={[0.055, 0.01, 6, 14, Math.PI * 1.15]} />
-            <meshStandardMaterial color="#c49e58" metalness={0.85} roughness={0.25} />
-          </mesh>
-          {[
-            [-0.1, 0.34, -0.06, 0.28, -0.34],
-            [0.04, 0.37, -0.07, -0.18, 0.22],
-            [-0.06, 0.4, 0.06, 0.35, 0.26],
-            [0.09, 0.34, 0.06, -0.25, -0.22],
-            [0.0, 0.43, 0.01, 0.08, 0.12],
-            [-0.14, 0.31, 0.02, 0.14, -0.45],
-          ].map(([bx, by, bz, rx, rz], idx) => (
-            <group key={idx} position={[bx, by, bz]} rotation={[rx, idx * 0.6, rz]}>
-              <mesh position={[0, -0.07, 0]}>
-                <cylinderGeometry args={[0.005, 0.007, 0.24, 5]} />
-                <meshStandardMaterial color="#422a1b" roughness={0.85} />
-              </mesh>
-              <mesh position={[0, 0.045, 0]}>
-                <sphereGeometry args={[0.023, 7, 7]} />
-                <meshStandardMaterial color="#9e1e2b" roughness={0.26} />
-              </mesh>
-              <mesh position={[0.026, 0.018, 0.016]}>
-                <sphereGeometry args={[0.02, 7, 7]} />
-                <meshStandardMaterial color="#871824" roughness={0.28} />
-              </mesh>
-              <mesh position={[-0.025, 0.022, -0.015]}>
-                <sphereGeometry args={[0.019, 7, 7]} />
-                <meshStandardMaterial color="#ab2230" roughness={0.26} />
-              </mesh>
-            </group>
-          ))}
+          <primitive object={brassBerriesScene} />
         </group>
 
         {/* Small wooden desk-front stacked books */}
@@ -317,8 +301,13 @@ export function WritingDesk({ textures, deskLampOn = true }: WritingDeskProps) {
         </group>
       </group>
 
-      {/* TURNED-WOOD SPINDLE-BACK DESK CHAIR + PLUSH LEATHER SEAT + DRAPED WAVY TARTAN THROW */}
+      {/* TURNED-WOOD SPINDLE-BACK DESK CHAIR + BLENDER CLOTH-SIMULATED TARTAN WOOL THROW */}
       <group position={[1.26, 0, 1.46]} rotation={[0, -1.16, 0]} name="desk-chair">
+        <mesh position={[0, 0.006, 0]} rotation={[-Math.PI / 2, 0, 0]}>
+          <planeGeometry args={[0.88, 0.88]} />
+          <meshBasicMaterial map={contactAoMap} transparent opacity={0.78} depthWrite={false} />
+        </mesh>
+
         {[
           [-0.22, 0.24, -0.22],
           [0.22, 0.24, -0.22],
@@ -343,11 +332,23 @@ export function WritingDesk({ textures, deskLampOn = true }: WritingDeskProps) {
           <meshStandardMaterial color="#4e2f1d" roughness={0.48} />
         </mesh>
 
-        {/* Molded walnut seat frame + plush RoundedBox forest-green leather seat */}
-        <RoundedBox args={[0.53, 0.054, 0.51]} radius={0.016} smoothness={3} position={[0, 0.48, 0]} castShadow receiveShadow>
+        <RoundedBox
+          args={[0.53, 0.054, 0.51]}
+          radius={0.016}
+          smoothness={3}
+          position={[0, 0.48, 0]}
+          castShadow
+          receiveShadow
+        >
           <meshStandardMaterial color="#5c3722" roughness={0.42} />
         </RoundedBox>
-        <RoundedBox args={[0.47, 0.056, 0.45]} radius={0.022} smoothness={4} position={[0, 0.528, 0]} receiveShadow>
+        <RoundedBox
+          args={[0.47, 0.056, 0.45]}
+          radius={0.022}
+          smoothness={4}
+          position={[0, 0.528, 0]}
+          receiveShadow
+        >
           <meshStandardMaterial
             color="#1c402f"
             bumpMap={textures.leatherBump}
@@ -356,7 +357,6 @@ export function WritingDesk({ textures, deskLampOn = true }: WritingDeskProps) {
           />
         </RoundedBox>
 
-        {/* Curved spindle backrest */}
         {[-0.23, 0.23].map((bx, i) => (
           <mesh key={i} position={[bx, 0.84, -0.24]} rotation={[-0.1, 0, 0]} castShadow>
             <cylinderGeometry args={[0.02, 0.022, 0.72, 10]} />
@@ -374,17 +374,12 @@ export function WritingDesk({ textures, deskLampOn = true }: WritingDeskProps) {
           <meshStandardMaterial color="#5e3823" roughness={0.42} />
         </mesh>
 
-        {/* Smoothly draped curved tartan plaid wool throw wrapping over chair back */}
-        <mesh geometry={chairThrowGeo} position={[-0.14, 0, 0]} castShadow receiveShadow>
-          <meshStandardMaterial
-            map={textures.tartanMap}
-            bumpMap={textures.tartanBump}
-            bumpScale={0.014}
-            roughness={0.94}
-            side={THREE.DoubleSide}
-          />
-        </mesh>
+        {/* Real Blender Cloth-Simulated Tartan Plaid Wool Blanket Draped Over Chair Backrest! */}
+        <primitive object={chairThrowScene} />
       </group>
     </group>
   );
 }
+
+useGLTF.preload(resolveVintageModelUrl('cabin_chair_throw.glb'));
+useGLTF.preload(resolveVintageModelUrl('cabin_brass_berries.glb'));

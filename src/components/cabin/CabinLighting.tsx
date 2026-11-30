@@ -96,21 +96,21 @@ export function CabinLighting({
         shadow-mapSize={[1024, 1024]}
         shadow-bias={-0.0012}
       />
-      {/* Warm internal tree glow radiating gently from inside the pine boughs */}
+      {/* Warm subtle internal tree glow radiating gently from inside the spruce boughs (no center blowout!) */}
       <pointLight
-        position={[-0.04, 1.65, -0.42]}
-        color="#ffb85c"
-        intensity={4.2}
-        distance={3.6}
-        decay={1.9}
+        position={[-0.04, 1.65, -0.58]}
+        color="#ffbc64"
+        intensity={0.95}
+        distance={3.2}
+        decay={2.1}
       />
-      {/* Soft warm glow around upper tree & topper star */}
+      {/* Gentle warm glow illuminating upper tree spire & beveled gold star (zero white blowout!) */}
       <pointLight
-        position={[-0.04, 3.45, -0.15]}
-        color="#ffe2a8"
-        intensity={3.4}
-        distance={3.8}
-        decay={1.8}
+        position={[-0.04, 3.55, 0.25]}
+        color="#ffe0a2"
+        intensity={1.55}
+        distance={3.4}
+        decay={2.0}
       />
       {/* Gentle warm foreground fill so Persian rug, gifts & chair textures stay rich & legible */}
       <pointLight

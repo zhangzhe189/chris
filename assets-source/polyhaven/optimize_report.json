@@ -1,0 +1,259 @@
+{
+  "textures": {
+    "dark_wooden_planks": {
+      "originalBytes": 2033633,
+      "optimizedBytes": 149014,
+      "files": {
+        "diff": {
+          "path": "d:\\Users\\zhangzhe\\vsproj\\personal\\chrismastree\\chris\\public\\textures\\vintage\\wall_wood_diff.webp",
+          "origKB": 684.8,
+          "optKB": 64.5
+        },
+        "nor": {
+          "path": "d:\\Users\\zhangzhe\\vsproj\\personal\\chrismastree\\chris\\public\\textures\\vintage\\wall_wood_nor.webp",
+          "origKB": 643.0,
+          "optKB": 32.8
+        },
+        "rough": {
+          "path": "d:\\Users\\zhangzhe\\vsproj\\personal\\chrismastree\\chris\\public\\textures\\vintage\\wall_wood_rough.webp",
+          "origKB": 658.2,
+          "optKB": 48.2
+        }
+      }
+    },
+    "old_wood_floor": {
+      "originalBytes": 1990001,
+      "optimizedBytes": 137328,
+      "files": {
+        "diff": {
+          "path": "d:\\Users\\zhangzhe\\vsproj\\personal\\chrismastree\\chris\\public\\textures\\vintage\\floor_wood_diff.webp",
+          "origKB": 738.2,
+          "optKB": 74.7
+        },
+        "nor": {
+          "path": "d:\\Users\\zhangzhe\\vsproj\\personal\\chrismastree\\chris\\public\\textures\\vintage\\floor_wood_nor.webp",
+          "origKB": 697.7,
+          "optKB": 51.5
+        },
+        "rough": {
+          "path": "d:\\Users\\zhangzhe\\vsproj\\personal\\chrismastree\\chris\\public\\textures\\vintage\\floor_wood_rough.webp",
+          "origKB": 507.4,
+          "optKB": 7.9
+        }
+      }
+    },
+    "castle_brick_01": {
+      "originalBytes": 2026241,
+      "optimizedBytes": 342698,
+      "files": {
+        "diff": {
+          "path": "d:\\Users\\zhangzhe\\vsproj\\personal\\chrismastree\\chris\\public\\textures\\vintage\\stone_hearth_diff.webp",
+          "origKB": 677.3,
+          "optKB": 144.2
+        },
+        "nor": {
+          "path": "d:\\Users\\zhangzhe\\vsproj\\personal\\chrismastree\\chris\\public\\textures\\vintage\\stone_hearth_nor.webp",
+          "origKB": 1044.3,
+          "optKB": 178.5
+        },
+        "rough": {
+          "path": "d:\\Users\\zhangzhe\\vsproj\\personal\\chrismastree\\chris\\public\\textures\\vintage\\stone_hearth_rough.webp",
+          "origKB": 257.1,
+          "optKB": 11.9
+        }
+      }
+    },
+    "brown_leather": {
+      "originalBytes": 2052770,
+      "optimizedBytes": 190776,
+      "files": {
+        "diff": {
+          "path": "d:\\Users\\zhangzhe\\vsproj\\personal\\chrismastree\\chris\\public\\textures\\vintage\\leather_diff.webp",
+          "origKB": 491.6,
+          "optKB": 37.8
+        },
+        "nor": {
+          "path": "d:\\Users\\zhangzhe\\vsproj\\personal\\chrismastree\\chris\\public\\textures\\vintage\\leather_nor.webp",
+          "origKB": 843.0,
+          "optKB": 53.5
+        },
+        "rough": {
+          "path": "d:\\Users\\zhangzhe\\vsproj\\personal\\chrismastree\\chris\\public\\textures\\vintage\\leather_rough.webp",
+          "origKB": 670.1,
+          "optKB": 95.0
+        }
+      }
+    },
+    "velour_velvet": {
+      "originalBytes": 2375501,
+      "optimizedBytes": 90752,
+      "files": {
+        "diff": {
+          "path": "d:\\Users\\zhangzhe\\vsproj\\personal\\chrismastree\\chris\\public\\textures\\vintage\\velvet_diff.webp",
+          "origKB": 718.3,
+          "optKB": 20.5
+        },
+        "nor": {
+          "path": "d:\\Users\\zhangzhe\\vsproj\\personal\\chrismastree\\chris\\public\\textures\\vintage\\velvet_nor.webp",
+          "origKB": 679.7,
+          "optKB": 17.2
+        },
+        "rough": {
+          "path": "d:\\Users\\zhangzhe\\vsproj\\personal\\chrismastree\\chris\\public\\textures\\vintage\\velvet_rough.webp",
+          "origKB": 921.8,
+          "optKB": 50.9
+        }
+      }
+    },
+    "knitted_fleece": {
+      "originalBytes": 2975313,
+      "optimizedBytes": 190504,
+      "files": {
+        "diff": {
+          "path": "d:\\Users\\zhangzhe\\vsproj\\personal\\chrismastree\\chris\\public\\textures\\vintage\\knit_diff.webp",
+          "origKB": 866.8,
+          "optKB": 66.6
+        },
+        "nor": {
+          "path": "d:\\Users\\zhangzhe\\vsproj\\personal\\chrismastree\\chris\\public\\textures\\vintage\\knit_nor.webp",
+          "origKB": 1101.7,
+          "optKB": 67.4
+        },
+        "rough": {
+          "path": "d:\\Users\\zhangzhe\\vsproj\\personal\\chrismastree\\chris\\public\\textures\\vintage\\knit_rough.webp",
+          "origKB": 937.1,
+          "optKB": 52.0
+        }
+      }
+    }
+  },
+  "models": {
+    "ArmChair_01": {
+      "meshes": [
+        "ArmChair_01"
+      ],
+      "tris": 5626,
+      "dims": [
+        0.848,
+        0.766,
+        1.065
+      ],
+      "min": [
+        -0.424,
+        -0.348,
+        -0.0
+      ],
+      "max": [
+        0.424,
+        0.417,
+        1.065
+      ]
+    },
+    "fancy_picture_frame_01": {
+      "meshes": [
+        "fancy_picture_frame_01",
+        "fancy_picture_frame_01_canvas"
+      ],
+      "tris": 938,
+      "dims": [
+        0.603,
+        0.02,
+        0.464
+      ],
+      "min": [
+        -0.302,
+        -0.022,
+        -0.232
+      ],
+      "max": [
+        0.302,
+        -0.002,
+        0.232
+      ]
+    },
+    "book_encyclopedia_set_01": {
+      "meshes": [
+        "book_encyclopedia_set_01_book01",
+        "book_encyclopedia_set_01_book02",
+        "book_encyclopedia_set_01_book03",
+        "book_encyclopedia_set_01_book04",
+        "book_encyclopedia_set_01_book05",
+        "book_encyclopedia_set_01_book06",
+        "book_encyclopedia_set_01_book07",
+        "book_encyclopedia_set_01_book08",
+        "book_encyclopedia_set_01_book09",
+        "book_encyclopedia_set_01_book10",
+        "book_encyclopedia_set_01_book11",
+        "book_encyclopedia_set_01_book12",
+        "book_encyclopedia_set_01_book13",
+        "book_encyclopedia_set_01_book14",
+        "book_encyclopedia_set_01_book15",
+        "book_encyclopedia_set_01_book16",
+        "book_encyclopedia_set_01_book17",
+        "book_encyclopedia_set_01_book18",
+        "book_encyclopedia_set_01_book19",
+        "book_encyclopedia_set_01_book20"
+      ],
+      "tris": 67306,
+      "dims": [
+        0.551,
+        0.163,
+        0.237
+      ],
+      "min": [
+        -0.019,
+        -0.101,
+        -0.0
+      ],
+      "max": [
+        0.532,
+        0.062,
+        0.237
+      ]
+    },
+    "brass_candleholders": {
+      "meshes": [
+        "brass_candleholder_03",
+        "brass_candleholder_02",
+        "brass_candleholder_01"
+      ],
+      "tris": 41936,
+      "dims": [
+        1.053,
+        0.365,
+        0.835
+      ],
+      "min": [
+        -0.449,
+        -0.182,
+        -0.0
+      ],
+      "max": [
+        0.604,
+        0.182,
+        0.835
+      ]
+    },
+    "brass_vase_01": {
+      "meshes": [
+        "brass_vase_01"
+      ],
+      "tris": 21440,
+      "dims": [
+        0.227,
+        0.227,
+        0.692
+      ],
+      "min": [
+        -0.114,
+        -0.114,
+        0.001
+      ],
+      "max": [
+        0.114,
+        0.114,
+        0.694
+      ]
+    }
+  }
+}

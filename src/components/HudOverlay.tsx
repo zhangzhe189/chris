@@ -20,6 +20,7 @@ import type {
   AppearanceConfig,
   AppearanceId,
   CabinAmbienceState,
+  CabinViewPreset,
   GalleryPhoto,
   GestureType,
   SceneConfig,
@@ -318,6 +319,8 @@ interface HudOverlayProps {
   onToggleBloom: () => void;
   cabinAmbience: CabinAmbienceState;
   onCabinAmbiencePatch: (patch: Partial<CabinAmbienceState>) => void;
+  cabinView: CabinViewPreset;
+  onSelectCabinView: (view: CabinViewPreset) => void;
   onResetCabinView: () => void;
   isPlaying: boolean;
   onTogglePlay: () => void;
@@ -351,6 +354,8 @@ export function HudOverlay({
   onToggleBloom,
   cabinAmbience,
   onCabinAmbiencePatch,
+  cabinView,
+  onSelectCabinView,
   onResetCabinView,
   isPlaying,
   onTogglePlay,
@@ -374,6 +379,7 @@ export function HudOverlay({
   cursorRef,
 }: HudOverlayProps) {
   const [activePanel, setActivePanel] = useState<ActivePanel>('none');
+  const [exploreBarOpen, setExploreBarOpen] = useState(false);
   const imageInputRef = useRef<HTMLInputElement | null>(null);
   const audioInputRef = useRef<HTMLInputElement | null>(null);
   const countdown = useChristmasCountdown();
@@ -1484,6 +1490,51 @@ export function HudOverlay({
           </div>
         )}
 
+        {/* On-Demand: Vintage Cabin Editorial Viewpoint Switcher (3 Mobile Views + Desktop Overview) */}
+        {isVintageCabin && exploreBarOpen && !focusedPhoto && (
+          <div
+            className="pointer-events-auto flex items-center gap-1 sm:gap-2 px-2.5 sm:px-3.5 py-1.5 rounded-[2px] border backdrop-blur-2xl shadow-2xl animate-editorial-panel"
+            style={{
+              background: ui.glassBg,
+              borderColor: ui.glassBorder,
+            }}
+            role="tablist"
+            aria-label="小屋观察视角"
+          >
+            {(
+              [
+                { id: 'overview', en: 'Overview', zh: '全景', desktopOnly: true },
+                { id: 'tree', en: 'Tree', zh: '圣诞树', desktopOnly: false },
+                { id: 'fireplace', en: 'Fireplace', zh: '壁炉', desktopOnly: false },
+                { id: 'memories', en: 'Memories', zh: '书房雪景', desktopOnly: false },
+              ] as const
+            ).map((v) => {
+              const active = cabinView === v.id;
+              return (
+                <button
+                  key={v.id}
+                  type="button"
+                  onClick={() => onSelectCabinView(v.id)}
+                  className={`${v.desktopOnly ? 'hidden sm:inline-flex' : 'inline-flex'} items-center gap-1.5 px-2.5 py-1 rounded-[2px] border text-[10.5px] transition-all duration-200 cursor-pointer`}
+                  style={{
+                    borderColor: active ? ui.accent : 'transparent',
+                    background: active ? `${ui.accent}20` : 'transparent',
+                    color: active ? ui.ivory : ui.textSecondary,
+                  }}
+                >
+                  <span
+                    className="font-cinzel text-[8.5px] tracking-[0.16em] uppercase hidden sm:inline"
+                    style={{ color: active ? ui.accent : 'rgba(255,255,255,0.45)' }}
+                  >
+                    {v.en}
+                  </span>
+                  <span className="tracking-wider">{v.zh}</span>
+                </button>
+              );
+            })}
+          </div>
+        )}
+
         {/* Luxury Magazine Footer Dock: Extending Hairlines + 3 Editorial Action Zones */}
         <nav
           aria-label="底部主交互栏"
@@ -1537,17 +1588,18 @@ export function HudOverlay({
 
             {isVintageCabin ? (
               <>
-                {/* Vintage Noel Center Action: Reset / Explore Cabin View (Bloom completely removed) */}
+                {/* Vintage Noel Center Action: Explore Viewpoints (Tree / Fireplace / Memories + Reset) */}
                 <button
                   type="button"
-                  onClick={onResetCabinView}
+                  onClick={() => setExploreBarOpen((open) => !open)}
+                  data-active={exploreBarOpen}
                   className="editorial-link group flex flex-col items-center px-3 sm:px-8 py-1 transition-all duration-300 cursor-pointer active:opacity-75"
                 >
                   <span
                     className="font-cinzel text-[7.5px] sm:text-[9px] tracking-[0.16em] sm:tracking-[0.26em] uppercase whitespace-nowrap transition-colors duration-300"
                     style={{ color: ui.accent }}
                   >
-                    Cabin View
+                    {exploreBarOpen ? 'Select View' : 'Cabin View'}
                   </span>
                   <span className="mt-0.5 inline-flex items-baseline gap-1 sm:gap-2 whitespace-nowrap">
                     <Compass
@@ -1566,7 +1618,7 @@ export function HudOverlay({
                       className="hidden sm:inline text-[11px] tracking-[0.14em] transition-colors duration-300"
                       style={{ color: ui.textSecondary }}
                     >
-                      恢复视角
+                      探索小屋
                     </span>
                   </span>
                 </button>

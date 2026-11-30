@@ -1,7 +1,9 @@
 import { useEffect, useMemo, useRef } from 'react';
 import { useFrame } from '@react-three/fiber';
+import { useGLTF, useTexture } from '@react-three/drei';
 import * as THREE from 'three';
 import type { CabinTextureBundle } from './cabinTextures';
+import { resolveVintageModelUrl, resolveVintageTextureUrl } from './vintageAssets';
 
 function mulberry32(seed: number): () => number {
   let a = seed >>> 0;
@@ -14,37 +16,6 @@ function mulberry32(seed: number): () => number {
   };
 }
 
-/**
- * Generates a plush pleated deep forest-green velvet curtain gathered gracefully by a gold cord.
- */
-function createDrapedCurtainGeometry(): THREE.BufferGeometry {
-  const segX = 22;
-  const segY = 28;
-  const width = 1.08;
-  const height = 2.98;
-  const geo = new THREE.PlaneGeometry(width, height, segX, segY);
-  const pos = geo.attributes.position;
-
-  for (let i = 0; i < pos.count; i++) {
-    const x = pos.getX(i);
-    const y = pos.getY(i);
-    const u = (x + width * 0.5) / width;
-    const v = (y + height * 0.5) / height;
-
-    const tieDist = Math.abs(v - 0.36);
-    const pinch = Math.exp(-tieDist * tieDist * 14.0);
-
-    const sweptX = x - u * pinch * 0.44 - u * (1 - v) * 0.08;
-    const pleatDepth = 0.095 * (1 - pinch * 0.38);
-    const zPleat = Math.sin(u * Math.PI * 8.0) * pleatDepth + pinch * 0.065;
-
-    pos.setXYZ(i, sweptX, y, zPleat);
-  }
-
-  geo.computeVertexNormals();
-  return geo;
-}
-
 interface SnowyWindowProps {
   textures: CabinTextureBundle;
   isLite: boolean;
@@ -52,30 +23,57 @@ interface SnowyWindowProps {
 }
 
 /**
- * Right-wall Winter Window with Deep Forest-Green Velvet Curtain, Delicate Frost Rim,
- * High-Detail Moonlit Snowy Forest & Distant Glowing Cottage Vista, and Animated Outdoor Snowfall.
+ * Right-wall Winter Window (Upgraded with Blender Cloth Curtain & Cycles 3D Winter Forest Vista):
+ * - Genuine Blender Cloth-Simulated heavy deep forest-green velvet curtain + gold braided tieback (`cabin_curtain.glb`)
+ * - Genuine Blender Cycles 3D photorealistic moonlit winter pine forest, full moon & glowing alpine cabin (`winter_window_vista.webp`),
+ *   positioned right behind the glass so default desktop view IMMEDIATELY showcases moon, snowy conifers & glowing distant cabin!
+ * - Multi-depth Three.js animated soft outdoor snowflakes strictly outside the frosted glass.
  */
 export function SnowyWindow({
   textures,
   isLite,
   windowSnowLevel = 'light',
 }: SnowyWindowProps) {
-  const curtainGeo = useMemo(() => createDrapedCurtainGeometry(), []);
   const snowRef = useRef<THREE.Points | null>(null);
+  const curtainGltf = useGLTF(resolveVintageModelUrl('cabin_curtain.glb'));
+  const [winterVista, woodDiff, woodNor] = useTexture([
+    resolveVintageTextureUrl('winter_window_vista.webp'),
+    resolveVintageTextureUrl('wall_wood_diff.webp'),
+    resolveVintageTextureUrl('wall_wood_nor.webp'),
+  ]);
 
-  // Soft animated outdoor snowflakes strictly confined outside the glass (x in [3.08, 3.65])
+  useEffect(() => {
+    winterVista.colorSpace = THREE.SRGBColorSpace;
+    winterVista.anisotropy = isLite ? 1 : 4;
+    winterVista.needsUpdate = true;
+    woodDiff.colorSpace = THREE.SRGBColorSpace;
+    woodNor.colorSpace = THREE.NoColorSpace;
+  }, [winterVista, woodDiff, woodNor, isLite]);
+
+  const curtainScene = useMemo(() => {
+    const c = curtainGltf.scene.clone(true);
+    c.traverse((o) => {
+      if (o instanceof THREE.Mesh) {
+        o.castShadow = !isLite;
+        o.receiveShadow = true;
+      }
+    });
+    return c;
+  }, [curtainGltf, isLite]);
+
+  // Multi-depth soft outdoor snowflakes strictly confined outside the window glass (x in [3.04, 3.24])
   const snowData = useMemo(() => {
-    const count = isLite ? 95 : 220;
+    const count = isLite ? 95 : 240;
     const rand = mulberry32(9128);
     const positions = new Float32Array(count * 3);
     const speeds = new Float32Array(count);
     const phases = new Float32Array(count);
 
     for (let i = 0; i < count; i++) {
-      positions[i * 3] = 3.08 + rand() * 0.65;
+      positions[i * 3] = 3.04 + rand() * 0.24;
       positions[i * 3 + 1] = 1.2 + rand() * 2.8;
       positions[i * 3 + 2] = -1.25 + rand() * 3.0;
-      speeds[i] = 0.22 + rand() * 0.32;
+      speeds[i] = 0.22 + rand() * 0.34;
       phases[i] = rand() * Math.PI * 2;
     }
 
@@ -86,10 +84,9 @@ export function SnowyWindow({
 
   useEffect(() => {
     return () => {
-      curtainGeo.dispose();
       snowData.geo.dispose();
     };
-  }, [curtainGeo, snowData.geo]);
+  }, [snowData.geo]);
 
   useFrame((state, rawDelta) => {
     if (!snowRef.current) return;
@@ -112,8 +109,9 @@ export function SnowyWindow({
   });
 
   const frameWoodProps = {
-    map: textures.furnitureWood.map,
-    color: '#4e3120',
+    map: woodDiff,
+    normalMap: woodNor,
+    color: '#64402b',
     roughness: 0.62,
     metalness: 0.05,
   };
@@ -158,77 +156,43 @@ export function SnowyWindow({
           </mesh>
         ))}
 
-        {/* Subtle crisp frost rim hugging only the very outer perimeter of glass */}
+        {/* Subtle crisp frost rim hugging only the outer glass perimeter */}
         <mesh position={[0.03, 0, 0]} rotation={[0, -Math.PI / 2, 0]}>
           <planeGeometry args={[2.58, 2.58]} />
           <meshBasicMaterial
             color="#d8ecff"
             transparent
-            opacity={0.2}
+            opacity={0.18}
             alphaMap={textures.frostGlassAlpha}
             depthWrite={false}
           />
         </mesh>
       </group>
 
-      {/* HEAVY DEEP FOREST-GREEN VELVET CURTAIN + GOLD BRAIDED TIEBACK */}
-      <group position={[2.68, 2.55, -1.04]}>
-        <mesh position={[0, 1.44, 1.34]} rotation={[Math.PI / 2, 0, 0]}>
-          <cylinderGeometry args={[0.022, 0.022, 3.1, 10]} />
-          <meshStandardMaterial color="#c49e5a" metalness={0.86} roughness={0.24} />
-        </mesh>
-        <mesh position={[0, 1.44, -0.22]}>
-          <sphereGeometry args={[0.045, 10, 10]} />
-          <meshStandardMaterial color="#cfa862" metalness={0.86} roughness={0.22} />
-        </mesh>
-
-        <mesh
-          geometry={curtainGeo}
-          position={[0.04, -0.06, 0.1]}
-          rotation={[0, -Math.PI / 2, 0]}
-          castShadow
-          receiveShadow
-        >
-          <meshStandardMaterial
-            color="#1c4734"
-            bumpMap={textures.velvetBump}
-            bumpScale={0.01}
-            roughness={0.76}
-            metalness={0.08}
-            side={THREE.DoubleSide}
-          />
-        </mesh>
-
-        <mesh position={[-0.04, -0.48, -0.14]} rotation={[0.42, 0.25, 0.1]}>
-          <torusGeometry args={[0.17, 0.018, 8, 20, Math.PI * 1.15]} />
-          <meshStandardMaterial color="#cfa862" metalness={0.58} roughness={0.38} />
-        </mesh>
-        <mesh position={[-0.05, -0.68, -0.02]}>
-          <coneGeometry args={[0.032, 0.14, 8]} />
-          <meshStandardMaterial color="#c49e58" metalness={0.48} roughness={0.45} />
-        </mesh>
+      {/* BLENDER CLOTH-SIMULATED DEEP EMERALD VELVET CURTAIN + BRASS ROD + BRAIDED GOLD TIEBACK */}
+      <group position={[2.68, 1.0, -0.78]} rotation={[0, -Math.PI / 2, 0]}>
+        <primitive object={curtainScene} />
       </group>
 
-      {/* OUTDOOR MOONLIT WINTER NIGHT VISTA (Strictly outside glass x > 3.0) */}
+      {/* PHOTOREALISTIC CYCLES 3D MOONLIT WINTER VISTA (Aligned cleanly so default camera sees moon, snowy pines & glowing cabin!) */}
       <group name="outdoor-winter-scene">
-        {/* Snow-laden outdoor sill ledge */}
         <mesh position={[3.14, 1.24, winCenterZ]}>
           <boxGeometry args={[0.38, 0.09, 2.75]} />
           <meshStandardMaterial color="#bad0e8" roughness={0.88} />
         </mesh>
 
-        {/* Richly painted 1024px sapphire winter moon, feathered snow pines & glowing distant cabin */}
-        <mesh position={[3.32, 2.62, -0.32]} rotation={[0, -Math.PI / 2, 0]}>
-          <planeGeometry args={[3.45, 3.1]} />
-          <meshBasicMaterial map={textures.winterNightBackdrop} toneMapped={false} />
+        {/* Placed close behind glass (x = 3.28) centered at z = -0.18 so full moon & glowing cabin sit RIGHT inside visible panes! */}
+        <mesh position={[3.28, 2.56, -0.18]} rotation={[0, -Math.PI / 2, 0]}>
+          <planeGeometry args={[2.95, 2.85]} />
+          <meshBasicMaterial map={winterVista} toneMapped={false} />
         </mesh>
 
-        {/* Soft feathery falling outdoor snowflakes (soft radial sprites, NEVER square pixels!) */}
+        {/* Soft feathery animated falling outdoor snowflakes */}
         <points ref={snowRef} geometry={snowData.geo}>
           <pointsMaterial
             map={textures.softGlowMap}
             color="#e8f3ff"
-            size={windowSnowLevel === 'heavy' ? 0.085 : 0.062}
+            size={windowSnowLevel === 'heavy' ? 0.08 : 0.058}
             sizeAttenuation
             transparent
             opacity={windowSnowLevel === 'heavy' ? 0.88 : 0.72}
@@ -240,3 +204,5 @@ export function SnowyWindow({
     </group>
   );
 }
+
+useGLTF.preload(resolveVintageModelUrl('cabin_curtain.glb'));

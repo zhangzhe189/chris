@@ -21,6 +21,9 @@ export interface AppearanceCapabilities {
   supportsStarlightSettings: boolean;
 }
 
+/** Vintage Cabin cinematic camera viewpoints (desktop panorama + 3 mobile/narrative viewpoints) */
+export type CabinViewPreset = 'overview' | 'tree' | 'fireplace' | 'memories';
+
 /** Extensible Vintage Cabin ambient state (pre-wired for Phases 2–4) */
 export interface CabinAmbienceState {
   fireplaceLevel: 'normal' | 'bright';

@@ -1,7 +1,9 @@
-import { useMemo, useRef } from 'react';
+import { useEffect, useMemo, useRef } from 'react';
 import { useFrame } from '@react-three/fiber';
+import { useTexture } from '@react-three/drei';
 import * as THREE from 'three';
 import type { CabinTextureBundle } from './cabinTextures';
+import { resolveVintageTextureUrl } from './vintageAssets';
 
 function mulberry32(seed: number): () => number {
   let a = seed >>> 0;
@@ -14,24 +16,100 @@ function mulberry32(seed: number): () => number {
   };
 }
 
+/**
+ * Subtle baked interior Ambient Occlusion contact-shadow texture for perimeter baseboards & furniture bases.
+ */
+function createRoomPerimeterAoTexture(): THREE.CanvasTexture {
+  const size = 512;
+  const canvas = document.createElement('canvas');
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext('2d')!;
+  ctx.clearRect(0, 0, size, size);
+
+  // Soft darkening along all 4 wall-floor edges (real architectural GI corner shadow)
+  const gTop = ctx.createLinearGradient(0, 0, 0, size * 0.18);
+  gTop.addColorStop(0, 'rgba(8, 4, 2, 0.72)');
+  gTop.addColorStop(1, 'rgba(8, 4, 2, 0)');
+  ctx.fillStyle = gTop;
+  ctx.fillRect(0, 0, size, size * 0.18);
+
+  const gLeft = ctx.createLinearGradient(0, 0, size * 0.18, 0);
+  gLeft.addColorStop(0, 'rgba(8, 4, 2, 0.68)');
+  gLeft.addColorStop(1, 'rgba(8, 4, 2, 0)');
+  ctx.fillStyle = gLeft;
+  ctx.fillRect(0, 0, size * 0.18, size);
+
+  const gRight = ctx.createLinearGradient(size, 0, size * 0.82, 0);
+  gRight.addColorStop(0, 'rgba(8, 4, 2, 0.68)');
+  gRight.addColorStop(1, 'rgba(8, 4, 2, 0)');
+  ctx.fillStyle = gRight;
+  ctx.fillRect(size * 0.82, 0, size * 0.18, size);
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.needsUpdate = true;
+  return tex;
+}
+
 interface CabinInteriorProps {
   textures: CabinTextureBundle;
   isLite: boolean;
 }
 
 /**
- * Cozy European timber cabin architectural shell:
- * - Dark walnut plank walls with architectural window cutout on the right wall
- * - Exposed dark-wood ceiling beams & diagonal corner knee-brace
- * - Warm hardwood plank floor + intricate crimson/emerald/gold Persian hearth rug
- * - Small framed botanical pine etching on back-left wall
- * - Ultra-subtle indoor warm dust motes catching firelight (NO indoor snow, NO starfield)
+ * European Vintage Timber Cabin Architectural Shell (Upgraded with Poly Haven CC0 Photographic PBR):
+ * - Authentic photographic weathered dark walnut planks (`dark_wooden_planks` CC0)
+ * - Authentic aged hardwood floorboards (`old_wood_floor` CC0)
+ * - Soft architectural baseboard/wall-corner AO contact shadows
+ * - Antique crimson/emerald/gold Persian hearth rug + exposed ceiling rafters & diagonal brace
+ * - Ultra-subtle warm indoor dust motes (NO indoor snow, NO starfield backdrop)
  */
 export function CabinInterior({ textures, isLite }: CabinInteriorProps) {
   const dustRef = useRef<THREE.Points | null>(null);
 
+  const [wallDiff, wallNor, wallRough, floorDiff, floorNor, floorRough] = useTexture([
+    resolveVintageTextureUrl('wall_wood_diff.webp'),
+    resolveVintageTextureUrl('wall_wood_nor.webp'),
+    resolveVintageTextureUrl('wall_wood_rough.webp'),
+    resolveVintageTextureUrl('floor_wood_diff.webp'),
+    resolveVintageTextureUrl('floor_wood_nor.webp'),
+    resolveVintageTextureUrl('floor_wood_rough.webp'),
+  ]);
+
+  // Configure realistic world-scale tiling & proper linear vs sRGB color spaces
+  useEffect(() => {
+    const aniso = isLite ? 1 : 4;
+    for (const t of [wallDiff, wallNor, wallRough]) {
+      t.wrapS = THREE.RepeatWrapping;
+      t.wrapT = THREE.RepeatWrapping;
+      t.repeat.set(3.2, 2.0);
+      t.anisotropy = aniso;
+      t.colorSpace = t === wallDiff ? THREE.SRGBColorSpace : THREE.NoColorSpace;
+      t.needsUpdate = true;
+    }
+    for (const t of [floorDiff, floorNor, floorRough]) {
+      t.wrapS = THREE.RepeatWrapping;
+      t.wrapT = THREE.RepeatWrapping;
+      t.repeat.set(3.0, 4.4);
+      t.anisotropy = aniso;
+      t.colorSpace = t === floorDiff ? THREE.SRGBColorSpace : THREE.NoColorSpace;
+      t.needsUpdate = true;
+    }
+  }, [wallDiff, wallNor, wallRough, floorDiff, floorNor, floorRough, isLite]);
+
+  const wallNormalScale = useMemo(() => new THREE.Vector2(1.15, 1.15), []);
+  const floorNormalScale = useMemo(() => new THREE.Vector2(0.95, 0.95), []);
+  const roomAoMap = useMemo(() => createRoomPerimeterAoTexture(), []);
+
+  useEffect(() => {
+    return () => {
+      roomAoMap.dispose();
+    };
+  }, [roomAoMap]);
+
   const dustGeo = useMemo(() => {
-    const count = isLite ? 38 : 90;
+    const count = isLite ? 36 : 85;
     const rand = mulberry32(5512);
     const positions = new Float32Array(count * 3);
     for (let i = 0; i < count; i++) {
@@ -43,6 +121,12 @@ export function CabinInterior({ textures, isLite }: CabinInteriorProps) {
     geo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
     return geo;
   }, [isLite]);
+
+  useEffect(() => {
+    return () => {
+      dustGeo.dispose();
+    };
+  }, [dustGeo]);
 
   useFrame((state, rawDelta) => {
     if (!dustRef.current) return;
@@ -58,43 +142,55 @@ export function CabinInterior({ textures, isLite }: CabinInteriorProps) {
     pos.needsUpdate = true;
   });
 
+  // Rich warm dark-walnut photographic PBR timber walls (no synthetic stripe repetition!)
   const wallMatProps = {
-    map: textures.walnutWall.map,
-    bumpMap: textures.walnutWall.bumpMap,
-    bumpScale: 0.018,
-    roughnessMap: textures.walnutWall.roughnessMap,
-    roughness: 0.88,
-    metalness: 0.03,
+    map: wallDiff,
+    normalMap: wallNor,
+    normalScale: wallNormalScale,
+    roughnessMap: wallRough,
+    color: '#8f6951',
+    roughness: 0.92,
+    metalness: 0.02,
   };
 
   return (
     <group name="cabin-interior">
-      {/* Warm satin hardwood floor */}
+      {/* Photographic CC0 aged hardwood plank floor */}
       <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0.05, 0, 2.2]} receiveShadow>
         <planeGeometry args={[6.4, 10.4]} />
         <meshStandardMaterial
-          map={textures.hardwoodFloor.map}
-          bumpMap={textures.hardwoodFloor.bumpMap}
-          bumpScale={0.014}
-          roughnessMap={textures.hardwoodFloor.roughnessMap}
-          roughness={0.62}
-          metalness={0.05}
+          map={floorDiff}
+          normalMap={floorNor}
+          normalScale={floorNormalScale}
+          roughnessMap={floorRough}
+          color="#a88062"
+          roughness={0.72}
+          metalness={0.04}
         />
       </mesh>
 
-      {/* Vintage crimson & forest-emerald Persian hearth rug */}
+      {/* Architectural room-perimeter Ambient Occlusion floor contact shadow */}
+      <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0.05, 0.003, 1.2]}>
+        <planeGeometry args={[5.9, 8.2]} />
+        <meshBasicMaterial map={roomAoMap} transparent opacity={0.72} depthWrite={false} />
+      </mesh>
+
+      {/* Vintage crimson & forest-emerald Persian hearth rug + subtle edge drop shadow */}
       <group position={[-0.04, 0.009, 0.62]}>
+        <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, -0.003, 0]}>
+          <planeGeometry args={[4.3, 3.4]} />
+          <meshBasicMaterial color="#0b0503" transparent opacity={0.38} depthWrite={false} />
+        </mesh>
         <mesh rotation={[-Math.PI / 2, 0, 0]} receiveShadow>
           <planeGeometry args={[4.15, 3.25]} />
           <meshStandardMaterial
             map={textures.persianRugMap}
             bumpMap={textures.persianRugBump}
-            bumpScale={0.012}
-            roughness={0.94}
+            bumpScale={0.014}
+            roughness={0.95}
             metalness={0.0}
           />
         </mesh>
-        {/* Subtle braided cream rug fringe trims on left/right edges */}
         <mesh position={[-2.1, -0.002, 0]} rotation={[-Math.PI / 2, 0, 0]}>
           <planeGeometry args={[0.065, 3.22]} />
           <meshStandardMaterial color="#cbb999" roughness={0.95} />
@@ -111,14 +207,14 @@ export function CabinInterior({ textures, isLite }: CabinInteriorProps) {
         <meshStandardMaterial {...wallMatProps} />
       </mesh>
 
-      {/* Back-wall molded wainscoting trim & baseboard */}
+      {/* Molded wainscoting rail & baseboards */}
       <mesh position={[0.05, 0.1, -2.71]}>
         <boxGeometry args={[6.1, 0.2, 0.07]} />
-        <meshStandardMaterial color="#2a1a12" roughness={0.74} />
+        <meshStandardMaterial color="#2a1a12" roughness={0.76} />
       </mesh>
       <mesh position={[-1.4, 1.02, -2.72]}>
         <boxGeometry args={[2.8, 0.06, 0.05]} />
-        <meshStandardMaterial color="#2e1d14" roughness={0.72} />
+        <meshStandardMaterial color="#2e1d14" roughness={0.74} />
       </mesh>
 
       {/* Left timber plank wall (x = -2.80) */}
@@ -128,85 +224,60 @@ export function CabinInterior({ textures, isLite }: CabinInteriorProps) {
       </mesh>
       <mesh position={[-2.76, 0.1, 2.2]}>
         <boxGeometry args={[0.07, 0.2, 10.0]} />
-        <meshStandardMaterial color="#2a1a12" roughness={0.74} />
+        <meshStandardMaterial color="#2a1a12" roughness={0.76} />
       </mesh>
 
-      {/* Right timber wall (x = +2.90) built with true architectural window cutout:
-          Window opening: Z in [-1.05, +1.55], Y in [1.28, 3.88] */}
-      {/* Segment 1: Back section behind window (z from -2.85 to -1.05) */}
+      {/* Right timber wall (x = +2.90) with true architectural window cutout */}
       <mesh position={[2.9, 2.15, -1.95]} rotation={[0, -Math.PI / 2, 0]} receiveShadow>
         <planeGeometry args={[1.8, 4.4]} />
         <meshStandardMaterial {...wallMatProps} />
       </mesh>
-      {/* Segment 2: Front section in front of window (z from +1.55 to +7.2) */}
       <mesh position={[2.9, 2.15, 4.375]} rotation={[0, -Math.PI / 2, 0]} receiveShadow>
         <planeGeometry args={[5.65, 4.4]} />
         <meshStandardMaterial {...wallMatProps} />
       </mesh>
-      {/* Segment 3: Wall below window sill (y from 0 to 1.28) */}
       <mesh position={[2.9, 0.64, 0.25]} rotation={[0, -Math.PI / 2, 0]} receiveShadow>
         <planeGeometry args={[2.6, 1.28]} />
         <meshStandardMaterial {...wallMatProps} />
       </mesh>
-      {/* Segment 4: Wall header above window (y from 3.88 to 4.35) */}
       <mesh position={[2.9, 4.115, 0.25]} rotation={[0, -Math.PI / 2, 0]}>
         <planeGeometry args={[2.6, 0.47]} />
         <meshStandardMaterial {...wallMatProps} />
       </mesh>
       <mesh position={[2.86, 0.1, 2.2]}>
         <boxGeometry args={[0.07, 0.2, 10.0]} />
-        <meshStandardMaterial color="#2a1a12" roughness={0.74} />
+        <meshStandardMaterial color="#2a1a12" roughness={0.76} />
       </mesh>
 
-      {/* Behind-camera safety backstop wall (prevents ever seeing void) */}
-      <mesh position={[0.05, 2.15, 7.1]} rotation={[0, Math.PI, 0]}>
+      {/* Behind-camera safety wall */}
+      <mesh position={[0.05, 2.15, 7.6]} rotation={[0, Math.PI, 0]}>
         <planeGeometry args={[6.4, 4.4]} />
-        <meshStandardMaterial color="#241610" roughness={0.9} />
+        <meshStandardMaterial color="#20130d" roughness={0.92} />
       </mesh>
 
-      {/* Dark timber ceiling & exposed heavy structural ceiling beams */}
+      {/* Dark timber ceiling & exposed heavy structural walnut ceiling beams */}
       <mesh rotation={[Math.PI / 2, 0, 0]} position={[0.05, 4.25, 2.2]}>
-        <planeGeometry args={[6.4, 10.4]} />
-        <meshStandardMaterial color="#241610" roughness={0.88} />
+        <planeGeometry args={[6.4, 10.8]} />
+        <meshStandardMaterial color="#22140e" roughness={0.9} />
       </mesh>
-
-      {/* Longitudinal ceiling rafters along Z */}
       {[-2.35, -0.85, 0.65, 2.15].map((bx, i) => (
         <mesh key={i} position={[bx, 4.06, 1.5]}>
-          <boxGeometry args={[0.2, 0.28, 9.2]} />
-          <meshStandardMaterial
-            map={textures.furnitureWood.map}
-            roughness={0.82}
-            color="#4a2f20"
-          />
+          <boxGeometry args={[0.2, 0.28, 9.6]} />
+          <meshStandardMaterial map={wallDiff} normalMap={wallNor} roughness={0.84} color="#684530" />
         </mesh>
       ))}
-      {/* Cross header timber beam above back wall */}
       <mesh position={[0.05, 4.0, -2.52]}>
         <boxGeometry args={[5.9, 0.32, 0.28]} />
-        <meshStandardMaterial
-          map={textures.furnitureWood.map}
-          roughness={0.82}
-          color="#462d1e"
-        />
+        <meshStandardMaterial map={wallDiff} normalMap={wallNor} roughness={0.84} color="#5e3e2b" />
       </mesh>
-      {/* Signature diagonal timber knee-brace visible upper-left behind tree (matching reference!) */}
+      {/* Signature diagonal corner timber knee-brace */}
       <mesh position={[-1.65, 3.68, -2.42]} rotation={[0, 0, 0.72]}>
         <boxGeometry args={[0.16, 1.05, 0.18]} />
-        <meshStandardMaterial
-          map={textures.furnitureWood.map}
-          roughness={0.8}
-          color="#4d3121"
-        />
+        <meshStandardMaterial map={wallDiff} normalMap={wallNor} roughness={0.82} color="#66432e" />
       </mesh>
-      {/* Back-left vertical corner timber post */}
       <mesh position={[-2.62, 2.1, -2.58]}>
         <boxGeometry args={[0.24, 4.2, 0.24]} />
-        <meshStandardMaterial
-          map={textures.furnitureWood.map}
-          roughness={0.84}
-          color="#3b2519"
-        />
+        <meshStandardMaterial map={wallDiff} normalMap={wallNor} roughness={0.86} color="#523524" />
       </mesh>
 
       {/* Small vintage framed botanical evergreen print on back-left wall */}
@@ -224,10 +295,12 @@ export function CabinInterior({ textures, isLite }: CabinInteriorProps) {
       {/* Subtle warm indoor dust motes gently drifting in firelight */}
       <points ref={dustRef} geometry={dustGeo}>
         <pointsMaterial
+          map={textures.softGlowMap}
           color="#f6dbb0"
-          size={isLite ? 0.018 : 0.015}
+          size={isLite ? 0.042 : 0.034}
+          sizeAttenuation
           transparent
-          opacity={0.34}
+          opacity={0.32}
           depthWrite={false}
           blending={THREE.AdditiveBlending}
         />

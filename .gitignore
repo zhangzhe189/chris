@@ -1,6 +1,13 @@
 node_modules/
 dist/
 public/mediapipe/
+__pycache__/
+*.pyc
+assets-source/*
+!assets-source/polyhaven/
+assets-source/polyhaven/*
+!assets-source/polyhaven/manifest.json
+!assets-source/polyhaven/optimize_report.json
 .DS_Store
 *.local
 .env
