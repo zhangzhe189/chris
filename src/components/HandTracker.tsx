@@ -18,9 +18,11 @@ interface MediaPipeHandsInstance {
     modelComplexity: number;
     minDetectionConfidence: number;
     minTrackingConfidence: number;
+    selfieMode?: boolean;
   }): void;
+  initialize?: () => Promise<void>;
   onResults(cb: (results: HandsResults) => void): void;
-  send(input: { image: HTMLVideoElement }): Promise<void>;
+  send(input: { image: HTMLVideoElement | HTMLCanvasElement }): Promise<void>;
   close(): Promise<void> | void;
 }
 
@@ -51,16 +53,34 @@ const FOUR_FINGERS: Array<[number, number, number]> = [
   [17, 18, 20],
 ];
 
+function resolveMediaPipeAsset(file: string): string {
+  try {
+    return new URL(`mediapipe/hands/${file}`, document.baseURI).href;
+  } catch {
+    return `./mediapipe/hands/${file}`;
+  }
+}
+
+function isMobileDevice(): boolean {
+  if (typeof navigator === 'undefined') return false;
+  return /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent);
+}
+
+function isWeChatBrowser(): boolean {
+  if (typeof navigator === 'undefined') return false;
+  return /MicroMessenger/i.test(navigator.userAgent);
+}
+
 function loadScriptOnce(src: string): Promise<void> {
   return new Promise((resolve, reject) => {
-    const existing = document.querySelector(`script[src="${src}"]`) as HTMLScriptElement | null;
+    if (window.Hands) {
+      resolve();
+      return;
+    }
+    const existing = document.querySelector(`script[data-mp-hands="1"]`) as HTMLScriptElement | null;
     if (existing) {
-      if (window.Hands) {
-        resolve();
-        return;
-      }
       existing.addEventListener('load', () => resolve(), { once: true });
-      existing.addEventListener('error', () => reject(new Error(`Failed to load ${src}`)), {
+      existing.addEventListener('error', () => reject(new Error('手势脚本加载失败')), {
         once: true,
       });
       return;
@@ -68,10 +88,84 @@ function loadScriptOnce(src: string): Promise<void> {
     const script = document.createElement('script');
     script.src = src;
     script.async = true;
+    script.dataset.mpHands = '1';
     script.onload = () => resolve();
-    script.onerror = () => reject(new Error(`Failed to load ${src}`));
+    script.onerror = () => reject(new Error('手势脚本加载失败'));
     document.body.appendChild(script);
   });
+}
+
+function waitForVideoDimensions(video: HTMLVideoElement, timeoutMs = 6000): Promise<void> {
+  return new Promise((resolve, reject) => {
+    if (video.videoWidth > 0 && video.videoHeight > 0 && video.readyState >= 2) {
+      resolve();
+      return;
+    }
+    const deadline = performance.now() + timeoutMs;
+    const check = () => {
+      if (video.videoWidth > 0 && video.videoHeight > 0 && video.readyState >= 2) {
+        cleanup();
+        resolve();
+        return;
+      }
+      if (performance.now() > deadline) {
+        cleanup();
+        reject(new Error('摄像头画面初始化超时'));
+        return;
+      }
+      timer = window.setTimeout(check, 60);
+    };
+    const cleanup = () => {
+      if (timer !== null) window.clearTimeout(timer);
+      video.removeEventListener('loadeddata', check);
+      video.removeEventListener('loadedmetadata', check);
+    };
+    let timer: number | null = window.setTimeout(check, 60);
+    video.addEventListener('loadeddata', check);
+    video.addEventListener('loadedmetadata', check);
+  });
+}
+
+async function openFrontCameraStream(mobile: boolean): Promise<MediaStream> {
+  if (!navigator.mediaDevices?.getUserMedia) {
+    if (isWeChatBrowser()) {
+      throw new Error('微信内置浏览器不支持摄像头，请在系统浏览器中打开');
+    }
+    throw new Error('当前浏览器不支持摄像头访问（需 HTTPS）');
+  }
+
+  const attempts: MediaStreamConstraints[] = [
+    {
+      video: {
+        facingMode: { ideal: 'user' },
+        width: { ideal: mobile ? 480 : 640 },
+        height: { ideal: mobile ? 360 : 480 },
+      },
+      audio: false,
+    },
+    {
+      video: { facingMode: 'user' },
+      audio: false,
+    },
+    {
+      video: true,
+      audio: false,
+    },
+  ];
+
+  let lastErr: unknown;
+  for (const constraints of attempts) {
+    try {
+      return await navigator.mediaDevices.getUserMedia(constraints);
+    } catch (err) {
+      lastErr = err;
+      // Do not retry if user explicitly denied permission
+      if (err instanceof DOMException && (err.name === 'NotAllowedError' || err.name === 'SecurityError')) {
+        throw err;
+      }
+    }
+  }
+  throw lastErr ?? new Error('无法打开摄像头');
 }
 
 function distAspect(a: Landmark, b: Landmark, aspect: number): number {
@@ -87,6 +181,8 @@ interface HandTrackerProps {
   accentColor: string;
 }
 
+type TrackerStage = 'camera' | 'model' | 'ready' | 'error';
+
 const GESTURE_LABEL: Record<GestureType, string> = {
   IDLE: '请将手放入画面',
   FIST: '握拳 · 聚拢成树',
@@ -96,9 +192,11 @@ const GESTURE_LABEL: Record<GestureType, string> = {
 };
 
 /**
- * 5-gesture AI hand tracker with aspect-corrected finger geometry, hold debounce,
- * state-lock cooldown, smoothed palm velocity for inertial galaxy exploration,
- * and single-finger snow-trail burst trigger.
+ * 5-gesture AI hand tracker hardened for Android Edge/Chrome, iOS Safari, and Desktop:
+ * - Rasterizes frames into an upright offscreen capture <canvas> before hands.send()
+ *   so Android Camera2 rotation metadata and mobile WebGL texture uploads never break.
+ * - Explicitly awaits hands.initialize() and surfaces real model/inference status.
+ * - Avoids stalling on mobile MediaStream video.currentTime.
  */
 export function HandTracker({
   onHandUpdate,
@@ -131,10 +229,11 @@ export function HandTracker({
   const stateLockUntilRef = useRef(0);
   const lastPointBurstAtRef = useRef(0);
 
-  const [status, setStatus] = useState<'loading' | 'ready' | 'error'>('loading');
+  const [stage, setStage] = useState<TrackerStage>('camera');
   const [errorText, setErrorText] = useState('摄像头不可用');
   const [previewExpanded, setPreviewExpanded] = useState(true);
   const [detectedGesture, setDetectedGesture] = useState<GestureType>('IDLE');
+  const [inferenceFps, setInferenceFps] = useState(0);
 
   onHandUpdateRef.current = onHandUpdate;
   onRequestSceneStateRef.current = onRequestSceneState;
@@ -147,16 +246,33 @@ export function HandTracker({
     let hands: MediaPipeHandsInstance | null = null;
     let rafId: number | null = null;
 
+    const mobile = isMobileDevice();
+    // Offscreen 2D capture canvas bakes Android/iOS hardware rotation into upright pixels
+    const captureCanvas = document.createElement('canvas');
+    const captureCtx = captureCanvas.getContext('2d', { alpha: false });
+
+    let resultsSinceTick = 0;
+    let lastFpsStamp = performance.now();
+
     const handleResults = (results: HandsResults) => {
       if (cancelled) return;
+
+      // Update live inference FPS heartbeat once per second so user can verify engine is running
+      const nowMs = performance.now();
+      resultsSinceTick += 1;
+      if (nowMs - lastFpsStamp >= 1000) {
+        const fps = Math.round((resultsSinceTick * 1000) / (nowMs - lastFpsStamp));
+        setInferenceFps(fps);
+        resultsSinceTick = 0;
+        lastFpsStamp = nowMs;
+      }
+
       const canvas = canvasRef.current;
-      const video = videoRef.current;
       const landmarks = results.multiHandLandmarks?.[0];
 
-      const vw = video?.videoWidth || 640;
-      const vh = video?.videoHeight || 480;
-      const aspect = vw / Math.max(1, vh);
-      const nowMs = performance.now();
+      const cw = captureCanvas.width || 320;
+      const ch = captureCanvas.height || 240;
+      const aspect = cw / Math.max(1, ch);
 
       if (!landmarks) {
         missedFramesRef.current += 1;
@@ -254,7 +370,6 @@ export function HandTracker({
       let gesture: GestureType = 'FIST';
       if (pinched) {
         gesture = 'PINCH';
-        // Protect state transitions right after pinching so releasing pinch never flips Quiet/Bloom
         stateLockUntilRef.current = Math.max(stateLockUntilRef.current, nowMs + 680);
         pendingStateRef.current.target = null;
       } else if (isPointing) {
@@ -265,11 +380,10 @@ export function HandTracker({
       } else if (isFist || extendedFourCount <= 1) {
         gesture = 'FIST';
       } else {
-        // Transitional neutral hand pose (2 fingers): do not trigger state flips
         gesture = 'OPEN';
       }
 
-      // Hold-confirmation debounce (160ms) + cooldown state lock (750ms) for Quiet <-> Bloom
+      // Hold-confirmation debounce (165ms) + cooldown state lock (750ms)
       const desiredState: SceneState | null =
         gesture === 'OPEN' && extendedFourCount >= 3
           ? 'BLOOM'
@@ -289,7 +403,7 @@ export function HandTracker({
         pendingStateRef.current.target = null;
       }
 
-      // Smooth pointer coordinates (index tip for POINT, thumb-index midpoint otherwise)
+      // Smooth pointer coordinates (mirrored horizontally for front selfie camera)
       const rawPointerX = gesture === 'POINT' ? 1 - indexTip.x : 1 - (indexTip.x + thumbTip.x) * 0.5;
       const rawPointerY = gesture === 'POINT' ? indexTip.y : (indexTip.y + thumbTip.y) * 0.5;
       smoothPointerRef.current.x += (rawPointerX - smoothPointerRef.current.x) * 0.45;
@@ -301,7 +415,7 @@ export function HandTracker({
         onPointBurstRef.current(smoothPointerRef.current.x, smoothPointerRef.current.y);
       }
 
-      // Compute damped palm velocity (vx, vy) with deadzone for inertial galaxy rotation
+      // Damped palm velocity (vx, vy) with deadzone for inertial galaxy rotation
       const rawPalmX = 1 - (wrist.x + middleMcp.x) * 0.5;
       const rawPalmY = (wrist.y + middleMcp.y) * 0.5;
       let vx = 0;
@@ -317,16 +431,15 @@ export function HandTracker({
         smoothPalmRef.current.x = nextPalmX;
         smoothPalmRef.current.y = nextPalmY;
 
-        // Deadzone avoids micro-drift while holding hand still
         vx = Math.abs(dx) > 0.0038 ? Math.max(-0.075, Math.min(0.075, dx)) : 0;
         vy = Math.abs(dy) > 0.0045 ? Math.max(-0.05, Math.min(0.05, dy)) : 0;
       }
 
-      // Draw mirrored skeleton overlay with subtle per-gesture styling
-      if (canvas && video && video.videoWidth > 0) {
-        if (canvas.width !== video.videoWidth || canvas.height !== video.videoHeight) {
-          canvas.width = video.videoWidth;
-          canvas.height = video.videoHeight;
+      // Draw mirrored skeleton matching captureCanvas aspect ratio
+      if (canvas) {
+        if (canvas.width !== cw || canvas.height !== ch) {
+          canvas.width = cw;
+          canvas.height = ch;
         }
         const ctx = canvas.getContext('2d');
         if (ctx) {
@@ -337,13 +450,13 @@ export function HandTracker({
 
           ctx.strokeStyle =
             gesture === 'PINCH'
-              ? 'rgba(229, 138, 153, 0.92)'
+              ? 'rgba(229, 138, 153, 0.94)'
               : gesture === 'POINT'
-                ? 'rgba(245, 232, 207, 0.95)'
+                ? 'rgba(245, 232, 207, 0.96)'
                 : gesture === 'OPEN'
-                  ? 'rgba(216, 183, 123, 0.92)'
-                  : 'rgba(137, 212, 178, 0.85)';
-          ctx.lineWidth = 2.2;
+                  ? 'rgba(216, 183, 123, 0.94)'
+                  : 'rgba(137, 212, 178, 0.88)';
+          ctx.lineWidth = Math.max(2, cw / 150);
           ctx.beginPath();
           for (const [a, b] of HAND_CONNECTIONS) {
             const p1 = landmarks[a];
@@ -355,7 +468,7 @@ export function HandTracker({
 
           if (gesture === 'PINCH') {
             ctx.strokeStyle = '#e58a99';
-            ctx.lineWidth = 3.6;
+            ctx.lineWidth = Math.max(3, cw / 100);
             ctx.beginPath();
             ctx.moveTo(thumbTip.x * canvas.width, thumbTip.y * canvas.height);
             ctx.lineTo(indexTip.x * canvas.width, indexTip.y * canvas.height);
@@ -373,7 +486,7 @@ export function HandTracker({
             ctx.arc(
               pt.x * canvas.width,
               pt.y * canvas.height,
-              highlightTip ? 5.2 : isTip ? 3.8 : 2.4,
+              highlightTip ? 4.8 : isTip ? 3.5 : 2.2,
               0,
               Math.PI * 2
             );
@@ -398,65 +511,93 @@ export function HandTracker({
 
     const start = async () => {
       try {
-        if (!navigator.mediaDevices?.getUserMedia) {
-          throw new Error('浏览器不支持摄像头访问');
-        }
-
-        stream = await navigator.mediaDevices.getUserMedia({
-          video: {
-            width: { ideal: 640 },
-            height: { ideal: 480 },
-            frameRate: { ideal: 30 },
-            facingMode: 'user',
-          },
-          audio: false,
-        });
+        setStage('camera');
+        stream = await openFrontCameraStream(mobile);
         if (cancelled) return;
 
         const video = videoRef.current;
         if (!video) return;
+        video.setAttribute('webkit-playsinline', 'true');
         video.srcObject = stream;
         await video.play();
+        await waitForVideoDimensions(video);
         if (cancelled) return;
 
-        await loadScriptOnce('./mediapipe/hands/hands.js');
+        // Stage 2: Load & initialize MediaPipe Hands WASM + TFLite explicitly
+        setStage('model');
+        await loadScriptOnce(resolveMediaPipeAsset('hands.js'));
         if (cancelled) return;
         if (!window.Hands) {
           throw new Error('手势识别引擎加载失败');
         }
 
         hands = new window.Hands({
-          locateFile: (file: string) => `./mediapipe/hands/${file}`,
+          locateFile: (file: string) => resolveMediaPipeAsset(file),
         });
         hands.setOptions({
           maxNumHands: 1,
           modelComplexity: 0,
-          minDetectionConfidence: 0.45,
-          minTrackingConfidence: 0.45,
+          // Slightly more forgiving lock-on for handheld mobile front cameras
+          minDetectionConfidence: mobile ? 0.36 : 0.42,
+          minTrackingConfidence: mobile ? 0.36 : 0.42,
         });
         hands.onResults(handleResults);
 
-        setStatus('ready');
+        if (typeof hands.initialize === 'function') {
+          await hands.initialize();
+        }
+        if (cancelled) return;
+
+        setStage('ready');
+
+        // Mobile runs cleanly at ~12 FPS (~80ms) on a 320px canvas to avoid GPU contention with Three.js
+        const minIntervalMs = mobile ? 80 : 38;
+        const maxCaptureDim = mobile ? 320 : 480;
 
         let sending = false;
-        let lastVideoTime = -1;
         let lastSentAt = 0;
+        let consecutiveErrors = 0;
 
         const pump = (now: number) => {
           if (cancelled) return;
           rafId = window.requestAnimationFrame(pump);
 
           const v = videoRef.current;
-          if (!v || !hands || sending || v.paused || v.readyState < 2) return;
-          if (now - lastSentAt < 34 || v.currentTime === lastVideoTime) return;
+          if (!v || !hands || !captureCtx || sending) return;
+          if (v.paused || v.readyState < 2 || v.videoWidth === 0 || v.videoHeight === 0) return;
+          // Do NOT gate on v.currentTime (stalls on mobile MediaStreams!)
+          if (now - lastSentAt < minIntervalMs) return;
 
-          lastVideoTime = v.currentTime;
+          const scale = Math.min(1, maxCaptureDim / Math.max(v.videoWidth, v.videoHeight));
+          const targetW = Math.max(64, Math.round(v.videoWidth * scale));
+          const targetH = Math.max(64, Math.round(v.videoHeight * scale));
+          if (captureCanvas.width !== targetW || captureCanvas.height !== targetH) {
+            captureCanvas.width = targetW;
+            captureCanvas.height = targetH;
+          }
+
+          // Rasterize into upright 2D canvas (fixes Android Camera2 orientation & iOS WebGL video bugs)
+          captureCtx.drawImage(v, 0, 0, targetW, targetH);
+
           lastSentAt = now;
           sending = true;
           hands
-            .send({ image: v })
-            .catch(() => {
-              // Skip occasional transient frame errors
+            .send({ image: captureCanvas })
+            .then(() => {
+              consecutiveErrors = 0;
+            })
+            .catch((err) => {
+              consecutiveErrors += 1;
+              console.warn('[HandTracker] hands.send error:', err);
+              if (!cancelled && consecutiveErrors >= 5) {
+                const detail = err instanceof Error ? err.message : String(err);
+                setErrorText(`模型推理失败：${detail.slice(0, 36)}`);
+                setStage('error');
+                if (rafId !== null) {
+                  window.cancelAnimationFrame(rafId);
+                  rafId = null;
+                }
+              }
             })
             .finally(() => {
               sending = false;
@@ -468,12 +609,14 @@ export function HandTracker({
         if (cancelled) return;
         const msg =
           err instanceof DOMException && err.name === 'NotAllowedError'
-            ? '未授予摄像头权限'
-            : err instanceof Error
-              ? err.message
-              : '摄像头初始化失败';
+            ? '未授予摄像头权限，请在浏览器地址栏允许访问'
+            : err instanceof DOMException && err.name === 'NotFoundError'
+              ? '未检测到可用摄像头'
+              : err instanceof Error
+                ? err.message
+                : '摄像头或手势引擎初始化失败';
         setErrorText(msg);
-        setStatus('error');
+        setStage('error');
       }
     };
 
@@ -504,24 +647,34 @@ export function HandTracker({
     };
   }, []);
 
+  const isLoading = stage === 'camera' || stage === 'model';
+
   return (
     <div className="fixed bottom-24 sm:bottom-6 right-4 sm:right-6 z-40 flex flex-col items-end gap-2">
       <div
-        className={`relative overflow-hidden rounded-xl border transition-all duration-300 origin-bottom-right shadow-2xl ${
-          previewExpanded ? 'w-52 h-40 opacity-100' : 'w-0 h-0 opacity-0 pointer-events-none'
+        className={`relative overflow-hidden rounded-[3px] border transition-all duration-300 origin-bottom-right shadow-2xl ${
+          previewExpanded ? 'w-44 h-36 sm:w-52 sm:h-40 opacity-100' : 'w-0 h-0 opacity-0 pointer-events-none'
         }`}
         style={{
           background: 'rgba(8, 12, 26, 0.92)',
           borderColor: `${accentColor}48`,
         }}
       >
-        {status !== 'ready' && (
-          <div className="absolute inset-0 z-10 flex flex-col items-center justify-center gap-1 px-3 text-center">
-            <span className="text-xs font-medium" style={{ color: accentColor }}>
-              {status === 'loading' ? '手势引擎加载中…' : errorText}
+        {stage !== 'ready' && (
+          <div className="absolute inset-0 z-10 flex flex-col items-center justify-center gap-1 px-3 text-center bg-black/55 backdrop-blur-xs">
+            <span className="text-[11px] font-medium leading-snug" style={{ color: accentColor }}>
+              {stage === 'camera'
+                ? '正在开启摄像头…'
+                : stage === 'model'
+                  ? '正在加载 AI 模型…'
+                  : errorText}
             </span>
-            <span className="text-[9px] tracking-widest opacity-50 text-white">
-              {status === 'loading' ? 'LOADING MEDIAPIPE' : 'CAMERA UNAVAILABLE'}
+            <span className="text-[9px] tracking-wider opacity-60 text-white">
+              {stage === 'camera'
+                ? 'CAMERA'
+                : stage === 'model'
+                  ? '首次约 12MB，请稍候'
+                  : 'GESTURE ERROR'}
             </span>
           </div>
         )}
@@ -533,11 +686,11 @@ export function HandTracker({
           className="absolute inset-0 w-full h-full object-cover opacity-70 -scale-x-100"
         />
         <canvas ref={canvasRef} className="absolute inset-0 w-full h-full object-cover" />
-        {status === 'ready' && (
+        {stage === 'ready' && (
           <div
-            className="absolute bottom-1.5 left-1.5 right-1.5 flex items-center justify-between px-2 py-0.5 rounded-md text-[10px] font-medium backdrop-blur-md"
+            className="absolute bottom-1.5 left-1.5 right-1.5 flex items-center justify-between px-2 py-0.5 rounded-[2px] text-[10px] font-medium backdrop-blur-md"
             style={{
-              background: 'rgba(8, 12, 26, 0.76)',
+              background: 'rgba(8, 12, 26, 0.78)',
               color:
                 detectedGesture === 'PINCH'
                   ? '#e58a99'
@@ -547,11 +700,13 @@ export function HandTracker({
                       ? accentColor
                       : detectedGesture === 'FIST'
                         ? '#89d4b2'
-                        : 'rgba(255,255,255,0.6)',
+                        : 'rgba(255,255,255,0.65)',
             }}
           >
-            <span>{GESTURE_LABEL[detectedGesture]}</span>
-            <span className="text-[8px] opacity-60 font-mono">AI</span>
+            <span className="truncate">{GESTURE_LABEL[detectedGesture]}</span>
+            <span className="text-[8px] opacity-65 font-mono shrink-0 ml-1">
+              {inferenceFps > 0 ? `${inferenceFps}fps` : 'AI'}
+            </span>
           </div>
         )}
       </div>
@@ -559,7 +714,7 @@ export function HandTracker({
       <button
         type="button"
         onClick={() => setPreviewExpanded((prev) => !prev)}
-        className="flex items-center gap-2 px-3 py-1.5 rounded-full border backdrop-blur-md transition-all cursor-pointer text-[11px] font-medium"
+        className="flex items-center gap-2 px-3 py-1.5 rounded-[2px] border backdrop-blur-md transition-all cursor-pointer text-[10.5px] tracking-wider font-medium"
         style={{
           background: previewExpanded ? 'rgba(14, 20, 38, 0.85)' : 'rgba(8, 13, 27, 0.72)',
           borderColor: previewExpanded ? `${accentColor}88` : `${accentColor}38`,
@@ -567,25 +722,27 @@ export function HandTracker({
         }}
       >
         <span
-          className={`w-2 h-2 rounded-full ${
-            status === 'error'
+          className={`w-1.5 h-1.5 rounded-full ${
+            stage === 'error'
               ? 'bg-red-500'
-              : status === 'loading'
+              : isLoading
                 ? 'bg-amber-400 animate-pulse'
                 : 'bg-emerald-400 animate-pulse'
           }`}
         />
-        <Camera size={13} />
+        <Camera size={12} strokeWidth={1.6} />
         <span>
-          {status === 'loading'
-            ? '引擎加载中…'
-            : status === 'error'
-              ? '手势不可用'
-              : previewExpanded
-                ? '收起画面'
-                : '手势画面'}
+          {stage === 'camera'
+            ? '开启摄像头…'
+            : stage === 'model'
+              ? '加载模型中…'
+              : stage === 'error'
+                ? '手势异常'
+                : previewExpanded
+                  ? '收起画面'
+                  : '手势画面'}
         </span>
-        {previewExpanded ? <ChevronDown size={13} /> : <ChevronUp size={13} />}
+        {previewExpanded ? <ChevronDown size={12} /> : <ChevronUp size={12} />}
       </button>
     </div>
   );
