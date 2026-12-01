@@ -46,6 +46,18 @@ const VintageCabin25DScene = lazy(() =>
   }))
 );
 
+const VintageCabinSpatialScene = lazy(() =>
+  import('./components/cabin25d/VintageCabinSpatialScene').then((m) => ({
+    default: m.VintageCabinSpatialScene,
+  }))
+);
+
+const VintageCabinSpatialV2Scene = lazy(() =>
+  import('./components/cabin25d/VintageCabinSpatialV2Scene').then((m) => ({
+    default: m.VintageCabinSpatialV2Scene,
+  }))
+);
+
 function detectLiteMode(): boolean {
   if (typeof window === 'undefined') return false;
   return new URLSearchParams(window.location.search).has('lite');
@@ -59,8 +71,15 @@ function detectSoloDebugMode(): boolean {
 function detectCabinEngineMode(): CabinEngineMode {
   if (typeof window === 'undefined') return '2.5d';
   const params = new URLSearchParams(window.location.search);
-  if (params.get('cabinEngine') === '3d' || params.get('cabinDebug') === 'tree') {
+  const engine = params.get('cabinEngine');
+  if (engine === '3d' || params.get('cabinDebug') === 'tree') {
     return '3d';
+  }
+  if (engine === 'spatial-v2' || params.get('cabinSpatial') === '2') {
+    return 'spatial-v2';
+  }
+  if (engine === 'spatial' || params.get('cabinSpatial') === '1') {
+    return 'spatial';
   }
   return '2.5d';
 }
@@ -579,6 +598,26 @@ export function App() {
                 ambience={cabinAmbience}
                 viewPreset={cabinView}
                 resetViewNonce={cabinResetViewNonce}
+                isLite={isLite}
+              />
+            ) : cabinEngine === 'spatial-v2' ? (
+              <VintageCabinSpatialV2Scene
+                photos={galleryPhotos}
+                ambience={cabinAmbience}
+                onAmbiencePatch={handleCabinAmbiencePatch}
+                viewPreset={cabinView}
+                onSelectViewPreset={handleSelectCabinView}
+                showHotspots={showCabinHotspots}
+                isLite={isLite}
+              />
+            ) : cabinEngine === 'spatial' ? (
+              <VintageCabinSpatialScene
+                photos={galleryPhotos}
+                ambience={cabinAmbience}
+                onAmbiencePatch={handleCabinAmbiencePatch}
+                viewPreset={cabinView}
+                onSelectViewPreset={handleSelectCabinView}
+                showHotspots={showCabinHotspots}
                 isLite={isLite}
               />
             ) : (

@@ -1,0 +1,37 @@
+{
+  "nativeSize": [
+    2064,
+    1152
+  ],
+  "aspect": 1.791667,
+  "layerRects": {
+    "chair": [
+      0.0,
+      0.43099,
+      0.30015,
+      1.0
+    ],
+    "tree": [
+      0.34593,
+      0.03646,
+      0.6875,
+      0.8763
+    ],
+    "deskChair": [
+      0.6686,
+      0.52865,
+      0.86628,
+      0.95443
+    ]
+  },
+  "filesKB": {
+    "spatial_room_bg.webp": 392.9,
+    "spatial_chair_fg.webp": 82.8,
+    "spatial_tree_fg.webp": 160.8,
+    "spatial_deskchair_fg.webp": 33.0,
+    "spatial_room_depth.png": 8.6,
+    "spatial_tree_depth.png": 6.9,
+    "spatial_chair_depth.png": 2.2
+  },
+  "totalSpatialLayersKB": 687.2
+}
