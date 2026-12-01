@@ -24,6 +24,7 @@ import { HandTracker } from './components/HandTracker';
 import type {
   AppearanceId,
   CabinAmbienceState,
+  CabinEngineMode,
   CabinViewPreset,
   GalleryPhoto,
   GestureType,
@@ -39,6 +40,12 @@ const VintageCabinScene = lazy(() =>
   }))
 );
 
+const VintageCabin25DScene = lazy(() =>
+  import('./components/cabin25d/VintageCabin25DScene').then((m) => ({
+    default: m.VintageCabin25DScene,
+  }))
+);
+
 function detectLiteMode(): boolean {
   if (typeof window === 'undefined') return false;
   return new URLSearchParams(window.location.search).has('lite');
@@ -49,34 +56,116 @@ function detectSoloDebugMode(): boolean {
   return new URLSearchParams(window.location.search).get('cabinDebug') === 'tree';
 }
 
-function detectInitialCabinView(): CabinViewPreset {
+function detectCabinEngineMode(): CabinEngineMode {
+  if (typeof window === 'undefined') return '2.5d';
+  const params = new URLSearchParams(window.location.search);
+  if (params.get('cabinEngine') === '3d' || params.get('cabinDebug') === 'tree') {
+    return '3d';
+  }
+  return '2.5d';
+}
+
+function detectInitialCabinView(engine: CabinEngineMode): CabinViewPreset {
   if (typeof window === 'undefined') return 'overview';
   const param = new URLSearchParams(window.location.search).get('cabinView');
   if (param === 'overview' || param === 'tree' || param === 'fireplace' || param === 'memories') {
     return param;
   }
-  return window.innerWidth < 768 ? 'tree' : 'overview';
+  if (engine === '3d') {
+    return window.innerWidth < 768 ? 'tree' : 'overview';
+  }
+  return 'overview';
+}
+
+const CABIN_AMBIENCE_STORAGE_KEY = 'christmas-wonderland:cabin-ambience:v2';
+
+const DEFAULT_CABIN_AMBIENCE: CabinAmbienceState = {
+  fireIntensity: 62,
+  fireplaceLevel: 'normal',
+  treeLightBrightness: 74,
+  treeLightsMode: 'twinkle',
+  windowBackdrop: 'classic-moon',
+  snowIntensity: 48,
+  windowSnowLevel: 'light',
+  fireAmbienceEnabled: false,
+  fireAmbienceVolume: 55,
+  parallaxEnabled: true,
+  deskLampOn: true,
+};
+
+function loadInitialCabinAmbience(): CabinAmbienceState {
+  let base: CabinAmbienceState = { ...DEFAULT_CABIN_AMBIENCE };
+  if (typeof window !== 'undefined') {
+    try {
+      const raw = window.localStorage.getItem(CABIN_AMBIENCE_STORAGE_KEY);
+      if (raw) {
+        const parsed = JSON.parse(raw) as Partial<CabinAmbienceState>;
+        base = {
+          ...base,
+          ...parsed,
+          fireIntensity:
+            typeof parsed.fireIntensity === 'number'
+              ? Math.max(0, Math.min(100, parsed.fireIntensity))
+              : base.fireIntensity,
+          treeLightBrightness:
+            typeof parsed.treeLightBrightness === 'number'
+              ? Math.max(0, Math.min(100, parsed.treeLightBrightness))
+              : base.treeLightBrightness,
+          snowIntensity:
+            typeof parsed.snowIntensity === 'number'
+              ? Math.max(0, Math.min(100, parsed.snowIntensity))
+              : base.snowIntensity,
+          fireAmbienceVolume:
+            typeof parsed.fireAmbienceVolume === 'number'
+              ? Math.max(0, Math.min(100, parsed.fireAmbienceVolume))
+              : base.fireAmbienceVolume,
+          windowBackdrop:
+            parsed.windowBackdrop === 'aurora-night' || parsed.windowBackdrop === 'classic-moon'
+              ? parsed.windowBackdrop
+              : base.windowBackdrop,
+        };
+      }
+    } catch {
+      // Ignore unavailable storage
+    }
+
+    // Optional URL query overrides for rapid preview & verification
+    const params = new URLSearchParams(window.location.search);
+    const wm = params.get('windowMode');
+    if (wm === 'aurora-night' || wm === 'classic-moon') {
+      base.windowBackdrop = wm;
+    }
+    const snowParam = params.get('snow');
+    if (snowParam !== null && !Number.isNaN(Number(snowParam))) {
+      base.snowIntensity = Math.max(0, Math.min(100, Number(snowParam)));
+    }
+    const fireParam = params.get('fire');
+    if (fireParam !== null && !Number.isNaN(Number(fireParam))) {
+      base.fireIntensity = Math.max(0, Math.min(100, Number(fireParam)));
+    }
+  }
+  base.fireplaceLevel = base.fireIntensity >= 75 ? 'bright' : 'normal';
+  base.windowSnowLevel = base.snowIntensity >= 65 ? 'heavy' : 'light';
+  return base;
 }
 
 export function App() {
   const isLite = useMemo(() => detectLiteMode(), []);
   const isSoloDebug = useMemo(() => detectSoloDebugMode(), []);
+  const cabinEngine = useMemo(() => detectCabinEngineMode(), []);
 
   // Appearance and SceneState are strictly independent
   const [appearanceId, setAppearanceId] = useState<AppearanceId>(() => loadSavedAppearanceId());
   const appearance = useMemo(() => getAppearance(appearanceId), [appearanceId]);
   const [sceneState, setSceneState] = useState<SceneState>('QUIET');
 
-  // Extensible Vintage Cabin ambient state (pre-wired for Phases 2–4)
-  const [cabinAmbience, setCabinAmbience] = useState<CabinAmbienceState>({
-    fireplaceLevel: 'normal',
-    deskLampOn: true,
-    windowSnowLevel: 'light',
-    treeLightsMode: 'twinkle',
-    fireAmbienceEnabled: false,
-  });
-  const [cabinView, setCabinView] = useState<CabinViewPreset>(() => detectInitialCabinView());
+  // Extensible Vintage Cabin ambient state (shared cleanly between 2.5D & 3D fallback)
+  const [cabinAmbience, setCabinAmbience] = useState<CabinAmbienceState>(loadInitialCabinAmbience);
+  const [cabinView, setCabinView] = useState<CabinViewPreset>(() =>
+    detectInitialCabinView(detectCabinEngineMode())
+  );
   const [cabinResetViewNonce, setCabinResetViewNonce] = useState(0);
+  const [showCabinHotspots, setShowCabinHotspots] = useState(false);
 
   const [config, setConfig] = useState<SceneConfig>(() =>
     createSceneConfigFromAppearance(getAppearance(loadSavedAppearanceId()), isLite)
@@ -233,13 +322,37 @@ export function App() {
   }, []);
 
   const handleCabinAmbiencePatch = useCallback((patch: Partial<CabinAmbienceState>) => {
-    setCabinAmbience((prev) => ({ ...prev, ...patch }));
+    setCabinAmbience((prev) => {
+      const next: CabinAmbienceState = { ...prev, ...patch };
+      // Keep continuous Phase 2 controls & legacy 3D discrete mirrors mutually in sync
+      if (patch.fireIntensity !== undefined) {
+        next.fireplaceLevel = patch.fireIntensity >= 75 ? 'bright' : 'normal';
+      } else if (patch.fireplaceLevel !== undefined) {
+        next.fireIntensity = patch.fireplaceLevel === 'bright' ? 86 : 62;
+      }
+      if (patch.snowIntensity !== undefined) {
+        next.windowSnowLevel = patch.snowIntensity >= 65 ? 'heavy' : 'light';
+      } else if (patch.windowSnowLevel !== undefined) {
+        next.snowIntensity = patch.windowSnowLevel === 'heavy' ? 82 : 48;
+      }
+      try {
+        window.localStorage.setItem(CABIN_AMBIENCE_STORAGE_KEY, JSON.stringify(next));
+      } catch {
+        // Ignore storage quota errors
+      }
+      return next;
+    });
   }, []);
 
   const handleResetCabinView = useCallback(() => {
-    const defaultView: CabinViewPreset = window.innerWidth < 768 ? 'tree' : 'overview';
+    const defaultView: CabinViewPreset =
+      cabinEngine === '3d' && window.innerWidth < 768 ? 'tree' : 'overview';
     setCabinView(defaultView);
     setCabinResetViewNonce((n) => n + 1);
+  }, [cabinEngine]);
+
+  const handleToggleCabinHotspots = useCallback(() => {
+    setShowCabinHotspots((prev) => !prev);
   }, []);
 
   const handleSelectCabinView = useCallback((view: CabinViewPreset) => {
@@ -410,9 +523,12 @@ export function App() {
           onToggleBloom={handleToggleBloom}
           cabinAmbience={cabinAmbience}
           onCabinAmbiencePatch={handleCabinAmbiencePatch}
+          cabinEngine={cabinEngine}
           cabinView={cabinView}
           onSelectCabinView={handleSelectCabinView}
           onResetCabinView={handleResetCabinView}
+          showCabinHotspots={showCabinHotspots}
+          onToggleCabinHotspots={handleToggleCabinHotspots}
           isPlaying={isPlaying}
           onTogglePlay={() => setIsPlaying((p) => !p)}
           audioName={audioName}
@@ -457,13 +573,25 @@ export function App() {
           }
         >
           {isVintageCabin ? (
-            <VintageCabinScene
-              photos={galleryPhotos}
-              ambience={cabinAmbience}
-              viewPreset={cabinView}
-              resetViewNonce={cabinResetViewNonce}
-              isLite={isLite}
-            />
+            cabinEngine === '3d' ? (
+              <VintageCabinScene
+                photos={galleryPhotos}
+                ambience={cabinAmbience}
+                viewPreset={cabinView}
+                resetViewNonce={cabinResetViewNonce}
+                isLite={isLite}
+              />
+            ) : (
+              <VintageCabin25DScene
+                photos={galleryPhotos}
+                ambience={cabinAmbience}
+                onAmbiencePatch={handleCabinAmbiencePatch}
+                viewPreset={cabinView}
+                onSelectViewPreset={handleSelectCabinView}
+                showHotspots={showCabinHotspots}
+                isLite={isLite}
+              />
+            )
           ) : (
             <ChristmasScene
               sceneState={effectiveSceneState}

@@ -1,0 +1,626 @@
+"""V4 Engineering Integration & Feature Extraction Pipeline for Vintage Noel 2.5D Cabin.
+
+Strictly preserves the approved V4 Natural Lived-In Desktop Master (`cabin_desktop_master.jpg`)
+with ZERO color re-grading or synthetic ornament addition:
+1. Firebox Cavity Cleanplate: Removes ONLY the frozen painted bright upper flames inside the
+   arched hearth interior (strictly respecting the foreground leather armchair contour & bottom
+   charred oak logs/ember bed), replacing them with authentic soot-stained recessed brick texture
+   so our real-time procedural fireplace burns organically with ZERO double-flame ghosting!
+2. Precision RGBA Window Mullion Occlusion (`cabin_desktop_mullions.webp`): Extracts razor-sharp
+   wooden mullions, emerald velvet curtain edge, brass desk lamp shade, wooden frame, sill &
+   right-edge desk books for V4's decluttered desk.
+3. Seamless Inpainted Classic Moonlit Vista (`outdoor_moonlit_vista.webp`): Extracts V4's actual
+   moonlit winter pine forest + snowy cabin window pane and inpaints out the thin mullion bars
+   so subtle 2.5D window parallax moves smoothly behind the mullions with ZERO double-bar ghosts.
+4. Real V4 Tree Fairy Light Extraction: Detects the exact normalized (x, y, radius, strength, tint)
+   of the actual fairy lights painted on the approved V4 tree and emits `v4SceneFeatures.ts` so
+   Phase 2 twinkling illuminates ONLY authentic existing bulbs!
+5. Mobile-Ready Hook: Automatically processes `assets-source/vintage25d/v4/cabin_mobile_master.jpg`
+   whenever the dedicated 9:16 V4 portrait master is present (without creating crude placeholders).
+"""
+import json
+import math
+import os
+import bpy
+import numpy as np
+
+REPO_ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
+SRC_V4 = os.path.join(REPO_ROOT, "assets-source", "vintage25d", "v4")
+PUB_DIR = os.path.join(REPO_ROOT, "public", "scenes", "vintage25d")
+TS_OUT = os.path.join(REPO_ROOT, "src", "components", "cabin25d", "v4SceneFeatures.ts")
+SCRATCH_DIR = r"C:\Users\zhangzhe\.gemini\antigravity\brain\d8d84173-2197-4143-b9fd-a66b1f13a250\scratch"
+
+WINDOW_CROP_DESKTOP = (0.78, 0.00, 1.00, 0.58)
+
+# Pixel-calibrated on calib_v4_desktop_grid.png (1376x768)
+# Strictly traces the recessed stone firebox arch while curving cleanly AROUND the leather armchair armrest!
+FIREBOX_CAVITY_POLY_DESKTOP = [
+    (0.270, 0.517),
+    (0.296, 0.525),
+    (0.314, 0.548),
+    (0.322, 0.580),
+    (0.322, 0.720),
+    (0.270, 0.730),
+    # Leather armchair armrest silhouette (hugging exact brown leather edge!)
+    (0.275, 0.675),
+    (0.265, 0.648),
+    (0.246, 0.639),
+    (0.222, 0.640),
+    (0.220, 0.570),
+    (0.238, 0.532),
+]
+
+TREE_FOLIAGE_POLY_DESKTOP = [
+    (0.533, 0.118),
+    (0.576, 0.195),
+    (0.620, 0.340),
+    (0.668, 0.540),
+    (0.664, 0.678),
+    (0.592, 0.720),
+    (0.478, 0.712),
+    (0.402, 0.660),
+    (0.402, 0.565),
+    (0.448, 0.355),
+    (0.490, 0.195),
+]
+
+
+def load_rgba_topdown(filepath: str) -> np.ndarray:
+    img = bpy.data.images.load(filepath, check_existing=False)
+    w, h = img.size[0], img.size[1]
+    arr = np.empty(w * h * 4, dtype=np.float32)
+    img.pixels.foreach_get(arr)
+    bpy.data.images.remove(img)
+    return arr.reshape((h, w, 4))[::-1].copy()
+
+
+def save_webp_from_topdown(arr: np.ndarray, out_path: str, quality: int = 88, rgba: bool = False) -> int:
+    h, w, _ = arr.shape
+    flipped = np.clip(arr[::-1], 0.0, 1.0).astype(np.float32)
+    img = bpy.data.images.new(os.path.basename(out_path), width=w, height=h, alpha=rgba)
+    img.pixels.foreach_set(flipped.ravel())
+
+    scene = bpy.context.scene
+    scene.render.image_settings.file_format = "WEBP"
+    scene.render.image_settings.color_mode = "RGBA" if rgba else "RGB"
+    scene.render.image_settings.quality = quality
+    img.save_render(out_path, scene=scene)
+    bpy.data.images.remove(img)
+    return os.path.getsize(out_path)
+
+
+def save_png_from_topdown(arr: np.ndarray, out_path: str, rgba: bool = False) -> None:
+    h, w, _ = arr.shape
+    flipped = np.clip(arr[::-1], 0.0, 1.0).astype(np.float32)
+    img = bpy.data.images.new(os.path.basename(out_path), width=w, height=h, alpha=rgba)
+    img.pixels.foreach_set(flipped.ravel())
+
+    scene = bpy.context.scene
+    scene.render.image_settings.file_format = "PNG"
+    scene.render.image_settings.color_mode = "RGBA" if rgba else "RGB"
+    img.save_render(out_path, scene=scene)
+    bpy.data.images.remove(img)
+
+
+def resize_topdown(arr: np.ndarray, target_w: int, target_h: int) -> np.ndarray:
+    h, w, _ = arr.shape
+    if w == target_w and h == target_h:
+        return arr
+    img = bpy.data.images.new("TmpResize", width=w, height=h, alpha=True)
+    img.pixels.foreach_set(arr[::-1].ravel())
+    img.scale(target_w, target_h)
+    out = np.empty(target_w * target_h * 4, dtype=np.float32)
+    img.pixels.foreach_get(out)
+    bpy.data.images.remove(img)
+    return out.reshape((target_h, target_w, 4))[::-1].copy()
+
+
+def box_blur_2d(arr2d: np.ndarray, radius: int = 1) -> np.ndarray:
+    if radius <= 0:
+        return arr2d
+    pad = np.pad(arr2d, ((0, 0), (radius, radius)), mode="edge")
+    cs = np.cumsum(np.pad(pad, ((0, 0), (1, 0)), mode="constant"), axis=1)
+    horiz = (cs[:, 2 * radius + 1 :] - cs[:, : -(2 * radius + 1)]) / float(2 * radius + 1)
+    pad2 = np.pad(horiz, ((radius, radius), (0, 0)), mode="edge")
+    cs2 = np.cumsum(np.pad(pad2, ((1, 0), (0, 0)), mode="constant"), axis=0)
+    vert = (cs2[2 * radius + 1 :, :] - cs2[: -(2 * radius + 1), :]) / float(2 * radius + 1)
+    return vert.astype(np.float32)
+
+
+def point_in_poly_mask(H: int, W: int, poly_norm: list[tuple[float, float]]) -> np.ndarray:
+    yy, xx = np.mgrid[0:H, 0:W]
+    nx = (xx + 0.5) / W
+    ny = (yy + 0.5) / H
+    inside = np.zeros((H, W), dtype=bool)
+    n = len(poly_norm)
+    for i in range(n):
+        ax, ay = poly_norm[i]
+        bx, by = poly_norm[(i + 1) % n]
+        cond = ((ay > ny) != (by > ny)) & (nx < (bx - ax) * (ny - ay) / (by - ay + 1e-12) + ax)
+        inside ^= cond
+    return inside
+
+
+def point_to_seg_dist(
+    nx: np.ndarray,
+    ny: np.ndarray,
+    p0: tuple[float, float],
+    p1: tuple[float, float],
+    aspect: float,
+) -> np.ndarray:
+    x0, y0 = p0[0] * aspect, p0[1]
+    x1, y1 = p1[0] * aspect, p1[1]
+    px, py = nx * aspect, ny
+    dx, dy = x1 - x0, y1 - y0
+    l2 = dx * dx + dy * dy + 1e-12
+    t = np.clip(((px - x0) * dx + (py - y0) * dy) / l2, 0.0, 1.0)
+    return np.hypot(px - (x0 + t * dx), py - (y0 + t * dy))
+
+
+def interp_x_of_y(ny: np.ndarray, pts: list[tuple[float, float]]) -> np.ndarray:
+    return np.interp(ny, [p[1] for p in pts], [p[0] for p in pts]).astype(np.float32)
+
+
+def interp_y_of_x(nx: np.ndarray, pts: list[tuple[float, float]]) -> np.ndarray:
+    return np.interp(nx, [p[0] for p in pts], [p[1] for p in pts]).astype(np.float32)
+
+
+def prepare_firebox_cleanplate(full_img: np.ndarray, poly_norm: list[tuple[float, float]]) -> np.ndarray:
+    """Replaces ONLY the frozen painted bright upper flames inside the stone hearth opening
+    with realistic soot-stained recessed firebrick + warm charcoal coal-bed base, while leaving
+    the stone arch, leather armchair armrest, wrought-iron grate, and dark charred logs intact!"""
+    out = full_img.copy()
+    H, W, _ = out.shape
+    rgb = out[:, :, :3]
+    r, g, b = rgb[:, :, 0], rgb[:, :, 1], rgb[:, :, 2]
+    lum = 0.299 * r + 0.587 * g + 0.114 * b
+
+    yy, xx = np.mgrid[0:H, 0:W]
+    nx = (xx + 0.5) / W
+    ny = (yy + 0.5) / H
+
+    cavity = point_in_poly_mask(H, W, poly_norm)
+    # Feather cavity edge softly (2px) so transition onto inner stone arch is seamless
+    cavity_soft = box_blur_2d(cavity.astype(np.float32), radius=2)
+    # Strictly zero outside cavity so leather armrest & front stones are 100% untouched!
+    cavity_soft = np.where(cavity, cavity_soft, 0.0)
+
+    # Inside the upper recessed firebrick cavity (above the charred logs), replace the entire
+    # painted flame & orange wash cleanly with authentic dark soot-stained recessed brick!
+    # Below ny=0.662, smoothly blend down so the real dark charred wood logs & iron grate stay 100% intact!
+    upper_cavity_w = np.clip((0.680 - ny) / 0.036, 0.0, 1.0)
+    # Also clean bright white/yellow flame licks protruding directly above/between logs (lum > 0.38)
+    bright_lick = np.clip((lum - 0.36) / 0.16, 0.0, 1.0) * np.clip((0.706 - ny) / 0.025, 0.0, 1.0)
+    bright_lick = box_blur_2d(bright_lick.astype(np.float32), radius=2)
+    replace_w = np.clip(cavity_soft * np.maximum(upper_cavity_w, bright_lick), 0.0, 1.0)
+
+    # Synthesize realistic dark soot-darkened recessed firebrick cavity texture matched to V4 hearth
+    # Subtle horizontal mortar courses + brick stagger + natural soot darkening toward top back wall
+    brick_row = (ny * 64.0)
+    row_idx = np.floor(brick_row)
+    brick_col = (nx * 46.0) + (row_idx % 2) * 0.5
+    mortar_h = np.abs(brick_row - np.round(brick_row)) < 0.065
+    mortar_v = np.abs(brick_col - np.round(brick_col)) < 0.055
+    is_mortar = (mortar_h | mortar_v).astype(np.float32)
+
+    # Deterministic subtle brick-to-brick stone tonal variation (zero harsh noise)
+    brick_seed = np.sin(row_idx * 12.9898 + np.floor(brick_col) * 78.233) * 43758.5453
+    brick_var = (brick_seed - np.floor(brick_seed)) * 0.020
+    # Fine soot micro-grain
+    px_seed = np.sin(xx * 0.613 + yy * 0.887) * 43758.5453
+    grain = ((px_seed - np.floor(px_seed)) - 0.5) * 0.010
+
+    # Warm ember up-glow from the log bed at bottom of cavity (ny ~ 0.68..0.72) fading into dark soot at top
+    bottom_warm = np.exp(-((np.maximum(0.0, 0.700 - ny)) / 0.095) ** 1.55)
+    horiz_center = np.exp(-((nx - 0.278) / 0.052) ** 2)
+    ember_ambient = bottom_warm * (0.42 + 0.58 * horiz_center)
+
+    # Recessed soot-brick base color: deep matte charcoal-umber at top, warm subtle ember-lit brick near logs
+    brick_r = 0.062 + 0.145 * ember_ambient + brick_var + grain - 0.018 * is_mortar
+    brick_g = 0.032 + 0.056 * ember_ambient + brick_var * 0.6 + grain * 0.6 - 0.012 * is_mortar
+    brick_b = 0.020 + 0.018 * ember_ambient + brick_var * 0.4 + grain * 0.4 - 0.008 * is_mortar
+
+    # Natural vignette shadowing along the curved stone arch rim so cavity looks authentically deep!
+    arch_rim_shade = np.clip((ny - 0.516) / 0.032, 0.35, 1.0)
+    wall_shade = (0.68 + 0.32 * np.clip(1.0 - np.abs(nx - 0.275) / 0.058, 0.0, 1.0)) * arch_rim_shade
+    brick_rgb = np.stack([brick_r * wall_shade, brick_g * wall_shade, brick_b * wall_shade], axis=-1)
+    brick_rgb = np.clip(brick_rgb, 0.012, 0.32)
+
+    # Blend seamlessly over the recessed upper cavity & bright licks!
+    out[:, :, :3] = rgb * (1.0 - replace_w[:, :, None]) + brick_rgb * replace_w[:, :, None]
+
+    # Softly cool any remaining bright white-hot flame spots tucked inside the lower log gaps into deep glowing ember orange
+    ember_zone = cavity & (ny >= 0.660) & (ny <= 0.726) & (lum > 0.42)
+    ember_soft = box_blur_2d(ember_zone.astype(np.float32), radius=2) * cavity_soft
+    cooled_ember = np.stack(
+        [
+            np.clip(out[:, :, 0] * 0.66, 0.0, 0.52),
+            np.clip(out[:, :, 1] * 0.36, 0.0, 0.20),
+            np.clip(out[:, :, 2] * 0.18, 0.0, 0.07),
+        ],
+        axis=-1,
+    )
+    out[:, :, :3] = out[:, :, :3] * (1.0 - ember_soft[:, :, None] * 0.88) + cooled_ember * (ember_soft[:, :, None] * 0.88)
+    return out
+
+
+def build_v4_mullions_and_moonlit_vista(
+    full_img: np.ndarray,
+    crop_norm: tuple[float, float, float, float],
+    spec: dict,
+) -> tuple[np.ndarray, np.ndarray]:
+    """Builds BOTH:
+    1. Razor-sharp RGBA mullions/curtain/lamp/frame/books foreground overlay (`cabin_desktop_mullions.webp`).
+    2. Seamless inpainted V4 Classic Moonlit Winter Vista (`outdoor_moonlit_vista.webp`) with thin wooden
+       mullions filled cleanly from neighboring snowy-forest & night-sky pixels so 2.5D window parallax
+       never exposes double-bar scars!"""
+    H, W, _ = full_img.shape
+    aspect = W / float(H)
+    x0, y0, x1, y1 = crop_norm
+    px0, px1 = int(round(x0 * W)), int(round(x1 * W))
+    py0, py1 = int(round(y0 * H)), int(round(y1 * H))
+    crop = full_img[py0:py1, px0:px1].copy()
+    ch, cw, _ = crop.shape
+
+    yy, xx = np.mgrid[0:ch, 0:cw]
+    nx = (px0 + xx + 0.5) / W
+    ny = (py0 + yy + 0.5) / H
+
+    left_bound = interp_x_of_y(ny, spec["curtain_edge"])
+    top_bound = interp_y_of_x(nx, spec["top_header"])
+    bottom_bound = interp_y_of_x(nx, spec["bottom_sill"])
+    in_aperture = (nx > left_bound) & (nx < spec["right_jamb"]) & (ny > top_bound) & (ny < bottom_bound)
+
+    r, g, b = crop[:, :, 0], crop[:, :, 1], crop[:, :, 2]
+    lum = 0.299 * r + 0.587 * g + 0.114 * b
+
+    in_bar_corridor = np.zeros((ch, cw), dtype=bool)
+    for (p0, p1, half_thick) in spec["mullion_bars"]:
+        in_bar_corridor |= point_to_seg_dist(nx, ny, p0, p1, aspect) <= half_thick
+    is_mullion = in_bar_corridor & (lum < 0.38) & (r >= b - 0.036)
+
+    fg_protect = np.zeros((ch, cw), dtype=bool)
+    # Brass desk lamp + cream shade overlapping lower-left window glass
+    lx0, ly0, lx1, ly1 = spec["lamp_box"]
+    fg_protect |= (nx >= lx0) & (nx <= lx1) & (ny >= ly0) & (ny <= ly1) & ((r > b + 0.04) | (lum < 0.25))
+    # Wooden personal photo frame on desk
+    fx0, fy0, fx1, fy1 = spec["frame_box"]
+    fg_protect |= (nx >= fx0) & (nx <= fx1) & (ny >= fy0) & (ny <= fy1) & ((r > b + 0.03) | (lum < 0.28))
+    # Standing books on far right edge of desk
+    bx0, by0, bx1, by1 = spec["books_box"]
+    fg_protect |= (nx >= bx0) & (nx <= bx1) & (ny >= by0) & (ny <= by1) & ((r > b + 0.025) | (lum < 0.30))
+
+    glass = in_aperture & (~is_mullion) & (~fg_protect)
+    alpha = 1.0 - box_blur_2d(glass.astype(np.float32), radius=1)
+    alpha = np.where(in_aperture, alpha, 1.0)
+    mullions_rgba = crop.copy()
+    mullions_rgba[:, :, 3] = np.clip(alpha, 0.0, 1.0)
+
+    # --- Build Inpainted Classic Moonlit Winter Vista (mullion-free!) ---
+    # Erode glass mask aggressively (radius=5) so ZERO dark wooden mullion edges bleed into outdoor inpaint!
+    valid_glass = (box_blur_2d(glass.astype(np.float32), radius=5) > 0.94)
+    vista = crop[:, :, :3].copy()
+    known = valid_glass.astype(np.float32)
+    work = vista * known[:, :, None]
+    w_map = known.copy()
+    for rad in (16, 11, 7, 4, 2, 1):
+        for _ in range(9):
+            num_r = box_blur_2d(work[:, :, 0], radius=rad)
+            num_g = box_blur_2d(work[:, :, 1], radius=rad)
+            num_b = box_blur_2d(work[:, :, 2], radius=rad)
+            den = box_blur_2d(w_map, radius=rad)
+            filled = np.stack([num_r, num_g, num_b], axis=-1) / np.maximum(den[:, :, None], 1e-5)
+            has_fill = (den > 1e-4) & (~valid_glass)
+            work = np.where(has_fill[:, :, None], filled, work)
+            w_map = np.where(has_fill, 1.0, w_map)
+            work = np.where(valid_glass[:, :, None], vista, work)
+            w_map = np.where(valid_glass, 1.0, w_map)
+
+    moonlit_rgba = np.ones((ch, cw, 4), dtype=np.float32)
+    moonlit_rgba[:, :, :3] = np.clip(work, 0.0, 1.0)
+    return mullions_rgba, moonlit_rgba
+
+
+def extract_real_v4_tree_lights(full_img: np.ndarray, poly_norm: list[tuple[float, float]]) -> list[dict]:
+    """Detects the EXACT actual fairy light bulbs already painted on the approved V4 Christmas tree!
+    Filters out large round ornaments / specular bauble highlights by requiring a compact, crisp
+    warm-white pinpoint peak brighter than its immediate dark-pine ring neighborhood."""
+    H, W, _ = full_img.shape
+    rgb = full_img[:, :, :3]
+    r, g, b = rgb[:, :, 0], rgb[:, :, 1], rgb[:, :, 2]
+    lum = 0.299 * r + 0.587 * g + 0.114 * b
+
+    tree_mask = point_in_poly_mask(H, W, poly_norm)
+    # Local background average (radius 7) to separate tiny sharp fairy bulbs from broad shiny gold baubles!
+    local_bg = box_blur_2d(lum, radius=7)
+    local_contrast = lum - local_bg
+    # Fine 3x3 smoothed peak reduces single-pixel JPEG noise
+    lum_s = box_blur_2d(lum, radius=1)
+
+    # Candidate warm-white / champagne bulb pixels inside tree foliage
+    is_bulb_cand = (
+        tree_mask
+        & (lum_s > 0.52)
+        & (local_contrast > 0.14)
+        & (r > 0.64)
+        & (g > 0.48)
+        & (r >= b + 0.04)
+    )
+
+    # Strict 9x9 local maxima suppression
+    cand_ys, cand_xs = np.where(is_bulb_cand)
+    scores = lum_s[cand_ys, cand_xs] * 0.6 + local_contrast[cand_ys, cand_xs] * 0.8
+    order = np.argsort(-scores)
+
+    selected: list[dict] = []
+    min_sep_px = 13.5  # Avoid double-detecting the same bulb or tight double-highlights on one ornament
+
+    for idx in order:
+        cy = int(cand_ys[idx])
+        cx = int(cand_xs[idx])
+        if cy < 8 or cy >= H - 8 or cx < 8 or cx >= W - 8:
+            continue
+
+        # Check compact peak size: real fairy lights drop off quickly within radius 5px,
+        # whereas big gold baubles remain wide & bright!
+        patch = lum[cy - 5 : cy + 6, cx - 5 : cx + 6]
+        bright_frac = float(np.mean(patch > (lum[cy, cx] * 0.78)))
+        if bright_frac > 0.44:
+            continue
+
+        # Enforce minimum separation
+        too_close = False
+        for s in selected:
+            dx = cx - s["_px"]
+            dy = cy - s["_py"]
+            if dx * dx + dy * dy < min_sep_px * min_sep_px:
+                too_close = True
+                break
+        if too_close:
+            continue
+
+        pr, pg, pb = float(r[cy, cx]), float(g[cy, cx]), float(b[cy, cx])
+        # Compute subtle warm tint ratio (0 = warm ivory, 1 = soft warm amber)
+        warmth = max(0.0, min(1.0, (pr - pb - 0.14) / 0.34))
+        strength = max(0.45, min(1.0, float(local_contrast[cy, cx] / 0.42)))
+        radius_norm = 0.0020 + 0.0014 * min(1.0, bright_frac / 0.32)
+
+        selected.append(
+            {
+                "x": round((cx + 0.5) / W, 4),
+                "y": round((cy + 0.5) / H, 4),
+                "r": round(radius_norm, 5),
+                "s": round(strength, 3),
+                "w": round(warmth, 3),
+                "_px": cx,
+                "_py": cy,
+            }
+        )
+        if len(selected) >= 118:
+            break
+
+    # Sort top-to-bottom for deterministic clean output
+    selected.sort(key=lambda p: (p["y"], p["x"]))
+    print(f"[V4] Extracted {len(selected)} genuine existing tree fairy lights directly from V4 master")
+    return selected
+
+
+def plot_qa_detected_lights(full_img: np.ndarray, bulbs: list[dict], out_path: str) -> None:
+    vis = full_img.copy()
+    H, W, _ = vis.shape
+    for b in bulbs:
+        cx, cy = b["_px"], b["_py"]
+        for dy in range(-5, 6):
+            for dx in range(-5, 6):
+                d = math.hypot(dx, dy)
+                if 3.4 <= d <= 4.8:
+                    y, x = cy + dy, cx + dx
+                    if 0 <= y < H and 0 <= x < W:
+                        vis[y, x, 0] = 0.15
+                        vis[y, x, 1] = 0.96
+                        vis[y, x, 2] = 0.98
+    save_png_from_topdown(vis, out_path, rgba=False)
+
+
+def emit_ts_features(bulbs: list[dict], has_dedicated_mobile: bool) -> None:
+    clean_bulbs = [
+        {"x": b["x"], "y": b["y"], "r": b["r"], "s": b["s"], "w": b["w"]}
+        for b in bulbs
+    ]
+    ts = f"""/**
+ * Auto-extracted real scene coordinates for Vintage Noel V4 (1376x768 desktop master).
+ * Generated by `tools/vintage25d/prepare_v4.py` directly from `assets-source/vintage25d/v4/cabin_desktop_master.jpg`.
+ * Do not invent dense fake bulb clusters — every point below sits on an actual V4 tree fairy light.
+ */
+import type {{ NormalizedPoint }} from './types';
+
+export interface ExtractedTreeBulb {{
+  /** Normalized X in [0..1] */
+  x: number;
+  /** Normalized Y in [0..1] */
+  y: number;
+  /** Compact filament radius (normalized to stage height) */
+  r: number;
+  /** Natural local prominence [0.45..1.0] */
+  s: number;
+  /** Color warmth tint [0=warm ivory .. 1=warm amber] */
+  w: number;
+}}
+
+export interface CabinCandleAnchor {{
+  id: string;
+  x: number;
+  y: number;
+  /** Flame visual scale relative to foreground votive candle (1.0) */
+  scale: number;
+  /** Subtle warm halo radius normalized to stage height */
+  haloR: number;
+}}
+
+export const V4_HAS_DEDICATED_MOBILE_ART = {str(has_dedicated_mobile).lower()};
+
+/** Pixel-calibrated arched firebox interior strictly excluding the foreground leather armchair armrest */
+export const V4_FIREBOX_CAVITY_DESKTOP: NormalizedPoint[] = {json.dumps(FIREBOX_CAVITY_CAVITY_FMT := [[round(p[0], 4), round(p[1], 4)] for p in FIREBOX_CAVITY_POLY_DESKTOP])};
+
+/** Exact log-bed & flame emitter box inside V4 desktop hearth */
+export const V4_FIREBOX_BOUNDS_DESKTOP = {{
+  x0: 0.218,
+  y0: 0.516,
+  x1: 0.324,
+  y1: 0.732,
+  logLineY: 0.692,
+  centerX: 0.276,
+  centerY: 0.635,
+}} as const;
+
+/** Existing candles visible in V4 desktop master ONLY (zero added decorative objects!) */
+export const V4_CANDLES_DESKTOP: CabinCandleAnchor[] = [
+  {{ id: 'side-table-votive', x: 0.1032, y: 0.8585, scale: 1.0, haloR: 0.036 }},
+  {{ id: 'bookcase-left', x: 0.4050, y: 0.2955, scale: 0.52, haloR: 0.019 }},
+  {{ id: 'bookcase-right-upper', x: 0.6790, y: 0.2640, scale: 0.54, haloR: 0.020 }},
+  {{ id: 'bookcase-right-lower', x: 0.6848, y: 0.4780, scale: 0.52, haloR: 0.019 }},
+];
+
+/** Hot cocoa mug rim on the left foreground side table */
+export const V4_COCOA_STEAM_ORIGIN_DESKTOP = {{
+  x: 0.1315,
+  y: 0.7840,
+  rimWidth: 0.024,
+}} as const;
+
+/** Matte-gold tree topper star center */
+export const V4_STAR_TOPPER_DESKTOP = {{
+  x: 0.5335,
+  y: 0.0885,
+}} as const;
+
+/** {len(clean_bulbs)} genuine fairy-light positions extracted directly from V4 desktop master */
+export const V4_TREE_BULBS_DESKTOP: ExtractedTreeBulb[] = {json.dumps(clean_bulbs, separators=(',', ':'))};
+"""
+    with open(TS_OUT, "w", encoding="utf-8") as f:
+        f.write(ts)
+    print(f"[V4] Wrote TypeScript scene features to {TS_OUT}")
+
+
+def main() -> None:
+    os.makedirs(PUB_DIR, exist_ok=True)
+    os.makedirs(SCRATCH_DIR, exist_ok=True)
+
+    desk_master_path = os.path.join(SRC_V4, "cabin_desktop_master.jpg")
+    out_aurora_path = os.path.join(SRC_V4, "outdoor_aurora_vista.jpg")
+    mob_master_path = os.path.join(SRC_V4, "cabin_mobile_master.jpg")
+    has_dedicated_mobile = os.path.exists(mob_master_path)
+
+    desk_raw = load_rgba_topdown(desk_master_path)
+    out_raw = load_rgba_topdown(out_aurora_path)
+    desk_h, desk_w = desk_raw.shape[0], desk_raw.shape[1]
+
+    # 1. Extract genuine existing V4 tree fairy lights directly from the UNMODIFIED approved V4 master
+    bulbs = extract_real_v4_tree_lights(desk_raw, TREE_FOLIAGE_POLY_DESKTOP)
+
+    # 2. Prepare firebox cleanplate (removes frozen painted bright flame ONLY; keeps logs, coals & leather armrest!)
+    desk_clean = prepare_firebox_cleanplate(desk_raw, FIREBOX_CAVITY_POLY_DESKTOP)
+
+    # 3. Extract razor-sharp RGBA window mullions & seamless inpainted V4 Classic Moonlit Winter Vista!
+    desktop_v4_window_spec = {
+        "curtain_edge": [(0.844, 0.00), (0.836, 0.10), (0.822, 0.22), (0.812, 0.34), (0.814, 0.56)],
+        "top_header": [(0.78, 0.080), (0.840, 0.036), (0.900, 0.000), (1.00, 0.000)],
+        "right_jamb": 0.986,
+        "bottom_sill": [(0.78, 0.515), (0.814, 0.520), (0.900, 0.538), (0.988, 0.553), (1.00, 0.556)],
+        "mullion_bars": [
+            ((0.865, 0.014), (0.865, 0.538), 0.0072),
+            ((0.918, 0.000), (0.918, 0.548), 0.0074),
+            ((0.832, 0.142), (0.988, 0.028), 0.0095),
+            ((0.822, 0.281), (0.988, 0.214), 0.0075),
+            ((0.815, 0.415), (0.988, 0.399), 0.0075),
+        ],
+        "lamp_box": (0.785, 0.402, 0.858, 0.565),
+        "frame_box": (0.842, 0.518, 0.884, 0.580),
+        "books_box": (0.964, 0.490, 1.000, 0.580),
+    }
+    desk_mull, moonlit_vista = build_v4_mullions_and_moonlit_vista(
+        desk_raw, WINDOW_CROP_DESKTOP, desktop_v4_window_spec
+    )
+
+    # Match aurora vista aspect cleanly & gently tune deep sapphire clarity
+    out_aurora = resize_topdown(out_raw, 640, 860)
+    out_aurora[:, :, :3] = np.clip(np.power(np.clip(out_aurora[:, :, :3], 1e-5, 1.0), 0.97), 0.0, 1.0)
+
+    # Full + Lite desktop WebP outputs
+    desk_lite = resize_topdown(desk_clean, 1024, int(round(1024 * desk_h / desk_w)))
+
+    sizes = {}
+    sizes["cabin_desktop_base.webp"] = save_webp_from_topdown(
+        desk_clean, os.path.join(PUB_DIR, "cabin_desktop_base.webp"), quality=88, rgba=False
+    )
+    sizes["cabin_desktop_lite.webp"] = save_webp_from_topdown(
+        desk_lite, os.path.join(PUB_DIR, "cabin_desktop_lite.webp"), quality=80, rgba=False
+    )
+    sizes["cabin_desktop_mullions.webp"] = save_webp_from_topdown(
+        desk_mull, os.path.join(PUB_DIR, "cabin_desktop_mullions.webp"), quality=88, rgba=True
+    )
+    sizes["outdoor_moonlit_vista.webp"] = save_webp_from_topdown(
+        moonlit_vista, os.path.join(PUB_DIR, "outdoor_moonlit_vista.webp"), quality=86, rgba=False
+    )
+    sizes["outdoor_aurora_vista.webp"] = save_webp_from_topdown(
+        out_aurora, os.path.join(PUB_DIR, "outdoor_aurora_vista.webp"), quality=85, rgba=False
+    )
+
+    # Emit TypeScript feature coordinates
+    emit_ts_features(bulbs, has_dedicated_mobile)
+
+    # Save visual QA assets for direct inspection BEFORE proceeding to Phase 2!
+    # 1. Close-up of firebox cleanplate vs armrest edge
+    fy0, fy1 = int(0.48 * desk_h), int(0.78 * desk_h)
+    fx0, fx1 = int(0.18 * desk_w), int(0.36 * desk_w)
+    save_png_from_topdown(desk_clean[fy0:fy1, fx0:fx1], os.path.join(SCRATCH_DIR, "qa_v4_firebox_clean.png"), rgba=False)
+    # 2. Mullions composite test over bright cyan-blue aurora backdrop to verify ZERO gaps or ghost edges!
+    test_bg = resize_topdown(out_aurora, desk_mull.shape[1], desk_mull.shape[0])[:, :, :3]
+    a = desk_mull[:, :, 3:4]
+    comp_test = np.ones_like(desk_mull)
+    comp_test[:, :, :3] = test_bg * (1.0 - a) + desk_mull[:, :, :3] * a
+    save_png_from_topdown(comp_test, os.path.join(SCRATCH_DIR, "qa_v4_mullions_test.png"), rgba=False)
+    # 3. Inpainted classic moonlit winter vista
+    save_png_from_topdown(moonlit_vista, os.path.join(SCRATCH_DIR, "qa_v4_moonlit_inpaint.png"), rgba=False)
+    # 4. Detected real V4 tree fairy light positions plotted on V4 tree
+    plot_qa_detected_lights(desk_raw, bulbs, os.path.join(SCRATCH_DIR, "qa_v4_detected_lights.png"))
+
+    manifest = {
+        "revision": "v4-natural-lived-in",
+        "nativeSizes": {
+            "desktop": [desk_w, desk_h],
+            "mobile": [desk_w, desk_h] if not has_dedicated_mobile else None,
+        },
+        "hasDedicatedMobileArt": has_dedicated_mobile,
+        "pendingAssets": []
+        if has_dedicated_mobile
+        else ["assets-source/vintage25d/v4/cabin_mobile_master.jpg (9:16 portrait master awaiting image-gen quota reset)"],
+        "extractedTreeBulbs": len(bulbs),
+        "windowCropDesktop": WINDOW_CROP_DESKTOP,
+        "filesKB": {k: round(v / 1024.0, 1) for k, v in sizes.items()},
+        "totalDesktopActiveKB": round(
+            (
+                sizes["cabin_desktop_base.webp"]
+                + sizes["cabin_desktop_mullions.webp"]
+                + sizes["outdoor_moonlit_vista.webp"]
+            )
+            / 1024.0,
+            1,
+        ),
+        "totalLiteActiveKB": round(
+            (
+                sizes["cabin_desktop_lite.webp"]
+                + sizes["cabin_desktop_mullions.webp"]
+                + sizes["outdoor_moonlit_vista.webp"]
+            )
+            / 1024.0,
+            1,
+        ),
+    }
+    with open(os.path.join(PUB_DIR, "manifest.json"), "w", encoding="utf-8") as f:
+        json.dump(manifest, f, indent=2)
+    print("[V4] Manifest:", json.dumps(manifest, indent=2))
+
+
+if __name__ == "__main__":
+    main()

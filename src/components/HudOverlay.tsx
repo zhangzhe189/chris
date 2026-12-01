@@ -20,6 +20,7 @@ import type {
   AppearanceConfig,
   AppearanceId,
   CabinAmbienceState,
+  CabinEngineMode,
   CabinViewPreset,
   GalleryPhoto,
   GestureType,
@@ -319,9 +320,12 @@ interface HudOverlayProps {
   onToggleBloom: () => void;
   cabinAmbience: CabinAmbienceState;
   onCabinAmbiencePatch: (patch: Partial<CabinAmbienceState>) => void;
+  cabinEngine?: CabinEngineMode;
   cabinView: CabinViewPreset;
   onSelectCabinView: (view: CabinViewPreset) => void;
   onResetCabinView: () => void;
+  showCabinHotspots?: boolean;
+  onToggleCabinHotspots?: () => void;
   isPlaying: boolean;
   onTogglePlay: () => void;
   audioName: string;
@@ -354,9 +358,12 @@ export function HudOverlay({
   onToggleBloom,
   cabinAmbience,
   onCabinAmbiencePatch,
+  cabinEngine = '2.5d',
   cabinView,
   onSelectCabinView,
   onResetCabinView,
+  showCabinHotspots = false,
+  onToggleCabinHotspots,
   isPlaying,
   onTogglePlay,
   audioName,
@@ -472,9 +479,9 @@ export function HudOverlay({
         {/* Top-Left: Editorial Magazine Cover Title Area */}
         <div className="flex flex-col items-start pointer-events-none select-none min-w-0">
           {/* Small English Eyebrow + Thin Decorative Hairline */}
-          <div className="flex items-center gap-2 sm:gap-3 mb-2 sm:mb-2.5">
+          <div className="flex items-center gap-2 sm:gap-3 mb-2 sm:mb-2.5 drop-shadow-[0_1px_8px_rgba(0,0,0,0.55)]">
             <span
-              className="font-cinzel text-[8px] sm:text-[10px] tracking-[0.26em] sm:tracking-[0.3em] uppercase whitespace-nowrap transition-colors duration-500"
+              className="font-cinzel text-[8.5px] sm:text-[10px] tracking-[0.26em] sm:tracking-[0.3em] uppercase whitespace-nowrap transition-colors duration-500"
               style={{ color: ui.accent }}
             >
               Christmas Wonderland
@@ -482,7 +489,7 @@ export function HudOverlay({
             <span
               className="inline-block w-6 sm:w-14 h-px shrink-0 transition-colors duration-500"
               style={{
-                background: `linear-gradient(to right, ${ui.accent}88, transparent)`,
+                background: `linear-gradient(to right, ${ui.accent}${isVintageCabin ? '48' : '88'}, transparent)`,
               }}
             />
           </div>
@@ -490,13 +497,13 @@ export function HudOverlay({
           {/* Two-line High-Contrast Serif Masthead */}
           <h1 className="font-editorial italic font-normal tracking-[0.005em] leading-[0.89] drop-shadow-[0_4px_24px_rgba(0,0,0,0.65)]">
             <span
-              className="block text-[26px] sm:text-[36px] md:text-[44px] transition-colors duration-700"
+              className="block text-[27px] sm:text-[36px] md:text-[44px] transition-colors duration-700"
               style={{ color: ui.ivory }}
             >
               Merry
             </span>
             <span
-              className="block text-[30px] sm:text-[42px] md:text-[52px] pl-1 sm:pl-2 transition-colors duration-700"
+              className="block text-[31px] sm:text-[42px] md:text-[52px] pl-1 sm:pl-2 transition-colors duration-700"
               style={{ color: ui.accent }}
             >
               Christmas
@@ -505,26 +512,26 @@ export function HudOverlay({
 
           {/* Wide-tracked Borderless Countdown (live logic preserved) */}
           <div
-            className="font-cinzel mt-2.5 sm:mt-3.5 flex items-center gap-1.5 sm:gap-2 text-[9px] sm:text-[10.5px] tracking-[0.24em] tabular-nums transition-colors duration-500"
+            className="font-cinzel mt-2.5 sm:mt-3.5 flex items-center gap-1.5 sm:gap-2 text-[9.5px] sm:text-[10.5px] tracking-[0.22em] sm:tracking-[0.24em] tabular-nums drop-shadow-[0_1px_10px_rgba(0,0,0,0.68)] transition-colors duration-500"
             style={{ color: ui.textSecondary }}
           >
             <span>{countdown.days}D</span>
-            <span className="opacity-35">/</span>
+            <span className="opacity-30">/</span>
             <span>{String(countdown.hours).padStart(2, '0')}H</span>
-            <span className="opacity-35">/</span>
+            <span className="opacity-30">/</span>
             <span>{String(countdown.minutes).padStart(2, '0')}M</span>
-            <span className="opacity-35">/</span>
+            <span className="opacity-30">/</span>
             <span>{String(countdown.seconds).padStart(2, '0')}S</span>
           </div>
 
           {/* Short Golden Hairline + Two-line Poetic Italic Dedicatory Caption */}
           <div
             className="w-7 sm:w-9 h-px mt-2.5 sm:mt-3.5 mb-2 transition-colors duration-500"
-            style={{ backgroundColor: `${ui.accent}66` }}
+            style={{ backgroundColor: `${ui.accent}${isVintageCabin ? '38' : '66'}` }}
           />
           <p
-            className="font-editorial italic text-[12px] sm:text-[13.5px] leading-[1.38] tracking-[0.06em] transition-colors duration-500"
-            style={{ color: `${ui.ivory}8c` }}
+            className="font-editorial italic text-[12.5px] sm:text-[13.5px] leading-[1.4] tracking-[0.06em] drop-shadow-[0_1px_10px_rgba(0,0,0,0.68)] transition-colors duration-500"
+            style={{ color: `${ui.ivory}${isVintageCabin ? 'b8' : '8c'}` }}
           >
             <span className="block">A little magic,</span>
             <span className="block">just for you.</span>
@@ -534,7 +541,7 @@ export function HudOverlay({
         {/* Top-Right: Luxury Editorial Numbered Navigation */}
         <nav
           aria-label="顶部导航"
-          className="pointer-events-auto shrink-0 flex flex-col items-end gap-2 sm:flex-row sm:items-center sm:gap-0 pt-0.5 sm:pt-1"
+          className="pointer-events-auto shrink-0 flex flex-col items-end gap-1 sm:flex-row sm:items-center sm:gap-0 pt-0.5 sm:pt-1 drop-shadow-[0_1px_10px_rgba(0,0,0,0.68)]"
           style={navAccentVar}
         >
           {/* 01 / APPEARANCE */}
@@ -542,7 +549,7 @@ export function HudOverlay({
             type="button"
             onClick={() => togglePanel('appearance')}
             data-active={activePanel === 'appearance'}
-            className="editorial-link font-cinzel inline-flex items-center gap-1.5 text-[9.5px] sm:text-[10.5px] tracking-[0.22em] uppercase transition-colors duration-250 cursor-pointer active:opacity-75"
+            className="editorial-link font-cinzel inline-flex items-center gap-1.5 min-h-[32px] sm:min-h-0 py-1 sm:py-0 text-[10px] sm:text-[10.5px] tracking-[0.2em] sm:tracking-[0.22em] uppercase transition-colors duration-250 cursor-pointer active:opacity-75"
             style={{
               color: activePanel === 'appearance' ? ui.ivory : ui.textSecondary,
             }}
@@ -550,13 +557,13 @@ export function HudOverlay({
             <span className="opacity-55" style={{ color: ui.accent }}>
               01
             </span>
-            <span className="opacity-35">/</span>
+            <span className="opacity-28">/</span>
             <span className="hover:text-white transition-colors duration-200">Appearance</span>
           </button>
 
           <span
             className="hidden sm:inline-block w-px h-3 mx-4 md:mx-5"
-            style={{ backgroundColor: ui.glassBorder }}
+            style={{ backgroundColor: isVintageCabin ? 'rgba(232,220,196,0.14)' : ui.glassBorder }}
             aria-hidden="true"
           />
 
@@ -571,7 +578,7 @@ export function HudOverlay({
               }
             }}
             data-active={soundActive}
-            className="editorial-link font-cinzel inline-flex items-center gap-1.5 text-[9.5px] sm:text-[10.5px] tracking-[0.22em] uppercase transition-colors duration-250 cursor-pointer active:opacity-75"
+            className="editorial-link font-cinzel inline-flex items-center gap-1.5 min-h-[32px] sm:min-h-0 py-1 sm:py-0 text-[10px] sm:text-[10.5px] tracking-[0.2em] sm:tracking-[0.22em] uppercase transition-colors duration-250 cursor-pointer active:opacity-75"
             style={{
               color: soundActive ? ui.ivory : ui.textSecondary,
             }}
@@ -614,7 +621,7 @@ export function HudOverlay({
 
           <span
             className="hidden sm:inline-block w-px h-3 mx-4 md:mx-5"
-            style={{ backgroundColor: ui.glassBorder }}
+            style={{ backgroundColor: isVintageCabin ? 'rgba(232,220,196,0.14)' : ui.glassBorder }}
             aria-hidden="true"
           />
 
@@ -623,7 +630,7 @@ export function HudOverlay({
             type="button"
             onClick={() => togglePanel('settings')}
             data-active={activePanel === 'settings'}
-            className="editorial-link font-cinzel inline-flex items-center gap-1.5 text-[9.5px] sm:text-[10.5px] tracking-[0.22em] uppercase transition-colors duration-250 cursor-pointer active:opacity-75"
+            className="editorial-link font-cinzel inline-flex items-center gap-1.5 min-h-[32px] sm:min-h-0 py-1 sm:py-0 text-[10px] sm:text-[10.5px] tracking-[0.2em] sm:tracking-[0.22em] uppercase transition-colors duration-250 cursor-pointer active:opacity-75"
             style={{
               color: activePanel === 'settings' ? ui.ivory : ui.textSecondary,
             }}
@@ -631,7 +638,7 @@ export function HudOverlay({
             <span className="opacity-55" style={{ color: ui.accent }}>
               03
             </span>
-            <span className="opacity-35">/</span>
+            <span className="opacity-28">/</span>
             <span className="hover:text-white transition-colors duration-200">Settings</span>
           </button>
         </nav>
@@ -1081,8 +1088,8 @@ export function HudOverlay({
               <>
                 <div className="h-px" style={{ backgroundColor: ui.glassBorder }} />
 
-                {/* 02 / CABIN AMBIENCE — 复古小屋氛围控制（预留阶段二/四扩展接口） */}
-                <section className="space-y-3">
+                {/* 02 / CABIN AMBIENCE — 复古小屋动态氛围控制（Luxury Editorial 杂志风） */}
+                <section className="space-y-4">
                   <div className="flex items-baseline justify-between">
                     <span
                       className="font-cinzel text-[9.5px] tracking-[0.26em] uppercase"
@@ -1093,59 +1100,257 @@ export function HudOverlay({
                     <span className="text-[10.5px] tracking-[0.14em] text-white/45">小屋氛围</span>
                   </div>
 
-                  <div className="grid grid-cols-2 gap-2">
-                    <button
-                      type="button"
-                      onClick={() =>
-                        onCabinAmbiencePatch({
-                          fireplaceLevel:
-                            cabinAmbience.fireplaceLevel === 'normal' ? 'bright' : 'normal',
-                        })
+                  {/* A. Hearth Fire Intensity */}
+                  <div className="space-y-1.5">
+                    <div className="flex items-baseline justify-between text-[11px]">
+                      <span className="text-white/75 tracking-wide">壁炉炉火</span>
+                      <span className="text-[10px] tracking-[0.14em]" style={{ color: ui.accent }}>
+                        {cabinAmbience.fireIntensity <= 8
+                          ? '暗红余烬'
+                          : cabinAmbience.fireIntensity < 45
+                            ? '柔和轻燃'
+                            : cabinAmbience.fireIntensity < 78
+                              ? '温暖火光'
+                              : '炉火旺盛'}
+                      </span>
+                    </div>
+                    <input
+                      type="range"
+                      min={0}
+                      max={100}
+                      step={2}
+                      value={cabinAmbience.fireIntensity}
+                      onChange={(e) =>
+                        onCabinAmbiencePatch({ fireIntensity: Number(e.target.value) })
                       }
-                      className="py-2 px-3 rounded-[2px] border text-left transition-all duration-200 cursor-pointer"
-                      style={{
-                        borderColor:
-                          cabinAmbience.fireplaceLevel === 'bright'
-                            ? ui.accent
-                            : 'rgba(255, 255, 255, 0.14)',
-                        background:
-                          cabinAmbience.fireplaceLevel === 'bright'
-                            ? `${ui.accent}18`
-                            : 'transparent',
-                      }}
-                    >
-                      <div
-                        className="font-cinzel text-[9px] tracking-[0.18em] uppercase"
-                        style={{ color: ui.accent }}
-                      >
-                        Hearth
-                      </div>
-                      <div className="text-[11px] mt-0.5" style={{ color: ui.ivory }}>
-                        {cabinAmbience.fireplaceLevel === 'bright' ? '炉火旺盛' : '柔和暖火'}
-                      </div>
-                    </button>
+                      aria-label="壁炉炉火强度"
+                      className="editorial-range"
+                      style={
+                        {
+                          '--range-accent': ui.accent,
+                          '--range-pct': `${cabinAmbience.fireIntensity}%`,
+                          '--range-thumb-bg': config.bgColor,
+                        } as CSSProperties
+                      }
+                    />
+                  </div>
 
+                  {/* B. Christmas Tree Fairy Lights: Mode + Brightness */}
+                  <div
+                    className="pt-3 border-t space-y-2.5"
+                    style={{ borderColor: 'rgba(255, 255, 255, 0.07)' }}
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-[11px] text-white/75 tracking-wide">圣诞灯串</span>
+                      <div className="inline-flex rounded-[2px] border overflow-hidden" style={{ borderColor: 'rgba(255,255,255,0.12)' }}>
+                        {(
+                          [
+                            { id: 'twinkle', label: '缓慢闪烁' },
+                            { id: 'steady', label: '温暖常亮' },
+                          ] as const
+                        ).map((m) => {
+                          const active = cabinAmbience.treeLightsMode === m.id;
+                          return (
+                            <button
+                              key={m.id}
+                              type="button"
+                              onClick={() => onCabinAmbiencePatch({ treeLightsMode: m.id })}
+                              className="px-2.5 py-0.5 text-[10px] tracking-wider transition-colors duration-200 cursor-pointer"
+                              style={{
+                                backgroundColor: active ? `${ui.accent}24` : 'transparent',
+                                color: active ? ui.ivory : 'rgba(255,255,255,0.52)',
+                              }}
+                            >
+                              {m.label}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+                    <div className="space-y-1">
+                      <div className="flex items-baseline justify-between text-[10.5px]">
+                        <span className="text-white/50 tracking-wide">灯串亮度</span>
+                        <span className="font-mono text-[10px] tabular-nums opacity-70">
+                          {cabinAmbience.treeLightBrightness}%
+                        </span>
+                      </div>
+                      <input
+                        type="range"
+                        min={0}
+                        max={100}
+                        step={2}
+                        value={cabinAmbience.treeLightBrightness}
+                        onChange={(e) =>
+                          onCabinAmbiencePatch({ treeLightBrightness: Number(e.target.value) })
+                        }
+                        aria-label="圣诞灯串亮度"
+                        className="editorial-range"
+                        style={
+                          {
+                            '--range-accent': ui.accent,
+                            '--range-pct': `${cabinAmbience.treeLightBrightness}%`,
+                            '--range-thumb-bg': config.bgColor,
+                          } as CSSProperties
+                        }
+                      />
+                    </div>
+                  </div>
+
+                  {/* C. Outdoor Winter Window Vista + Snowfall Intensity */}
+                  <div
+                    className="pt-3 border-t space-y-2.5"
+                    style={{ borderColor: 'rgba(255, 255, 255, 0.07)' }}
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-[11px] text-white/75 tracking-wide">窗外冬夜</span>
+                      <div className="inline-flex rounded-[2px] border overflow-hidden" style={{ borderColor: 'rgba(255,255,255,0.12)' }}>
+                        {(
+                          [
+                            { id: 'classic-moon', label: '经典月夜' },
+                            { id: 'aurora-night', label: '极光冬夜' },
+                          ] as const
+                        ).map((v) => {
+                          const active = cabinAmbience.windowBackdrop === v.id;
+                          return (
+                            <button
+                              key={v.id}
+                              type="button"
+                              onClick={() => onCabinAmbiencePatch({ windowBackdrop: v.id })}
+                              className="px-2.5 py-0.5 text-[10px] tracking-wider transition-colors duration-200 cursor-pointer"
+                              style={{
+                                backgroundColor: active ? `${ui.accent}24` : 'transparent',
+                                color: active ? ui.ivory : 'rgba(255,255,255,0.52)',
+                              }}
+                            >
+                              {v.label}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+                    <div className="space-y-1">
+                      <div className="flex items-baseline justify-between text-[10.5px]">
+                        <span className="text-white/50 tracking-wide">窗外降雪</span>
+                        <span className="text-[10px] tracking-[0.14em]" style={{ color: ui.accent }}>
+                          {cabinAmbience.snowIntensity === 0
+                            ? '雪夜初霁'
+                            : cabinAmbience.snowIntensity < 40
+                              ? '零星微雪'
+                              : cabinAmbience.snowIntensity < 75
+                                ? '细雪轻飘'
+                                : '冬夜密雪'}
+                        </span>
+                      </div>
+                      <input
+                        type="range"
+                        min={0}
+                        max={100}
+                        step={2}
+                        value={cabinAmbience.snowIntensity}
+                        onChange={(e) =>
+                          onCabinAmbiencePatch({ snowIntensity: Number(e.target.value) })
+                        }
+                        aria-label="窗外降雪强度"
+                        className="editorial-range"
+                        style={
+                          {
+                            '--range-accent': ui.accent,
+                            '--range-pct': `${cabinAmbience.snowIntensity}%`,
+                            '--range-thumb-bg': config.bgColor,
+                          } as CSSProperties
+                        }
+                      />
+                    </div>
+                  </div>
+
+                  {/* D. Independent Fireplace Crackling Wood Sound + Volume */}
+                  <div
+                    className="pt-3 border-t space-y-2"
+                    style={{ borderColor: 'rgba(255, 255, 255, 0.07)' }}
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <div>
+                        <div className="text-[11px] text-white/75 tracking-wide">木柴燃烧环境音</div>
+                        <div className="text-[9.5px] text-white/40 mt-0.5">独立开关 · 可与音乐叠听</div>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          onCabinAmbiencePatch({
+                            fireAmbienceEnabled: !cabinAmbience.fireAmbienceEnabled,
+                          })
+                        }
+                        className="font-cinzel text-[9.5px] tracking-[0.2em] uppercase px-2.5 py-1 rounded-[2px] border transition-colors duration-200 cursor-pointer shrink-0"
+                        style={{
+                          borderColor: cabinAmbience.fireAmbienceEnabled
+                            ? `${ui.accent}88`
+                            : 'rgba(255,255,255,0.16)',
+                          backgroundColor: cabinAmbience.fireAmbienceEnabled
+                            ? `${ui.accent}1c`
+                            : 'transparent',
+                          color: cabinAmbience.fireAmbienceEnabled ? ui.ivory : ui.textSecondary,
+                        }}
+                      >
+                        {cabinAmbience.fireAmbienceEnabled ? 'On' : 'Off'}
+                      </button>
+                    </div>
+                    {cabinAmbience.fireAmbienceEnabled && (
+                      <div className="space-y-1 pt-0.5">
+                        <div className="flex items-baseline justify-between text-[10.5px]">
+                          <span className="text-white/50 tracking-wide">环境音量</span>
+                          <span className="font-mono text-[10px] tabular-nums opacity-70">
+                            {cabinAmbience.fireAmbienceVolume}%
+                          </span>
+                        </div>
+                        <input
+                          type="range"
+                          min={0}
+                          max={100}
+                          step={2}
+                          value={cabinAmbience.fireAmbienceVolume}
+                          onChange={(e) =>
+                            onCabinAmbiencePatch({ fireAmbienceVolume: Number(e.target.value) })
+                          }
+                          aria-label="壁炉环境音音量"
+                          className="editorial-range"
+                          style={
+                            {
+                              '--range-accent': ui.accent,
+                              '--range-pct': `${cabinAmbience.fireAmbienceVolume}%`,
+                              '--range-thumb-bg': config.bgColor,
+                            } as CSSProperties
+                          }
+                        />
+                      </div>
+                    )}
+                  </div>
+
+                  {/* E. Subtle Spatial Toggles: Desk Lamp & 2.5D Parallax */}
+                  <div
+                    className="pt-3 border-t grid grid-cols-2 gap-2"
+                    style={{ borderColor: 'rgba(255, 255, 255, 0.07)' }}
+                  >
                     <button
                       type="button"
                       onClick={() =>
                         onCabinAmbiencePatch({ deskLampOn: !cabinAmbience.deskLampOn })
                       }
-                      className="py-2 px-3 rounded-[2px] border text-left transition-all duration-200 cursor-pointer"
+                      className="py-1.5 px-2.5 rounded-[2px] border text-left transition-all duration-200 cursor-pointer"
                       style={{
                         borderColor: cabinAmbience.deskLampOn
-                          ? ui.accent
-                          : 'rgba(255, 255, 255, 0.14)',
-                        background: cabinAmbience.deskLampOn ? `${ui.accent}18` : 'transparent',
+                          ? `${ui.accent}78`
+                          : 'rgba(255, 255, 255, 0.12)',
+                        background: cabinAmbience.deskLampOn ? `${ui.accent}14` : 'transparent',
                       }}
                     >
                       <div
-                        className="font-cinzel text-[9px] tracking-[0.18em] uppercase"
+                        className="font-cinzel text-[8.5px] tracking-[0.18em] uppercase"
                         style={{ color: ui.accent }}
                       >
                         Desk Lamp
                       </div>
                       <div className="text-[11px] mt-0.5" style={{ color: ui.ivory }}>
-                        {cabinAmbience.deskLampOn ? '台灯已亮' : '台灯已熄'}
+                        {cabinAmbience.deskLampOn ? '书桌台灯 · 开' : '书桌台灯 · 关'}
                       </div>
                     </button>
 
@@ -1153,61 +1358,25 @@ export function HudOverlay({
                       type="button"
                       onClick={() =>
                         onCabinAmbiencePatch({
-                          windowSnowLevel:
-                            cabinAmbience.windowSnowLevel === 'light' ? 'heavy' : 'light',
+                          parallaxEnabled: !cabinAmbience.parallaxEnabled,
                         })
                       }
-                      className="py-2 px-3 rounded-[2px] border text-left transition-all duration-200 cursor-pointer"
+                      className="py-1.5 px-2.5 rounded-[2px] border text-left transition-all duration-200 cursor-pointer"
                       style={{
-                        borderColor:
-                          cabinAmbience.windowSnowLevel === 'heavy'
-                            ? ui.accent
-                            : 'rgba(255, 255, 255, 0.14)',
-                        background:
-                          cabinAmbience.windowSnowLevel === 'heavy'
-                            ? `${ui.accent}18`
-                            : 'transparent',
+                        borderColor: cabinAmbience.parallaxEnabled
+                          ? `${ui.accent}78`
+                          : 'rgba(255, 255, 255, 0.12)',
+                        background: cabinAmbience.parallaxEnabled ? `${ui.accent}14` : 'transparent',
                       }}
                     >
                       <div
-                        className="font-cinzel text-[9px] tracking-[0.18em] uppercase"
+                        className="font-cinzel text-[8.5px] tracking-[0.18em] uppercase"
                         style={{ color: ui.accent }}
                       >
-                        Window Snow
+                        Depth
                       </div>
                       <div className="text-[11px] mt-0.5" style={{ color: ui.ivory }}>
-                        {cabinAmbience.windowSnowLevel === 'heavy' ? '窗外密雪' : '窗外轻雪'}
-                      </div>
-                    </button>
-
-                    <button
-                      type="button"
-                      onClick={() =>
-                        onCabinAmbiencePatch({
-                          treeLightsMode:
-                            cabinAmbience.treeLightsMode === 'twinkle' ? 'steady' : 'twinkle',
-                        })
-                      }
-                      className="py-2 px-3 rounded-[2px] border text-left transition-all duration-200 cursor-pointer"
-                      style={{
-                        borderColor:
-                          cabinAmbience.treeLightsMode === 'twinkle'
-                            ? ui.accent
-                            : 'rgba(255, 255, 255, 0.14)',
-                        background:
-                          cabinAmbience.treeLightsMode === 'twinkle'
-                            ? `${ui.accent}18`
-                            : 'transparent',
-                      }}
-                    >
-                      <div
-                        className="font-cinzel text-[9px] tracking-[0.18em] uppercase"
-                        style={{ color: ui.accent }}
-                      >
-                        Tree Lights
-                      </div>
-                      <div className="text-[11px] mt-0.5" style={{ color: ui.ivory }}>
-                        {cabinAmbience.treeLightsMode === 'twinkle' ? '星灯微闪' : '温暖常亮'}
+                        {cabinAmbience.parallaxEnabled ? '微视差 · 开' : '微视差 · 关'}
                       </div>
                     </button>
                   </div>
@@ -1217,7 +1386,7 @@ export function HudOverlay({
                     onClick={onResetCabinView}
                     className="w-full py-1.5 px-3 rounded-[2px] border text-[10.5px] tracking-wider flex items-center justify-center gap-1.5 transition-colors duration-200 hover:bg-white/[0.05] cursor-pointer"
                     style={{
-                      borderColor: 'rgba(255, 255, 255, 0.14)',
+                      borderColor: 'rgba(255, 255, 255, 0.12)',
                       color: ui.textSecondary,
                     }}
                   >
@@ -1237,8 +1406,8 @@ export function HudOverlay({
                   >
                     Notes
                   </div>
-                  <div>轻拖屏幕环视圣诞小屋 · 滚轮 / 双指适度缩放</div>
-                  <div>书架相框自动展示相册首张回忆照片</div>
+                  <div>点击底部 Explore 可聚焦壁炉、圣诞树与雪夜书房</div>
+                  <div>轻点右侧雪窗可快捷切换经典月夜与极光冬夜</div>
                 </div>
               </>
             )}
@@ -1490,20 +1659,20 @@ export function HudOverlay({
           </div>
         )}
 
-        {/* On-Demand: Vintage Cabin Editorial Viewpoint Switcher (3 Mobile Views + Desktop Overview) */}
+        {/* On-Demand: Vintage Cabin Editorial Viewpoint & Hotspot Switcher */}
         {isVintageCabin && exploreBarOpen && !focusedPhoto && (
           <div
-            className="pointer-events-auto flex items-center gap-1 sm:gap-2 px-2.5 sm:px-3.5 py-1.5 rounded-[2px] border backdrop-blur-2xl shadow-2xl animate-editorial-panel"
+            className="pointer-events-auto flex flex-wrap items-center justify-center gap-1 sm:gap-2 px-2.5 sm:px-3.5 py-1.5 rounded-[2px] border backdrop-blur-2xl shadow-2xl animate-editorial-panel"
             style={{
               background: ui.glassBg,
               borderColor: ui.glassBorder,
             }}
             role="tablist"
-            aria-label="小屋观察视角"
+            aria-label="小屋探索视角"
           >
             {(
               [
-                { id: 'overview', en: 'Overview', zh: '全景', desktopOnly: true },
+                { id: 'overview', en: 'Overview', zh: '全景', desktopOnly: cabinEngine === '3d' },
                 { id: 'tree', en: 'Tree', zh: '圣诞树', desktopOnly: false },
                 { id: 'fireplace', en: 'Fireplace', zh: '壁炉', desktopOnly: false },
                 { id: 'memories', en: 'Memories', zh: '书房雪景', desktopOnly: false },
@@ -1515,16 +1684,16 @@ export function HudOverlay({
                   key={v.id}
                   type="button"
                   onClick={() => onSelectCabinView(v.id)}
-                  className={`${v.desktopOnly ? 'hidden sm:inline-flex' : 'inline-flex'} items-center gap-1.5 px-2.5 py-1 rounded-[2px] border text-[10.5px] transition-all duration-200 cursor-pointer`}
+                  className={`${v.desktopOnly ? 'hidden sm:inline-flex' : 'inline-flex'} items-center gap-1.5 min-h-[34px] sm:min-h-0 px-2.5 py-1.5 sm:py-1 rounded-[2px] border text-[11px] sm:text-[10.5px] transition-all duration-200 cursor-pointer`}
                   style={{
-                    borderColor: active ? ui.accent : 'transparent',
-                    background: active ? `${ui.accent}20` : 'transparent',
+                    borderColor: active ? `${ui.accent}66` : 'transparent',
+                    background: active ? `${ui.accent}1c` : 'transparent',
                     color: active ? ui.ivory : ui.textSecondary,
                   }}
                 >
                   <span
                     className="font-cinzel text-[8.5px] tracking-[0.16em] uppercase hidden sm:inline"
-                    style={{ color: active ? ui.accent : 'rgba(255,255,255,0.45)' }}
+                    style={{ color: active ? ui.accent : 'rgba(244,235,220,0.48)' }}
                   >
                     {v.en}
                   </span>
@@ -1532,20 +1701,45 @@ export function HudOverlay({
                 </button>
               );
             })}
+
+            {cabinEngine === '2.5d' && onToggleCabinHotspots && (
+              <>
+                <span className="w-px h-3.5 bg-white/10 mx-0.5" aria-hidden="true" />
+                <button
+                  type="button"
+                  onClick={onToggleCabinHotspots}
+                  className="inline-flex items-center gap-1.5 min-h-[34px] sm:min-h-0 px-2.5 py-1.5 sm:py-1 rounded-[2px] border text-[11px] sm:text-[10.5px] transition-all duration-200 cursor-pointer"
+                  style={{
+                    borderColor: showCabinHotspots ? `${ui.accent}66` : 'transparent',
+                    background: showCabinHotspots ? `${ui.accent}1c` : 'transparent',
+                    color: showCabinHotspots ? ui.ivory : ui.textSecondary,
+                  }}
+                >
+                  <span
+                    className="w-1.5 h-1.5 rotate-45 border"
+                    style={{
+                      borderColor: showCabinHotspots ? ui.ivory : ui.accent,
+                      backgroundColor: showCabinHotspots ? ui.accent : 'transparent',
+                    }}
+                  />
+                  <span className="tracking-wider">热点</span>
+                </button>
+              </>
+            )}
           </div>
         )}
 
         {/* Luxury Magazine Footer Dock: Extending Hairlines + 3 Editorial Action Zones */}
         <nav
           aria-label="底部主交互栏"
-          className="w-full max-w-4xl flex items-center justify-center gap-3 sm:gap-6 md:gap-9"
+          className="w-full max-w-4xl flex items-center justify-center gap-3 sm:gap-6 md:gap-9 drop-shadow-[0_2px_12px_rgba(0,0,0,0.72)]"
           style={navAccentVar}
         >
           {/* Left Extending Decorative Hairline */}
           <div
             className="hidden sm:block flex-1 h-px"
             style={{
-              background: `linear-gradient(to left, ${ui.accent}42, transparent)`,
+              background: `linear-gradient(to left, ${ui.accent}${isVintageCabin ? '24' : '42'}, transparent)`,
             }}
             aria-hidden="true"
           />
@@ -1556,47 +1750,47 @@ export function HudOverlay({
               type="button"
               onClick={() => togglePanel('album')}
               data-active={activePanel === 'album'}
-              className="editorial-link group flex flex-col items-center px-2.5 sm:px-6 py-1 transition-all duration-250 cursor-pointer active:opacity-75"
+              className="editorial-link group flex flex-col items-center justify-center min-h-[44px] px-3 sm:px-6 py-1.5 sm:py-1 transition-all duration-250 cursor-pointer active:opacity-75"
             >
               <span
-                className="font-cinzel text-[7.5px] sm:text-[9px] tracking-[0.14em] sm:tracking-[0.24em] uppercase whitespace-nowrap transition-colors duration-250"
+                className="font-cinzel text-[8px] sm:text-[9px] tracking-[0.14em] sm:tracking-[0.24em] uppercase whitespace-nowrap transition-colors duration-250"
                 style={{
-                  color: activePanel === 'album' ? ui.accent : 'rgba(255,255,255,0.42)',
+                  color: activePanel === 'album' ? ui.accent : isVintageCabin ? 'rgba(244,235,220,0.58)' : 'rgba(255,255,255,0.42)',
                 }}
               >
                 01 / Collection
               </span>
               <span
-                className="mt-1 inline-flex items-center gap-1 sm:gap-1.5 text-[11.5px] sm:text-[13px] tracking-[0.1em] sm:tracking-[0.12em] whitespace-nowrap transition-colors duration-250 group-hover:text-white"
+                className="mt-1 inline-flex items-center gap-1 sm:gap-1.5 text-[12px] sm:text-[13px] tracking-[0.1em] sm:tracking-[0.12em] whitespace-nowrap transition-colors duration-250 group-hover:text-white"
                 style={{
                   color: activePanel === 'album' ? ui.ivory : ui.textSecondary,
                 }}
               >
                 <ImageIcon size={12.5} strokeWidth={1.4} style={{ color: ui.accent }} />
                 <span>相册</span>
-                <span className="font-cinzel text-[9.5px] sm:text-[10px] opacity-60 tabular-nums">
+                <span className="font-cinzel text-[9.5px] sm:text-[10px] opacity-65 tabular-nums">
                   {String(photos.length).padStart(2, '0')}
                 </span>
               </span>
             </button>
 
             <span
-              className="w-px h-7 sm:h-8 shrink-0"
-              style={{ backgroundColor: ui.glassBorder }}
+              className="w-px h-6 sm:h-7 shrink-0"
+              style={{ backgroundColor: isVintageCabin ? 'rgba(232,220,196,0.14)' : ui.glassBorder }}
               aria-hidden="true"
             />
 
             {isVintageCabin ? (
               <>
-                {/* Vintage Noel Center Action: Explore Viewpoints (Tree / Fireplace / Memories + Reset) */}
+                {/* Vintage Noel Center Action: Explore Viewpoints (Tree / Fireplace / Memories + Hotspots) */}
                 <button
                   type="button"
                   onClick={() => setExploreBarOpen((open) => !open)}
                   data-active={exploreBarOpen}
-                  className="editorial-link group flex flex-col items-center px-3 sm:px-8 py-1 transition-all duration-300 cursor-pointer active:opacity-75"
+                  className="editorial-link group flex flex-col items-center justify-center min-h-[44px] px-3.5 sm:px-8 py-1.5 sm:py-1 transition-all duration-300 cursor-pointer active:opacity-75"
                 >
                   <span
-                    className="font-cinzel text-[7.5px] sm:text-[9px] tracking-[0.16em] sm:tracking-[0.26em] uppercase whitespace-nowrap transition-colors duration-300"
+                    className="font-cinzel text-[8px] sm:text-[9px] tracking-[0.16em] sm:tracking-[0.26em] uppercase whitespace-nowrap transition-colors duration-300"
                     style={{ color: ui.accent }}
                   >
                     {exploreBarOpen ? 'Select View' : 'Cabin View'}
@@ -1609,7 +1803,7 @@ export function HudOverlay({
                       className="self-center"
                     />
                     <span
-                      className="font-editorial italic text-[19px] sm:text-[24px] leading-none font-normal tracking-[0.03em] transition-colors duration-300"
+                      className="font-editorial italic text-[20px] sm:text-[24px] leading-none font-normal tracking-[0.03em] transition-colors duration-300"
                       style={{ color: ui.ivory }}
                     >
                       Explore
@@ -1624,8 +1818,8 @@ export function HudOverlay({
                 </button>
 
                 <span
-                  className="w-px h-7 sm:h-8 shrink-0"
-                  style={{ backgroundColor: ui.glassBorder }}
+                  className="w-px h-6 sm:h-7 shrink-0"
+                  style={{ backgroundColor: 'rgba(232,220,196,0.14)' }}
                   aria-hidden="true"
                 />
 
@@ -1634,18 +1828,18 @@ export function HudOverlay({
                   type="button"
                   onClick={() => togglePanel('settings')}
                   data-active={activePanel === 'settings'}
-                  className="editorial-link group flex flex-col items-center px-2.5 sm:px-6 py-1 transition-all duration-250 cursor-pointer active:opacity-75"
+                  className="editorial-link group flex flex-col items-center justify-center min-h-[44px] px-3 sm:px-6 py-1.5 sm:py-1 transition-all duration-250 cursor-pointer active:opacity-75"
                 >
                   <span
-                    className="font-cinzel text-[7.5px] sm:text-[9px] tracking-[0.14em] sm:tracking-[0.24em] uppercase whitespace-nowrap transition-colors duration-250"
+                    className="font-cinzel text-[8px] sm:text-[9px] tracking-[0.14em] sm:tracking-[0.24em] uppercase whitespace-nowrap transition-colors duration-250"
                     style={{
-                      color: activePanel === 'settings' ? ui.accent : 'rgba(255,255,255,0.42)',
+                      color: activePanel === 'settings' ? ui.accent : 'rgba(244,235,220,0.58)',
                     }}
                   >
                     02 / Ambience
                   </span>
                   <span
-                    className="mt-1 inline-flex items-center gap-1 sm:gap-1.5 text-[11.5px] sm:text-[13px] tracking-[0.1em] sm:tracking-[0.12em] whitespace-nowrap transition-colors duration-250 group-hover:text-white"
+                    className="mt-1 inline-flex items-center gap-1 sm:gap-1.5 text-[12px] sm:text-[13px] tracking-[0.1em] sm:tracking-[0.12em] whitespace-nowrap transition-colors duration-250 group-hover:text-white"
                     style={{
                       color: activePanel === 'settings' ? ui.ivory : ui.textSecondary,
                     }}
@@ -1747,7 +1941,7 @@ export function HudOverlay({
           <div
             className="hidden sm:block flex-1 h-px"
             style={{
-              background: `linear-gradient(to right, ${ui.accent}42, transparent)`,
+              background: `linear-gradient(to right, ${ui.accent}${isVintageCabin ? '24' : '42'}, transparent)`,
             }}
             aria-hidden="true"
           />

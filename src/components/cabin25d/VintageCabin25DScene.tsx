@@ -1,0 +1,583 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import type { CSSProperties } from 'react';
+import type { CabinAmbienceState, CabinViewPreset, GalleryPhoto } from '../../types';
+import { useFireAmbienceAudio } from '../../hooks/useFireAmbienceAudio';
+import { getCabin25DAssets, type Cabin25DArtRevision } from './cabin25dAssets';
+import { CABIN_25D_LAYOUTS, computeStageGeometry } from './cabin25dLayout';
+import { CabinFireCanvas } from './CabinFireCanvas';
+import { CabinLivingDetailsCanvas } from './CabinLivingDetailsCanvas';
+import { CabinTreeLightsCanvas } from './CabinTreeLightsCanvas';
+import { CabinWindowCanvas } from './CabinWindowCanvas';
+import type { Cabin25DHotspotDef, Cabin25DHotspotId } from './types';
+
+function detectDebugHotspots(): boolean {
+  if (typeof window === 'undefined') return false;
+  return new URLSearchParams(window.location.search).get('cabin25dDebug') === 'hotspots';
+}
+
+function detectArtRevision(): Cabin25DArtRevision {
+  if (typeof window === 'undefined') return 'v4';
+  const param = new URLSearchParams(window.location.search).get('cabinArt');
+  if (param === 'v1' || param === 'v2' || param === 'v3' || param === 'v4') return param;
+  return 'v4';
+}
+
+interface VintageCabin25DSceneProps {
+  photos: GalleryPhoto[];
+  ambience: CabinAmbienceState;
+  onAmbiencePatch?: (patch: Partial<CabinAmbienceState>) => void;
+  viewPreset: CabinViewPreset;
+  onSelectViewPreset?: (view: CabinViewPreset) => void;
+  showHotspots?: boolean;
+  isLite: boolean;
+}
+
+/**
+ * Vintage Noel — 2.5D Photorealistic Layered Living Christmas Cabin (V4 Final + Phase 2 Atmosphere)
+ *
+ * Unified locked-aspect coordinate stage guaranteeing ZERO drift across resize, Explore zoom & parallax:
+ * - Layer 01: Outdoor Winter Backdrop (Classic Moonlit Snow <-> Aurora Night) + 3-depth Snowfall & Flowing Aurora Canvas
+ *             strictly clipped behind Layer 02's RGBA wooden mullions, green curtain, desk lamp & frame!
+ * - Layer 02: Approved V4 Natural Lived-In Cabin Interior (clean hearth firebrick cavity, zero ghost flame)
+ * - Layer 02b: Continuous Volumetric FBM Fireplace Fire, Breathing Crimson Embers & Restrained Hearth Sparks
+ * - Layer 03: Authentic Extracted V4 Christmas Tree Fairy Lights (118 real bulbs, slow async twinkle & smooth dimming)
+ * - Layer 04: Coupled Real-Time Firelight Room Bounce (stone/armchair/rug), Desk Lamp Dimming & Lived-In Micro-Details
+ *             (foreground hot cocoa steam, 4 existing V4 candle flames swaying, ultra-sparse warm dust motes)
+ * - Layer 05: Restrained Depth Parallax Plane (clean warm air depth on V4; bokeh sprig preserved on V1–V3)
+ * - Layer 06: Pixel-Locked Normalized [0..1] Interactive Hotspots Layer (ready for Phase 3 modals)
+ */
+export function VintageCabin25DScene({
+  ambience,
+  onAmbiencePatch,
+  viewPreset,
+  onSelectViewPreset,
+  showHotspots = false,
+  isLite,
+}: VintageCabin25DSceneProps) {
+  const [viewport, setViewport] = useState<{ w: number; h: number }>(() => ({
+    w: typeof window !== 'undefined' ? window.innerWidth : 1280,
+    h: typeof window !== 'undefined' ? window.innerHeight : 720,
+  }));
+  const [prefersReducedMotion, setPrefersReducedMotion] = useState(false);
+  const [hoveredHotspotId, setHoveredHotspotId] = useState<Cabin25DHotspotId | null>(null);
+
+  const debugHotspots = useMemo(() => detectDebugHotspots(), []);
+  const artRevision = useMemo(() => detectArtRevision(), []);
+  const hotspotsVisible = showHotspots || debugHotspots;
+  const isV4 = artRevision === 'v4';
+
+  // Independent procedural wood-burning hearth soundscape (auto-stops when switching theme or hiding tab)
+  useFireAmbienceAudio({
+    enabled: ambience.fireAmbienceEnabled,
+    volume: ambience.fireAmbienceVolume,
+    fireIntensity: ambience.fireIntensity,
+  });
+
+  // Zero-React-rerender DOM refs for 60fps parallax & photometric firelight bounce coupling
+  const stageRef = useRef<HTMLDivElement | null>(null);
+  const outdoorGroupRef = useRef<HTMLDivElement | null>(null);
+  const fgParallaxRef = useRef<HTMLDivElement | null>(null);
+  const lightBounceRef = useRef<HTMLDivElement | null>(null);
+  const pointerTargetRef = useRef({ nx: 0, ny: 0 });
+  const pointerCurrentRef = useRef({ nx: 0, ny: 0 });
+  const stageGeomRef = useRef<ReturnType<typeof computeStageGeometry> | null>(null);
+
+  useEffect(() => {
+    const onResize = () => {
+      setViewport({ w: window.innerWidth, h: window.innerHeight });
+    };
+    window.addEventListener('resize', onResize, { passive: true });
+    return () => window.removeEventListener('resize', onResize);
+  }, []);
+
+  useEffect(() => {
+    if (typeof window === 'undefined' || !window.matchMedia) return;
+    const mq = window.matchMedia('(prefers-reduced-motion: reduce)');
+    setPrefersReducedMotion(mq.matches);
+    const handler = (ev: MediaQueryListEvent) => setPrefersReducedMotion(ev.matches);
+    mq.addEventListener('change', handler);
+    return () => mq.removeEventListener('change', handler);
+  }, []);
+
+  const isPortrait = viewport.w / Math.max(1, viewport.h) < 0.88;
+  const requestedVariant: 'desktop' | 'mobile' = isPortrait ? 'mobile' : 'desktop';
+  const assets = useMemo(
+    () => getCabin25DAssets(requestedVariant, artRevision),
+    [requestedVariant, artRevision]
+  );
+  // Lock layout coordinate frame strictly to the artwork currently rendered (prevents any seam or drift!)
+  const layoutVariant: 'desktop' | 'mobile' =
+    requestedVariant === 'mobile' && assets.hasDedicatedMobileArt ? 'mobile' : 'desktop';
+  const layout = CABIN_25D_LAYOUTS[layoutVariant];
+  const baseSrc = isLite ? assets.baseLite : assets.baseFull;
+
+  const allowParallax = ambience.parallaxEnabled && !isLite && !prefersReducedMotion;
+
+  const geom = useMemo(
+    () => computeStageGeometry(viewport.w, viewport.h, layout, viewPreset, allowParallax),
+    [viewport.w, viewport.h, layout, viewPreset, allowParallax]
+  );
+  stageGeomRef.current = geom;
+
+  // Restrained clamped 2.5D pointer depth parallax (pauses automatically when tab is hidden)
+  useEffect(() => {
+    if (!allowParallax) {
+      if (stageRef.current) {
+        stageRef.current.style.setProperty('--px', '0px');
+        stageRef.current.style.setProperty('--py', '0px');
+      }
+      if (outdoorGroupRef.current) {
+        outdoorGroupRef.current.style.transform = 'translate3d(0px, 0px, 0) scale(1.06)';
+      }
+      if (fgParallaxRef.current) {
+        fgParallaxRef.current.style.transform = 'translate3d(0px, 0px, 0)';
+      }
+      return;
+    }
+
+    let rafId = 0;
+    let paused = document.hidden;
+
+    const onPointerMove = (e: PointerEvent) => {
+      if (e.pointerType === 'touch') return;
+      const nx = (e.clientX / Math.max(1, window.innerWidth)) * 2 - 1;
+      const ny = (e.clientY / Math.max(1, window.innerHeight)) * 2 - 1;
+      pointerTargetRef.current.nx = Math.max(-1, Math.min(1, nx));
+      pointerTargetRef.current.ny = Math.max(-1, Math.min(1, ny));
+    };
+
+    const onPointerLeave = () => {
+      pointerTargetRef.current.nx = 0;
+      pointerTargetRef.current.ny = 0;
+    };
+
+    const onVisibility = () => {
+      paused = document.hidden;
+    };
+
+    const tick = () => {
+      rafId = window.requestAnimationFrame(tick);
+      if (paused) return;
+
+      const cur = pointerCurrentRef.current;
+      const tgt = pointerTargetRef.current;
+      cur.nx += (tgt.nx - cur.nx) * 0.055;
+      cur.ny += (tgt.ny - cur.ny) * 0.055;
+
+      const g = stageGeomRef.current;
+      if (!g) return;
+
+      // Subtle, restrained depth parallax (calm editorial photography feel, never dizzy!)
+      const midX = -cur.nx * g.maxParallaxX * 0.85;
+      const midY = -cur.ny * g.maxParallaxY * 0.85;
+
+      if (stageRef.current) {
+        stageRef.current.style.setProperty('--px', `${midX.toFixed(2)}px`);
+        stageRef.current.style.setProperty('--py', `${midY.toFixed(2)}px`);
+      }
+      if (outdoorGroupRef.current) {
+        const farCounterX = cur.nx * Math.min(6.5, g.maxParallaxX * 0.48);
+        const farCounterY = cur.ny * Math.min(4.2, g.maxParallaxY * 0.44);
+        outdoorGroupRef.current.style.transform = `translate3d(${farCounterX.toFixed(2)}px, ${farCounterY.toFixed(2)}px, 0) scale(1.065)`;
+      }
+      if (fgParallaxRef.current) {
+        const fgExtraX = -cur.nx * Math.min(10, g.maxParallaxX * 0.68);
+        const fgExtraY = -cur.ny * Math.min(6, g.maxParallaxY * 0.6);
+        fgParallaxRef.current.style.transform = `translate3d(${fgExtraX.toFixed(2)}px, ${fgExtraY.toFixed(2)}px, 0)`;
+      }
+    };
+
+    window.addEventListener('pointermove', onPointerMove, { passive: true });
+    window.addEventListener('pointerleave', onPointerLeave, { passive: true });
+    document.addEventListener('visibilitychange', onVisibility);
+    rafId = window.requestAnimationFrame(tick);
+
+    return () => {
+      window.cancelAnimationFrame(rafId);
+      window.removeEventListener('pointermove', onPointerMove);
+      window.removeEventListener('pointerleave', onPointerLeave);
+      document.removeEventListener('visibilitychange', onVisibility);
+    };
+  }, [allowParallax]);
+
+  const handleHotspotClick = useCallback(
+    (spot: Cabin25DHotspotDef) => {
+      if (spot.id === 'window' && onAmbiencePatch) {
+        onAmbiencePatch({
+          windowBackdrop:
+            ambience.windowBackdrop === 'aurora-night' ? 'classic-moon' : 'aurora-night',
+        });
+      }
+      if (onSelectViewPreset) {
+        const nextView = viewPreset === spot.focusPreset ? 'overview' : spot.focusPreset;
+        onSelectViewPreset(nextView);
+      }
+    },
+    [ambience.windowBackdrop, onAmbiencePatch, onSelectViewPreset, viewPreset]
+  );
+
+  const wc = layout.windowCrop;
+  const windowCropStyle = {
+    left: `${(wc.x0 * 100).toFixed(3)}%`,
+    top: `${(wc.y0 * 100).toFixed(3)}%`,
+    width: `${((wc.x1 - wc.x0) * 100).toFixed(3)}%`,
+    height: `${((wc.y1 - wc.y0) * 100).toFixed(3)}%`,
+  };
+
+  const isAurora = ambience.windowBackdrop === 'aurora-night';
+  const lampDimOpacity = ambience.deskLampOn ? 0.0 : 0.44;
+  // Base warm room modulation scaled cleanly by live `--fire-glow` from CabinFireCanvas
+  const fireLevelNorm = Math.max(0, Math.min(1, ambience.fireIntensity / 100));
+
+  return (
+    <div
+      className="relative w-full h-full overflow-hidden select-none"
+      style={{ backgroundColor: '#120b08' }}
+      data-cabin-engine="2.5d"
+      data-cabin-art={artRevision}
+      data-cabin-variant={layoutVariant}
+      data-window-backdrop={ambience.windowBackdrop}
+    >
+      {/* LOCKED-ASPECT 2.5D SCENE STAGE
+          Every static & dynamic layer shares this exact coordinate box — zero drift on zoom, resize or parallax! */}
+      <div
+        className="absolute left-1/2 top-1/2 will-change-transform"
+        style={{
+          width: `${geom.stageW}px`,
+          height: `${geom.stageH}px`,
+          marginLeft: `${-geom.stageW * 0.5}px`,
+          marginTop: `${-geom.stageH * 0.5}px`,
+          transform: `translate3d(${geom.tx.toFixed(1)}px, ${geom.ty.toFixed(1)}px, 0) scale(${geom.scale.toFixed(4)})`,
+          transition: prefersReducedMotion
+            ? 'none'
+            : 'transform 820ms cubic-bezier(0.22, 1, 0.36, 1)',
+        }}
+      >
+        {/* Inner parallax carrier driven via CSS custom properties (zero React re-renders) */}
+        <div
+          ref={stageRef}
+          className="relative w-full h-full will-change-transform"
+          style={{
+            transform: 'translate3d(var(--px, 0px), var(--py, 0px), 0)',
+          }}
+        >
+          {/* =================================================================
+              LAYER 02 — CABIN INTERIOR MASTER ARTWORK (V4 Natural Lived-In Default)
+             ================================================================= */}
+          <img
+            src={baseSrc}
+            alt="Vintage Noel Cozy Christmas Cabin"
+            draggable={false}
+            decoding="async"
+            fetchPriority="high"
+            className="absolute inset-0 w-full h-full object-fill pointer-events-none"
+          />
+
+          {/* =================================================================
+              LAYER 01 — OUTDOOR WINTER ENVIRONMENT (Classic Moonlit <-> Aurora Night)
+              Strictly clipped inside right window glass panes, BEHIND wooden mullions,
+              emerald velvet curtain, brass desk lamp, wooden frame & desk books!
+             ================================================================= */}
+          <div
+            className="absolute overflow-hidden pointer-events-none"
+            style={windowCropStyle}
+            data-layer="01-outdoor-window"
+          >
+            <div
+              className="absolute inset-0 overflow-hidden"
+              style={{ clipPath: layout.windowApertureClipPath }}
+            >
+              {/* Parallax-coupled outdoor vista container */}
+              <div
+                ref={outdoorGroupRef}
+                className="relative w-full h-full will-change-transform"
+                style={{ transform: 'translate3d(0px, 0px, 0) scale(1.06)' }}
+              >
+                {/* Classic Moonlit Winter Night (V4 inpainted mullion-free snowy pines & full moon) */}
+                {assets.outdoorMoonlit && (
+                  <img
+                    src={assets.outdoorMoonlit}
+                    alt=""
+                    aria-hidden="true"
+                    draggable={false}
+                    decoding="async"
+                    className="absolute inset-0 w-full h-full object-fill transition-opacity duration-900"
+                    style={{ opacity: isAurora ? 0 : 1 }}
+                  />
+                )}
+
+                {/* Aurora Winter Night Vista */}
+                <img
+                  src={assets.outdoorAurora}
+                  alt=""
+                  aria-hidden="true"
+                  draggable={false}
+                  decoding="async"
+                  className="absolute inset-0 w-full h-full object-cover transition-opacity duration-900"
+                  style={{ opacity: isAurora ? 1 : 0 }}
+                />
+
+                {/* Live 3-Depth Winter Snowfall & Slow Flowing Aurora Ribbons strictly behind mullions */}
+                <CabinWindowCanvas
+                  backdropMode={ambience.windowBackdrop}
+                  snowIntensity={ambience.snowIntensity}
+                  isLite={isLite}
+                  prefersReducedMotion={prefersReducedMotion}
+                />
+              </div>
+            </div>
+
+            {/* Razor-sharp RGBA Wooden Mullions, Curtain Edge, Desk Lamp, Frame & Books Occlusion */}
+            <img
+              src={assets.mullionsOverlay}
+              alt=""
+              aria-hidden="true"
+              draggable={false}
+              decoding="async"
+              className="absolute inset-0 w-full h-full object-fill pointer-events-none"
+            />
+          </div>
+
+          {/* =================================================================
+              LAYER 02b — ORGANIC PROCEDURAL WOOD FIRE, EMBERS & SPARKS (V4)
+             ================================================================= */}
+          {isV4 && (
+            <CabinFireCanvas
+              intensity={ambience.fireIntensity}
+              lightBounceRef={lightBounceRef}
+              isLite={isLite}
+              prefersReducedMotion={prefersReducedMotion}
+            />
+          )}
+
+          {/* =================================================================
+              LAYER 03 — AUTHENTIC EXTRACTED V4 CHRISTMAS TREE FAIRY LIGHTS (118 Bulbs)
+             ================================================================= */}
+          {isV4 && (
+            <CabinTreeLightsCanvas
+              brightness={ambience.treeLightBrightness}
+              mode={ambience.treeLightsMode}
+              isLite={isLite}
+              prefersReducedMotion={prefersReducedMotion}
+            />
+          )}
+
+          {/* =================================================================
+              LAYER 04 — COUPLED FIRELIGHT ROOM BOUNCE, DESK LAMP & WINDOW SPILL
+              Uses `--fire-glow` driven directly from CabinFireCanvas (0 React re-renders!)
+             ================================================================= */}
+          <div
+            ref={lightBounceRef}
+            className="absolute inset-0 pointer-events-none"
+            data-layer="04-dynamic-lighting"
+            style={{ '--fire-glow': String(0.3 + fireLevelNorm * 0.5) } as CSSProperties}
+            aria-hidden="true"
+          >
+            {/* 1. Localized breathing warm firelight bounce onto stone arch, hearthstone & nearby rug */}
+            <div
+              className="absolute inset-0"
+              style={{
+                opacity: `calc((var(--fire-glow, 0.55) - 0.12) * ${isV4 ? 0.34 : 0.24})`,
+                mixBlendMode: 'screen',
+                background:
+                  layoutVariant === 'desktop'
+                    ? 'radial-gradient(ellipse 17% 22% at 30.5% 66%, rgba(242, 146, 62, 0.68) 0%, rgba(224, 114, 38, 0.22) 52%, transparent 82%), radial-gradient(ellipse 15% 18% at 21.5% 68%, rgba(244, 152, 66, 0.50) 0%, rgba(215, 108, 36, 0.14) 55%, transparent 84%), radial-gradient(ellipse 19% 13% at 36.5% 79%, rgba(236, 134, 54, 0.42) 0%, transparent 78%)'
+                    : 'radial-gradient(ellipse 42% 24% at 15% 58%, rgba(232, 155, 79, 0.65) 0%, rgba(232, 155, 79, 0.18) 52%, transparent 80%)',
+              }}
+            />
+
+            {/* 2. Subtle dimming of hearth-side stone/rug when fireplace intensity is dialed near embers-only */}
+            {isV4 && (
+              <div
+                className="absolute inset-0 transition-opacity duration-700"
+                style={{
+                  opacity: Math.max(0, (0.48 - fireLevelNorm) / 0.48) * 0.44,
+                  background:
+                    'radial-gradient(ellipse 25% 28% at 27.5% 66%, rgba(16, 10, 8, 0.72) 0%, rgba(16, 10, 8, 0.28) 56%, transparent 85%)',
+                }}
+              />
+            )}
+
+            {/* 3. Subtle cool aurora/moonlight rim tint softly kissing the window sill & curtain fold */}
+            <div
+              className="absolute inset-0 transition-opacity duration-1000"
+              style={{
+                opacity: isAurora ? 0.22 : 0.06,
+                mixBlendMode: 'screen',
+                background:
+                  'radial-gradient(ellipse 18% 28% at 91% 34%, rgba(92, 198, 178, 0.36) 0%, rgba(84, 142, 206, 0.12) 56%, transparent 82%)',
+              }}
+            />
+
+            {/* 4. Localized desk lamp dimming pool when Desk Lamp = Off */}
+            <div
+              className="absolute inset-0 transition-opacity duration-700"
+              style={{
+                opacity: lampDimOpacity,
+                background:
+                  layoutVariant === 'desktop'
+                    ? 'radial-gradient(ellipse 21% 29% at 85% 54%, rgba(10, 14, 24, 0.84) 0%, rgba(10, 14, 24, 0.38) 55%, transparent 86%)'
+                    : 'radial-gradient(ellipse 26% 24% at 86% 56%, rgba(10, 15, 28, 0.82) 0%, rgba(10, 15, 28, 0.35) 55%, transparent 85%)',
+              }}
+            />
+          </div>
+
+          {/* =================================================================
+              LAYER 04b — LIVED-IN MICRO-DETAILS (Cocoa Steam, Candle Sway & Dust)
+             ================================================================= */}
+          {isV4 && (
+            <CabinLivingDetailsCanvas
+              deskLampOn={ambience.deskLampOn}
+              fireIntensity={ambience.fireIntensity}
+              isLite={isLite}
+              prefersReducedMotion={prefersReducedMotion}
+            />
+          )}
+
+          {/* =================================================================
+              LAYER 05 — RESTRAINED FOREGROUND DEPTH PARALLAX PLANE
+              V1–V3 preserve bokeh pine corner; V4 uses subtle uncluttered warm edge depth!
+             ================================================================= */}
+          {!isLite && (
+            <div
+              ref={fgParallaxRef}
+              className="absolute inset-0 pointer-events-none will-change-transform"
+              data-layer="05-foreground-depth"
+              aria-hidden="true"
+            >
+              {assets.foregroundBokeh && layoutVariant === 'desktop' ? (
+                <img
+                  src={assets.foregroundBokeh}
+                  alt=""
+                  draggable={false}
+                  decoding="async"
+                  className="absolute"
+                  style={{
+                    left: '76%',
+                    top: '72%',
+                    width: '24%',
+                    height: '28%',
+                    objectFit: 'fill',
+                  }}
+                />
+              ) : (
+                /* Whisper-soft optical foreground vignette corners moving subtly for tactile 2.5D depth without adding objects */
+                <div
+                  className="absolute inset-0"
+                  style={{
+                    background:
+                      'radial-gradient(ellipse 24% 22% at 6% 94%, rgba(255, 198, 122, 0.05) 0%, transparent 72%), radial-gradient(ellipse 20% 18% at 96% 96%, rgba(14, 10, 8, 0.22) 0%, transparent 72%)',
+                  }}
+                />
+              )}
+            </div>
+          )}
+
+          {/* =================================================================
+              LAYER 06 — PRECISION NORMALIZED INTERACTIVE HOTSPOTS LAYER
+             ================================================================= */}
+          <div className="absolute inset-0 z-10" data-layer="06-interaction-hotspots">
+            {layout.hotspots.map((spot) => {
+              const isHovered = hoveredHotspotId === spot.id;
+              const showPin = hotspotsVisible || isHovered;
+              const labelAlignClass =
+                spot.anchor.x < 0.25
+                  ? 'items-start'
+                  : spot.anchor.x > 0.78
+                    ? 'items-end'
+                    : 'items-center';
+              const labelShiftX =
+                spot.anchor.x < 0.25
+                  ? '-6px'
+                  : spot.anchor.x > 0.78
+                    ? 'calc(-100% + 6px)'
+                    : '-50%';
+
+              return (
+                <button
+                  key={spot.id}
+                  type="button"
+                  onClick={() => handleHotspotClick(spot)}
+                  onMouseEnter={() => setHoveredHotspotId(spot.id)}
+                  onMouseLeave={() => setHoveredHotspotId((cur) => (cur === spot.id ? null : cur))}
+                  aria-label={`${spot.zh} (${spot.en})`}
+                  className="absolute group cursor-pointer focus:outline-none"
+                  style={{
+                    left: `${(spot.rect.x * 100).toFixed(3)}%`,
+                    top: `${(spot.rect.y * 100).toFixed(3)}%`,
+                    width: `${(spot.rect.w * 100).toFixed(3)}%`,
+                    height: `${(spot.rect.h * 100).toFixed(3)}%`,
+                    border: debugHotspots
+                      ? '1px dashed rgba(245, 199, 123, 0.85)'
+                      : isHovered
+                        ? '1px solid rgba(185, 151, 91, 0.34)'
+                        : '1px solid transparent',
+                    backgroundColor: debugHotspots
+                      ? 'rgba(185, 151, 91, 0.14)'
+                      : isHovered
+                        ? 'rgba(245, 199, 123, 0.04)'
+                        : 'transparent',
+                    borderRadius: '2px',
+                    transition: 'border-color 260ms ease, background-color 260ms ease',
+                  }}
+                >
+                  <span
+                    className={`absolute flex flex-col ${labelAlignClass} pointer-events-none transition-opacity duration-300`}
+                    style={{
+                      left: `${(((spot.anchor.x - spot.rect.x) / spot.rect.w) * 100).toFixed(2)}%`,
+                      top: `${(((spot.anchor.y - spot.rect.y) / spot.rect.h) * 100).toFixed(2)}%`,
+                      opacity: showPin ? 1 : 0,
+                      transform: `translate(${labelShiftX}, -6px)`,
+                    }}
+                  >
+                    <span
+                      className="w-2.5 h-2.5 rotate-45 border shadow-lg shrink-0"
+                      style={{
+                        borderColor: '#E8DCC4',
+                        backgroundColor: isHovered
+                          ? 'rgba(245, 199, 123, 0.92)'
+                          : 'rgba(104, 30, 43, 0.82)',
+                        boxShadow: '0 0 12px rgba(245, 199, 123, 0.65)',
+                      }}
+                    />
+                    <span
+                      className="mt-1.5 px-2 py-0.5 rounded-[2px] border backdrop-blur-md whitespace-nowrap text-[10px] tracking-[0.12em]"
+                      style={{
+                        backgroundColor: 'rgba(12, 24, 18, 0.82)',
+                        borderColor: 'rgba(185, 151, 91, 0.44)',
+                        color: '#E8DCC4',
+                      }}
+                    >
+                      <span className="font-cinzel text-[8.5px] uppercase tracking-[0.16em] mr-1.5 text-[#B9975B]">
+                        {spot.en}
+                      </span>
+                      <span>{spot.zh}</span>
+                    </span>
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      </div>
+
+      {/* EDITORIAL READABILITY EDGE VIGNETTES */}
+      <div
+        className="pointer-events-none absolute inset-x-0 top-0 h-36"
+        style={{
+          background:
+            'linear-gradient(to bottom, rgba(12, 9, 7, 0.50) 0%, rgba(12, 9, 7, 0.14) 54%, transparent 100%)',
+        }}
+        aria-hidden="true"
+      />
+      <div
+        className="pointer-events-none absolute inset-x-0 bottom-0 h-32"
+        style={{
+          background:
+            'linear-gradient(to top, rgba(12, 9, 7, 0.60) 0%, rgba(12, 9, 7, 0.18) 56%, transparent 100%)',
+        }}
+        aria-hidden="true"
+      />
+    </div>
+  );
+}

@@ -1,0 +1,33 @@
+{
+  "revision": "v4-natural-lived-in",
+  "nativeSizes": {
+    "desktop": [
+      1376,
+      768
+    ],
+    "mobile": [
+      1376,
+      768
+    ]
+  },
+  "hasDedicatedMobileArt": false,
+  "pendingAssets": [
+    "assets-source/vintage25d/v4/cabin_mobile_master.jpg (9:16 portrait master awaiting image-gen quota reset)"
+  ],
+  "extractedTreeBulbs": 118,
+  "windowCropDesktop": [
+    0.78,
+    0.0,
+    1.0,
+    0.58
+  ],
+  "filesKB": {
+    "cabin_desktop_base.webp": 217.2,
+    "cabin_desktop_lite.webp": 87.1,
+    "cabin_desktop_mullions.webp": 17.9,
+    "outdoor_moonlit_vista.webp": 14.8,
+    "outdoor_aurora_vista.webp": 91.2
+  },
+  "totalDesktopActiveKB": 249.8,
+  "totalLiteActiveKB": 119.8
+}
