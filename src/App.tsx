@@ -75,11 +75,14 @@ function detectSoloDebugMode(): boolean {
 }
 
 function detectCabinEngineMode(): CabinEngineMode {
-  if (typeof window === 'undefined') return '2.5d';
+  if (typeof window === 'undefined') return 'gaussian';
   const params = new URLSearchParams(window.location.search);
   const engine = params.get('cabinEngine');
   if (engine === '3d' || params.get('cabinDebug') === 'tree') {
     return '3d';
+  }
+  if (engine === '2.5d') {
+    return '2.5d';
   }
   if (engine === 'gaussian') {
     return 'gaussian';
@@ -90,7 +93,13 @@ function detectCabinEngineMode(): CabinEngineMode {
   if (engine === 'spatial' || params.get('cabinSpatial') === '1') {
     return 'spatial';
   }
-  return '2.5d';
+  // Default: Apple SHARP 3DGS on desktop; automatically fall back to lightweight 2.5D on mobile portrait or ?lite
+  const isMobilePortrait =
+    window.innerWidth < 768 || window.innerWidth / Math.max(1, window.innerHeight) < 0.88;
+  if (isMobilePortrait || params.has('lite')) {
+    return '2.5d';
+  }
+  return 'gaussian';
 }
 
 function detectInitialCabinView(engine: CabinEngineMode): CabinViewPreset {
