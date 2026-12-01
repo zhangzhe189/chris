@@ -1,9 +1,19 @@
 import { useEffect, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { SparkRenderer, SplatMesh } from '@sparkjsdev/spark';
-import type { CabinAmbienceState, CabinViewPreset, GalleryPhoto } from '../../types';
+import type {
+  CabinAmbienceState,
+  CabinInteractiveTarget,
+  CabinViewPreset,
+  GalleryPhoto,
+} from '../../types';
 import { useFireAmbienceAudio } from '../../hooks/useFireAmbienceAudio';
 import { createProceduralFireEngine } from './proceduralFireEngine';
+import {
+  CABIN_ARMCHAIR_OCCLUDER,
+  CABIN_INTERACTIVE_ANCHORS,
+  getAnchorById,
+} from './cabinInteractiveData';
 
 interface AnchorBulb3D {
   pos: [number, number, number];
@@ -133,36 +143,62 @@ const SIMPLE_UV_VERT = /* glsl */ `
   }
 `;
 
-// Layer 0 (Behind carved 3DGS window glass): Mullion-free 3D Outdoor Winter Vista
-// (Classic Moonlit <-> Aurora Night crossfade + animated aurora curtains, crisp from any 3D orbit angle!)
+// Layer 0 (Behind carved 3DGS window glass): Soft painterly filmic 3D Outdoor Winter Vista
+// Matches original V4 master's warm nostalgic out-of-focus bokeh snow style (Classic Moonlit <-> Aurora Night)
 const OUTDOOR_VISTA_FRAG = /* glsl */ `
   uniform sampler2D uAuroraTex;
   uniform float uAuroraMix;
   uniform float uTime;
   varying vec2 vUv;
+
+  // 9-tap circular optical bokeh blur matching V4 indoor camera shallow depth-of-field
+  vec3 sampleSoftVista(vec2 uv) {
+    vec2 r = vec2(0.0058, 0.0044);
+    vec3 acc = texture2D(uAuroraTex, uv).rgb * 0.24;
+    acc += texture2D(uAuroraTex, uv + vec2( r.x,  0.0)).rgb * 0.11;
+    acc += texture2D(uAuroraTex, uv + vec2(-r.x,  0.0)).rgb * 0.11;
+    acc += texture2D(uAuroraTex, uv + vec2( 0.0,  r.y)).rgb * 0.11;
+    acc += texture2D(uAuroraTex, uv + vec2( 0.0, -r.y)).rgb * 0.11;
+    acc += texture2D(uAuroraTex, uv + vec2( r.x * 0.72,  r.y * 0.72)).rgb * 0.08;
+    acc += texture2D(uAuroraTex, uv + vec2(-r.x * 0.72,  r.y * 0.72)).rgb * 0.08;
+    acc += texture2D(uAuroraTex, uv + vec2( r.x * 0.72, -r.y * 0.72)).rgb * 0.08;
+    acc += texture2D(uAuroraTex, uv + vec2(-r.x * 0.72, -r.y * 0.72)).rgb * 0.08;
+    return acc;
+  }
+
   void main() {
-    vec3 auroraCol = texture2D(uAuroraTex, vUv).rgb;
+    vec3 softTex = sampleSoftVista(vUv);
 
     // Derive a 100% mullion-free Classic Moonlit winter vista in linear space by pulling emerald-teal
-    // aurora bands completely back into crisp starry midnight-indigo while keeping moon, stars, pines & chalet intact.
+    // aurora bands smoothly back into painterly midnight-indigo while keeping moon, stars, pines & chalet soft.
     float skyMask = smoothstep(0.32, 0.56, vUv.y);
-    float moonStarKeep = smoothstep(0.35, 0.68, min(auroraCol.r, min(auroraCol.g, auroraCol.b)));
-    float tealLinear = max(0.0, auroraCol.g - max(auroraCol.r * 1.12, auroraCol.b * 0.62));
-    float auroraBand = smoothstep(0.0015, 0.022, tealLinear) * skyMask;
-    float skyLum = dot(auroraCol, vec3(0.28, 0.24, 0.48));
-    vec3 cleanIndigo = vec3(skyLum * 0.26, skyLum * 0.46, skyLum * 1.04);
-    vec3 moonCol = mix(auroraCol, cleanIndigo, auroraBand * (1.0 - moonStarKeep) * 0.96);
-    // Also neutralize any faint residual green tint in upper sky while preserving stars & moon
-    float upperSky = smoothstep(0.46, 0.72, vUv.y) * (1.0 - moonStarKeep);
-    moonCol.g = mix(moonCol.g, min(moonCol.g, moonCol.b * 0.60 + moonCol.r * 0.12), upperSky * 0.85);
+    float moonStarKeep = smoothstep(0.36, 0.68, min(softTex.r, min(softTex.g, softTex.b)));
+    float tealLinear = max(0.0, softTex.g - max(softTex.r * 1.05, softTex.b * 0.56));
+    float auroraBand = smoothstep(0.0008, 0.015, tealLinear) * skyMask;
+    float skyLum = dot(softTex, vec3(0.28, 0.22, 0.50));
+    vec3 cleanIndigo = vec3(skyLum * 0.28, skyLum * 0.44, skyLum * 1.00);
+    vec3 moonCol = mix(softTex, cleanIndigo, auroraBand * (1.0 - moonStarKeep) * 0.98);
+    float upperSky = smoothstep(0.42, 0.68, vUv.y) * (1.0 - moonStarKeep);
+    moonCol.g = mix(moonCol.g, min(moonCol.g, moonCol.b * 0.54 + moonCol.r * 0.14), upperSky * 0.96);
 
-    vec3 col = mix(moonCol, auroraCol, uAuroraMix);
+    vec3 col = mix(moonCol, softTex, uAuroraMix);
+
     if (uAuroraMix > 0.01) {
       float wave = sin(vUv.x * 8.5 + uTime * 0.28 + sin(vUv.y * 5.0 - uTime * 0.18)) * 0.5 + 0.5;
       float ribbon = smoothstep(0.22, 0.92, wave) * smoothstep(0.32, 0.88, vUv.y) * smoothstep(1.0, 0.72, vUv.y);
-      vec3 veil = mix(vec3(0.06, 0.34, 0.28), vec3(0.10, 0.24, 0.42), vUv.x);
-      col += veil * ribbon * uAuroraMix * 0.16;
+      vec3 veil = mix(vec3(0.05, 0.28, 0.24), vec3(0.08, 0.20, 0.36), vUv.x);
+      col += veil * ribbon * uAuroraMix * 0.14;
     }
+
+    // Painterly V4 vintage filmic toning: gently lift deep navy blacks, soften crisp HDR snow peaks,
+    // slightly mute saturation, and kiss lower-left glass pane with subtle warm brass-lamp reflection!
+    float lum = dot(col, vec3(0.2126, 0.7152, 0.0722));
+    col = mix(vec3(lum), col, 0.84);
+    col = col / (1.0 + col * 0.38);
+    col = mix(col, vec3(0.014, 0.024, 0.044), 0.12);
+    float lampVeil = smoothstep(0.68, 0.0, length(vUv - vec2(0.16, 0.18)));
+    col += vec3(0.028, 0.017, 0.008) * lampVeil;
+
     gl_FragColor = vec4(col, 1.0);
     #include <colorspace_fragment>
   }
@@ -364,6 +400,9 @@ interface VintageCabinGaussianSceneProps {
   onSelectViewPreset?: (view: CabinViewPreset) => void;
   resetViewNonce?: number;
   showHotspots?: boolean;
+  onTriggerInteractiveTarget?: (target: CabinInteractiveTarget) => void;
+  activeInteractionTarget?: CabinInteractiveTarget | null;
+  interactionLocked?: boolean;
   isLite: boolean;
 }
 
@@ -371,26 +410,34 @@ interface VintageCabinGaussianSceneProps {
  * Vintage Noel — Integrated Apple SHARP 3D Gaussian Splatting Cabin (Desktop Default)
  *
  * Combines Apple SHARP's continuous metric 3DGS room reconstruction (`@sparkjsdev/spark`) with
- * ALL Phase 2 dynamic atmosphere modules anchored directly into the 3DGS coordinate system:
- *  - renderOrder 0: Outdoor Winter Vista (`Classic Moonlit` <-> `Aurora Night` + flowing aurora)
+ * ALL Phase 1/2 dynamic atmosphere & immersive 3D object interaction modules:
+ *  - renderOrder 0: Painterly Outdoor Winter Vista (`Classic Moonlit` <-> `Aurora Night` + bokeh)
  *                   & recessed dark soot firebrick hearth backing behind carved 3DGS openings
  *  - renderOrder 1: 3D Multi-Depth Falling Snow behind 3DGS window mullions & curtain +
- *                   Original Phase 2 Procedural 3-Octave FBM Wood Fire + Embers + Sparks
+ *                   Original Procedural 3-Octave FBM Wood Fire + Embers + Sparks
  *                   naturally occluded by 3DGS stone arch, charred oak logs & leather armchair!
- *  - renderOrder 2: SparkRenderer (1.12M Apple SHARP 3D Gaussians with carved window & firebox)
+ *  - renderOrder 2: SparkRenderer (1.11M Apple SHARP 3D Gaussians with carved window & firebox)
  *  - renderOrder 3: 118 3D-anchored V4 fairy lights, 4 swaying candle flames, foreground hot cocoa
  *                   steam, live fire-coupled warm stone/rug/armchair light bounce, desk lamp
- *                   pool/dimming toggle, and ultra-sparse floating warm dust motes
+ *                   pool/dimming toggle, warm dust motes, and subtle 3D object hover auras
+ *  - 3D Proxy Colliders + Armchair Occluder: exact Apple SHARP metric Raycaster for Gifts,
+ *                   Stockings, Desk Letter, Memory Frame, and Tree Topper Star!
  */
 export function VintageCabinGaussianScene({
   ambience,
   viewPreset,
   resetViewNonce = 0,
+  showHotspots = false,
+  onTriggerInteractiveTarget,
+  activeInteractionTarget = null,
+  interactionLocked = false,
   isLite,
 }: VintageCabinGaussianSceneProps) {
   const mountRef = useRef<HTMLDivElement | null>(null);
+  const pinRefs = useRef<Array<HTMLButtonElement | null>>([]);
   const [ready, setReady] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
+  const [hoveredTarget, setHoveredTarget] = useState<CabinInteractiveTarget | null>(null);
 
   const ambienceRef = useRef(ambience);
   ambienceRef.current = ambience;
@@ -398,6 +445,14 @@ export function VintageCabinGaussianScene({
   viewPresetRef.current = viewPreset;
   const resetNonceRef = useRef(resetViewNonce);
   resetNonceRef.current = resetViewNonce;
+  const showHotspotsRef = useRef(showHotspots);
+  showHotspotsRef.current = showHotspots;
+  const onTriggerRef = useRef(onTriggerInteractiveTarget);
+  onTriggerRef.current = onTriggerInteractiveTarget;
+  const activeTargetRef = useRef<CabinInteractiveTarget | null>(activeInteractionTarget);
+  activeTargetRef.current = activeInteractionTarget;
+  const interactionLockedRef = useRef(interactionLocked);
+  interactionLockedRef.current = interactionLocked;
   const isLiteRef = useRef(isLite);
   isLiteRef.current = isLite;
 
@@ -983,7 +1038,113 @@ export function VintageCabinGaussianScene({
       if (dustMat) dustMat.uniforms.uPixelRatio.value = dpr;
     };
 
+    // ---------------------------------------------------------------------
+    // PHASE 2: Invisible 3D Proxy Colliders + Armchair Occluder + Subtle Warm Hover Auras
+    // Anchored directly into Apple SHARP's metric 3D space so clicks & pins track every orbit/dolly!
+    // ---------------------------------------------------------------------
+    const proxyMat = track(
+      new THREE.MeshBasicMaterial({
+        colorWrite: false,
+        depthWrite: false,
+        transparent: true,
+        opacity: 0,
+        side: THREE.DoubleSide,
+      })
+    );
+    const armchairOccGeo = track(new THREE.BoxGeometry(...CABIN_ARMCHAIR_OCCLUDER.size3));
+    const armchairOccMesh = new THREE.Mesh(armchairOccGeo, proxyMat);
+    armchairOccMesh.position.set(...CABIN_ARMCHAIR_OCCLUDER.pos3);
+    armchairOccMesh.userData = { occluder: true };
+    scene.add(armchairOccMesh);
+
+    const colliderMeshes: THREE.Mesh[] = [];
+    const hoverAuraMap = new Map<
+      CabinInteractiveTarget,
+      { mat: THREE.ShaderMaterial; mesh: THREE.Mesh; currentOpacity: number }
+    >();
+
+    for (const anchor of CABIN_INTERACTIVE_ANCHORS) {
+      const boxGeo = track(new THREE.BoxGeometry(...anchor.size3));
+      const boxMesh = new THREE.Mesh(boxGeo, proxyMat);
+      boxMesh.position.set(...anchor.pos3);
+      boxMesh.userData = { targetId: anchor.id };
+      scene.add(boxMesh);
+      colliderMeshes.push(boxMesh);
+
+      const auraW = Math.max(anchor.size3[0] * 1.9, 0.36);
+      const auraH = Math.max(anchor.size3[1] * 1.9, 0.36);
+      const auraGeo = track(new THREE.PlaneGeometry(auraW, auraH));
+      const auraMat = track(
+        new THREE.ShaderMaterial({
+          vertexShader: SIMPLE_UV_VERT,
+          fragmentShader: RADIAL_GLOW_FRAG,
+          uniforms: {
+            uColor: {
+              value:
+                anchor.kind === 'gift'
+                  ? new THREE.Color(1.0, 0.78, 0.36)
+                  : anchor.kind === 'stocking'
+                    ? new THREE.Color(1.0, 0.66, 0.34)
+                    : new THREE.Color(1.0, 0.84, 0.48),
+            },
+            uOpacity: { value: 0.0 },
+          },
+          transparent: true,
+          depthTest: false,
+          depthWrite: false,
+          blending: THREE.AdditiveBlending,
+        })
+      );
+      const auraMesh = new THREE.Mesh(auraGeo, auraMat);
+      auraMesh.position.set(anchor.pos3[0], anchor.pos3[1], anchor.pos3[2] + 0.14);
+      auraMesh.renderOrder = 3;
+      scene.add(auraMesh);
+      hoverAuraMap.set(anchor.id, { mat: auraMat, mesh: auraMesh, currentOpacity: 0 });
+    }
+
+    const raycastTargets: THREE.Object3D[] = [armchairOccMesh, ...colliderMeshes];
+    const raycaster = new THREE.Raycaster();
+    const pointerNdc = new THREE.Vector2();
+    const occRayDir = new THREE.Vector3();
+    const projVec = new THREE.Vector3();
+    let hoveredTargetCur: CabinInteractiveTarget | null = null;
+    const screenPositionsCache: Record<
+      string,
+      { x: number; y: number; visible: boolean; occluded: boolean }
+    > = {};
+
+    const pickInteractiveTarget = (clientX: number, clientY: number): CabinInteractiveTarget | null => {
+      if (!isLoaded || interactionLockedRef.current) return null;
+      const rect = renderer.domElement.getBoundingClientRect();
+      if (rect.width <= 0 || rect.height <= 0) return null;
+      pointerNdc.x = ((clientX - rect.left) / rect.width) * 2 - 1;
+      pointerNdc.y = -((clientY - rect.top) / rect.height) * 2 + 1;
+      raycaster.setFromCamera(pointerNdc, camera);
+      const hits = raycaster.intersectObjects(raycastTargets, false);
+      if (hits.length === 0) return null;
+      const nearest = hits[0].object;
+      if (nearest.userData?.occluder) return null;
+      return (nearest.userData?.targetId as CabinInteractiveTarget | undefined) ?? null;
+    };
+
+    const setHoveredTargetState = (next: CabinInteractiveTarget | null) => {
+      if (hoveredTargetCur !== next) {
+        hoveredTargetCur = next;
+        setHoveredTarget(next);
+      }
+    };
+
+    let downX = 0;
+    let downY = 0;
+    let pointerDragged = false;
+    let isPointerDown = false;
+
     const onPointerDown = (e: PointerEvent) => {
+      if (interactionLockedRef.current) return;
+      isPointerDown = true;
+      pointerDragged = false;
+      downX = e.clientX;
+      downY = e.clientY;
       if (e.pointerType === 'touch') return;
       isDragging = true;
       dragMode = e.button === 2 || e.shiftKey ? 'pan' : 'orbit';
@@ -992,6 +1153,15 @@ export function VintageCabinGaussianScene({
     };
 
     const onPointerMove = (e: PointerEvent) => {
+      if (interactionLockedRef.current) {
+        isDragging = false;
+        isPointerDown = false;
+        setHoveredTargetState(null);
+        return;
+      }
+      if (isPointerDown && Math.hypot(e.clientX - downX, e.clientY - downY) > 6) {
+        pointerDragged = true;
+      }
       if (e.pointerType === 'touch') return;
       if (isDragging) {
         const dx = e.clientX - lastDragX;
@@ -1020,13 +1190,25 @@ export function VintageCabinGaussianScene({
       const ny = (e.clientY / Math.max(1, window.innerHeight)) * 2 - 1;
       pointerTarget.nx = Math.max(-1, Math.min(1, nx));
       pointerTarget.ny = Math.max(-1, Math.min(1, ny));
+
+      const hitId = pickInteractiveTarget(e.clientX, e.clientY);
+      setHoveredTargetState(hitId);
     };
 
-    const onPointerUp = () => {
+    const onPointerUp = (e: PointerEvent) => {
+      const wasClick = isPointerDown && !pointerDragged && !interactionLockedRef.current;
       isDragging = false;
+      isPointerDown = false;
+      if (wasClick) {
+        const hitId = pickInteractiveTarget(e.clientX, e.clientY);
+        if (hitId) {
+          onTriggerRef.current?.(hitId);
+        }
+      }
     };
 
     const onWheel = (e: WheelEvent) => {
+      if (interactionLockedRef.current) return;
       e.preventDefault();
       const step = -Math.sign(e.deltaY) * 0.045 * sceneDepthZ0;
       freeTarget.dolly = THREE.MathUtils.clamp(
@@ -1036,11 +1218,16 @@ export function VintageCabinGaussianScene({
       );
     };
 
-    const onDoubleClick = () => resetFreeControls();
+    const onDoubleClick = () => {
+      if (interactionLockedRef.current) return;
+      resetFreeControls();
+    };
     const onPointerLeave = () => {
       isDragging = false;
+      isPointerDown = false;
       pointerTarget.nx = 0;
       pointerTarget.ny = 0;
+      setHoveredTargetState(null);
     };
     const onContextMenu = (e: MouseEvent) => e.preventDefault();
     const onVisibility = () => {
@@ -1100,6 +1287,10 @@ export function VintageCabinGaussianScene({
         pointerTarget.nx = 0;
         pointerTarget.ny = 0;
       },
+      getInteractiveScreenPositions: () => ({ ...screenPositionsCache }),
+      triggerObject: (id: CabinInteractiveTarget) => {
+        onTriggerRef.current?.(id);
+      },
     };
     (window as unknown as Record<string, unknown>).__vintageGaussianDebug = debugHandle;
     (window as unknown as Record<string, unknown>).__vintageSpatialDebug = debugHandle;
@@ -1107,6 +1298,9 @@ export function VintageCabinGaussianScene({
     const tmpOffset = new THREE.Vector3();
     const tmpPos = new THREE.Vector3();
     const tmpLook = new THREE.Vector3();
+    const focusOffsetCur = new THREE.Vector3();
+    const focusOffsetTarget = new THREE.Vector3();
+    let focusDollyCur = 0;
 
     const tick = (now: number) => {
       rafId = window.requestAnimationFrame(tick);
@@ -1132,6 +1326,8 @@ export function VintageCabinGaussianScene({
       }
 
       const amb = ambienceRef.current;
+      const locked = interactionLockedRef.current;
+      const activeObjId = activeTargetRef.current;
       const nextPreset = viewPresetRef.current;
       if (nextPreset !== activePreset || resetNonceRef.current !== lastResetNonce) {
         activePreset = nextPreset;
@@ -1155,10 +1351,12 @@ export function VintageCabinGaussianScene({
       const targetPScale = GAUSSIAN_PRESETS[activePreset].parallaxScale;
       parallaxScaleCur += (targetPScale - parallaxScaleCur) * Math.min(1, dt * 4.5);
 
-      const allowMotion = amb.parallaxEnabled && !prefersReducedMotion;
+      const allowMotion = amb.parallaxEnabled && !prefersReducedMotion && !locked;
       const ptrDamp = 1 - Math.exp(-dt * 4.6);
-      pointerCurrent.nx += ((allowMotion ? pointerTarget.nx : 0) - pointerCurrent.nx) * ptrDamp;
-      pointerCurrent.ny += ((allowMotion ? pointerTarget.ny : 0) - pointerCurrent.ny) * ptrDamp;
+      if (!locked) {
+        pointerCurrent.nx += ((allowMotion ? pointerTarget.nx : 0) - pointerCurrent.nx) * ptrDamp;
+        pointerCurrent.ny += ((allowMotion ? pointerTarget.ny : 0) - pointerCurrent.ny) * ptrDamp;
+      }
 
       const freeDamp = 1 - Math.exp(-dt * 6.0);
       freeCurrent.yaw += (freeTarget.yaw - freeCurrent.yaw) * freeDamp;
@@ -1168,6 +1366,22 @@ export function VintageCabinGaussianScene({
       freeCurrent.dolly += (freeTarget.dolly - freeCurrent.dolly) * freeDamp;
 
       const z0 = sceneDepthZ0;
+      // Subtle intimate camera focus nudge toward opened 3D object; restores cleanly to exact prior state on close!
+      const activeAnchor = activeObjId ? getAnchorById(activeObjId) : undefined;
+      if (activeAnchor && locked) {
+        focusOffsetTarget.set(
+          activeAnchor.focusLookOffset[0] * z0 * 0.55,
+          activeAnchor.focusLookOffset[1] * z0 * 0.55,
+          0
+        );
+      } else {
+        focusOffsetTarget.set(0, 0, 0);
+      }
+      const focusDamp = 1 - Math.exp(-dt * 4.2);
+      focusOffsetCur.lerp(focusOffsetTarget, focusDamp);
+      const focusDollyTarget = activeAnchor && locked ? Math.abs(activeAnchor.focusLookOffset[2]) * z0 * 0.55 : 0;
+      focusDollyCur += (focusDollyTarget - focusDollyCur) * focusDamp;
+
       const breathX = allowMotion ? Math.sin(elapsed * 0.42) * 0.004 * z0 : 0;
       const breathY = allowMotion ? Math.cos(elapsed * 0.31) * 0.002 * z0 : 0;
 
@@ -1178,13 +1392,13 @@ export function VintageCabinGaussianScene({
       const totalPitch = ptrPitch + freeCurrent.pitch;
 
       tmpLook.set(
-        baseLookCur.x + freeCurrent.truckX,
-        baseLookCur.y + freeCurrent.truckY,
+        baseLookCur.x + freeCurrent.truckX + focusOffsetCur.x,
+        baseLookCur.y + freeCurrent.truckY + focusOffsetCur.y,
         baseLookCur.z
       );
 
       tmpOffset.subVectors(basePosCur, baseLookCur);
-      const radius = Math.max(0.35 * z0, tmpOffset.length() - freeCurrent.dolly);
+      const radius = Math.max(0.35 * z0, tmpOffset.length() - freeCurrent.dolly - focusDollyCur);
       tmpOffset.normalize().multiplyScalar(radius);
 
       const cosY = Math.cos(totalYaw);
@@ -1199,11 +1413,76 @@ export function VintageCabinGaussianScene({
       tmpPos.set(tmpLook.x + rx, tmpLook.y + ry, tmpLook.z + rz2);
       camera.position.copy(tmpPos);
       camera.lookAt(tmpLook);
+      camera.updateMatrixWorld();
 
       const nextFov = computeCoverFovDeg(sceneMeta.fovYDeg, camera.aspect, overscanCur);
       if (Math.abs(nextFov - camera.fov) > 0.01) {
         camera.fov = nextFov;
         camera.updateProjectionMatrix();
+      }
+
+      // Project 3D object anchors to live screen coordinates (zero React re-renders per frame!)
+      if (isLoaded) {
+        const vw = Math.max(1, container.clientWidth || window.innerWidth);
+        const vh = Math.max(1, container.clientHeight || window.innerHeight);
+        const showAllPins = showHotspotsRef.current && !locked;
+
+        for (let i = 0; i < CABIN_INTERACTIVE_ANCHORS.length; i++) {
+          const anchor = CABIN_INTERACTIVE_ANCHORS[i];
+          const [ax, ay, az] = anchor.pos3;
+          projVec.set(ax, ay, az);
+          const distToCam = projVec.distanceTo(camera.position);
+          occRayDir.copy(projVec).sub(camera.position).normalize();
+          raycaster.set(camera.position, occRayDir);
+          raycaster.far = Math.max(0.1, distToCam - 0.16);
+          const occHit = raycaster.intersectObject(armchairOccMesh, false);
+          raycaster.far = Infinity;
+          const occluded = occHit.length > 0;
+
+          projVec.project(camera);
+          const inFrustum =
+            projVec.z >= -1 &&
+            projVec.z <= 1 &&
+            Math.abs(projVec.x) <= 0.96 &&
+            Math.abs(projVec.y) <= 0.94;
+          const visible = inFrustum && !occluded;
+          const sx = (projVec.x * 0.5 + 0.5) * vw;
+          const sy = (-projVec.y * 0.5 + 0.5) * vh;
+
+          screenPositionsCache[anchor.id] = {
+            x: Math.round(sx),
+            y: Math.round(sy),
+            visible,
+            occluded,
+          };
+
+          const isHovered = !locked && hoveredTargetCur === anchor.id;
+          const isActive = activeObjId === anchor.id;
+          const auraEntry = hoverAuraMap.get(anchor.id);
+          if (auraEntry) {
+            const targetAuraOp = !visible
+              ? 0
+              : isActive
+                ? 0.42 + 0.06 * Math.sin(elapsed * 3.8)
+                : isHovered
+                  ? 0.28 + 0.06 * Math.sin(elapsed * 3.2)
+                  : showAllPins
+                    ? 0.08 + 0.025 * Math.sin(elapsed * 2.2 + i)
+                    : 0;
+            auraEntry.currentOpacity += (targetAuraOp - auraEntry.currentOpacity) * Math.min(1, dt * 8.5);
+            auraEntry.mat.uniforms.uOpacity.value = auraEntry.currentOpacity;
+            auraEntry.mesh.lookAt(camera.position);
+          }
+
+          const pinEl = pinRefs.current[i];
+          if (pinEl) {
+            const pinVisible = visible && !locked && (isHovered || showAllPins);
+            pinEl.style.transform = `translate3d(${sx.toFixed(1)}px, ${sy.toFixed(1)}px, 0) translate(-50%, -50%)`;
+            pinEl.style.opacity = pinVisible ? '1' : '0';
+            pinEl.style.pointerEvents = pinVisible && showAllPins ? 'auto' : 'none';
+            pinEl.dataset.hovered = isHovered ? 'true' : 'false';
+          }
+        }
       }
 
       // Advance Original Phase 2 Procedural Wood Fire (~24-30Hz update keeps CPU overhead negligible!)
@@ -1320,10 +1599,85 @@ export function VintageCabinGaussianScene({
   return (
     <div
       ref={mountRef}
-      className="relative w-full h-full overflow-hidden bg-[#0b0806] select-none cursor-grab active:cursor-grabbing"
+      className={`relative w-full h-full overflow-hidden bg-[#0b0806] select-none ${
+        interactionLocked
+          ? 'cursor-default'
+          : hoveredTarget
+            ? 'cursor-pointer'
+            : 'cursor-grab active:cursor-grabbing'
+      }`}
       data-cabin-engine="gaussian"
       data-gaussian-ready={ready ? 'true' : 'false'}
+      data-hovered-target={hoveredTarget ?? ''}
     >
+      {/* 3D-Projected Restrained Interactive Pin & Hover Label Layer (ref-driven at 60fps, zero clutter by default!) */}
+      <div className="pointer-events-none absolute inset-0 z-10 overflow-hidden">
+        {CABIN_INTERACTIVE_ANCHORS.map((anchor, idx) => {
+          const isHovered = hoveredTarget === anchor.id && !interactionLocked;
+          return (
+            <button
+              key={anchor.id}
+              ref={(el) => {
+                pinRefs.current[idx] = el;
+              }}
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                if (!interactionLocked) {
+                  onTriggerInteractiveTarget?.(anchor.id);
+                }
+              }}
+              aria-label={`${anchor.labelZh} (${anchor.labelEn})`}
+              data-anchor-id={anchor.id}
+              className="absolute left-0 top-0 flex flex-col items-center transition-opacity duration-250 focus:outline-none cursor-pointer"
+              style={{ opacity: 0 }}
+            >
+              {/* Restrained Champagne-Gold Diamond Shimmer Cue */}
+              <span
+                className="relative flex items-center justify-center w-4 h-4"
+                aria-hidden="true"
+              >
+                <span
+                  className="absolute w-3.5 h-3.5 rounded-full transition-transform duration-300"
+                  style={{
+                    background: 'radial-gradient(circle, rgba(236, 200, 128, 0.52) 0%, transparent 72%)',
+                    transform: isHovered ? 'scale(1.65)' : 'scale(1.1)',
+                  }}
+                />
+                <span
+                  className="w-2 h-2 rotate-45 border transition-all duration-250"
+                  style={{
+                    borderColor: '#F4EBDC',
+                    backgroundColor: isHovered ? '#E5C380' : 'rgba(110, 30, 43, 0.85)',
+                    boxShadow: isHovered
+                      ? '0 0 14px rgba(240, 204, 130, 0.85)'
+                      : '0 0 8px rgba(216, 183, 123, 0.55)',
+                    transform: isHovered ? 'rotate(45deg) scale(1.2)' : 'rotate(45deg) scale(1)',
+                  }}
+                />
+              </span>
+
+              {/* Delicate Editorial Label (shown cleanly ONLY when hovered so scene stays serene!) */}
+              <span
+                className="mt-1.5 px-2.5 py-1 rounded-[2px] border backdrop-blur-md whitespace-nowrap transition-all duration-250 shadow-[0_6px_20px_rgba(0,0,0,0.45)]"
+                style={{
+                  opacity: isHovered ? 1 : 0,
+                  transform: isHovered ? 'translateY(0px)' : 'translateY(4px)',
+                  backgroundColor: 'rgba(22, 14, 10, 0.84)',
+                  borderColor: 'rgba(216, 183, 123, 0.48)',
+                  color: '#F4EBDC',
+                }}
+              >
+                <span className="font-cinzel text-[8px] uppercase tracking-[0.2em] text-[#D8B77B] mr-1.5">
+                  {anchor.labelEn}
+                </span>
+                <span className="text-[11px] tracking-[0.12em]">{anchor.labelZh}</span>
+              </span>
+            </button>
+          );
+        })}
+      </div>
+
       {!ready && !loadError && (
         <div className="pointer-events-none absolute inset-0 flex items-center justify-center font-editorial italic text-base tracking-[0.18em] text-[#f4ebdc]/75 animate-pulse">
           Entering Vintage Noel Cabin...

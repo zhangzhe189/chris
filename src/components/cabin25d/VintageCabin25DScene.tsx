@@ -1,6 +1,11 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { CSSProperties } from 'react';
-import type { CabinAmbienceState, CabinViewPreset, GalleryPhoto } from '../../types';
+import type {
+  CabinAmbienceState,
+  CabinInteractiveTarget,
+  CabinViewPreset,
+  GalleryPhoto,
+} from '../../types';
 import { useFireAmbienceAudio } from '../../hooks/useFireAmbienceAudio';
 import { getCabin25DAssets, type Cabin25DArtRevision } from './cabin25dAssets';
 import { computeStageGeometry, getCabin25DLayout } from './cabin25dLayout';
@@ -8,6 +13,7 @@ import { CabinFireCanvas } from './CabinFireCanvas';
 import { CabinLivingDetailsCanvas } from './CabinLivingDetailsCanvas';
 import { CabinTreeLightsCanvas } from './CabinTreeLightsCanvas';
 import { CabinWindowCanvas } from './CabinWindowCanvas';
+import { CABIN_INTERACTIVE_ANCHORS } from './cabinInteractiveData';
 import type { Cabin25DHotspotDef, Cabin25DHotspotId } from './types';
 
 function detectDebugHotspots(): boolean {
@@ -29,6 +35,9 @@ interface VintageCabin25DSceneProps {
   viewPreset: CabinViewPreset;
   onSelectViewPreset?: (view: CabinViewPreset) => void;
   showHotspots?: boolean;
+  onTriggerInteractiveTarget?: (target: CabinInteractiveTarget) => void;
+  activeInteractionTarget?: CabinInteractiveTarget | null;
+  interactionLocked?: boolean;
   isLite: boolean;
 }
 
@@ -52,6 +61,8 @@ export function VintageCabin25DScene({
   viewPreset,
   onSelectViewPreset,
   showHotspots = false,
+  onTriggerInteractiveTarget,
+  interactionLocked = false,
   isLite,
 }: VintageCabin25DSceneProps) {
   const [viewport, setViewport] = useState<{ w: number; h: number }>(() => ({
@@ -60,6 +71,7 @@ export function VintageCabin25DScene({
   }));
   const [prefersReducedMotion, setPrefersReducedMotion] = useState(false);
   const [hoveredHotspotId, setHoveredHotspotId] = useState<Cabin25DHotspotId | null>(null);
+  const [hoveredObjectId, setHoveredObjectId] = useState<CabinInteractiveTarget | null>(null);
 
   const debugHotspots = useMemo(() => detectDebugHotspots(), []);
   const artRevision = useMemo(() => detectArtRevision(), []);
@@ -111,7 +123,8 @@ export function VintageCabin25DScene({
   const layout = getCabin25DLayout(layoutVariant, artRevision);
   const baseSrc = isLite ? assets.baseLite : assets.baseFull;
 
-  const allowParallax = ambience.parallaxEnabled && !isLite && !prefersReducedMotion;
+  const allowParallax =
+    ambience.parallaxEnabled && !isLite && !prefersReducedMotion && !interactionLocked;
 
   const geom = useMemo(
     () => computeStageGeometry(viewport.w, viewport.h, layout, viewPreset, allowParallax),
@@ -487,85 +500,114 @@ export function VintageCabin25DScene({
           )}
 
           {/* =================================================================
-              LAYER 06 — PRECISION NORMALIZED INTERACTIVE HOTSPOTS LAYER
+              LAYER 06 — PRECISION NORMALIZED INTERACTIVE OBJECTS & HOTSPOTS
+              Individual clickable Gifts (4), Stockings (3), Desk Letter, Photo Frame & Tree Star
+              with generous mobile touch zones (>= 44px) and clean hover/hint cues.
              ================================================================= */}
-          <div className="absolute inset-0 z-10" data-layer="06-interaction-hotspots">
-            {layout.hotspots.map((spot) => {
-              const isHovered = hoveredHotspotId === spot.id;
-              const showPin = hotspotsVisible || isHovered;
-              const labelAlignClass =
-                spot.anchor.x < 0.25
-                  ? 'items-start'
-                  : spot.anchor.x > 0.78
-                    ? 'items-end'
-                    : 'items-center';
-              const labelShiftX =
-                spot.anchor.x < 0.25
-                  ? '-6px'
-                  : spot.anchor.x > 0.78
-                    ? 'calc(-100% + 6px)'
-                    : '-50%';
+          <div
+            className={`absolute inset-0 z-10 ${interactionLocked ? 'pointer-events-none' : ''}`}
+            data-layer="06-interaction-hotspots"
+          >
+            {/* Window backdrop quick-toggle hotspot (preserved) */}
+            {layout.hotspots
+              .filter((spot) => spot.id === 'window')
+              .map((spot) => {
+                const isHovered = hoveredHotspotId === spot.id;
+                return (
+                  <button
+                    key={spot.id}
+                    type="button"
+                    onClick={() => handleHotspotClick(spot)}
+                    onMouseEnter={() => setHoveredHotspotId(spot.id)}
+                    onMouseLeave={() => setHoveredHotspotId((cur) => (cur === spot.id ? null : cur))}
+                    aria-label={`${spot.zh} (${spot.en})`}
+                    className="absolute group cursor-pointer focus:outline-none"
+                    style={{
+                      left: `${(spot.rect.x * 100).toFixed(3)}%`,
+                      top: `${(spot.rect.y * 100).toFixed(3)}%`,
+                      width: `${(spot.rect.w * 100).toFixed(3)}%`,
+                      height: `${(spot.rect.h * 100).toFixed(3)}%`,
+                      border: debugHotspots
+                        ? '1px dashed rgba(245, 199, 123, 0.85)'
+                        : isHovered
+                          ? '1px solid rgba(185, 151, 91, 0.24)'
+                          : '1px solid transparent',
+                      borderRadius: '2px',
+                    }}
+                  />
+                );
+              })}
+
+            {/* Phase 2 Individual Interactive Cabin Objects (Desktop 2.5D & Mobile Portrait) */}
+            {CABIN_INTERACTIVE_ANCHORS.map((obj) => {
+              const [rx, ry, rw, rh] =
+                layoutVariant === 'mobile' ? obj.mobileRect : obj.desktop25dRect;
+              const isHovered = hoveredObjectId === obj.id && !interactionLocked;
+              const showPin = (hotspotsVisible || isHovered) && !interactionLocked;
+              const cx = rx + rw * 0.5;
+              const labelShiftX = cx < 0.22 ? '-8px' : cx > 0.78 ? 'calc(-100% + 8px)' : '-50%';
 
               return (
                 <button
-                  key={spot.id}
+                  key={obj.id}
                   type="button"
-                  onClick={() => handleHotspotClick(spot)}
-                  onMouseEnter={() => setHoveredHotspotId(spot.id)}
-                  onMouseLeave={() => setHoveredHotspotId((cur) => (cur === spot.id ? null : cur))}
-                  aria-label={`${spot.zh} (${spot.en})`}
-                  className="absolute group cursor-pointer focus:outline-none"
+                  data-anchor-id={obj.id}
+                  onClick={() => {
+                    if (!interactionLocked) {
+                      onTriggerInteractiveTarget?.(obj.id);
+                    }
+                  }}
+                  onMouseEnter={() => setHoveredObjectId(obj.id)}
+                  onMouseLeave={() => setHoveredObjectId((cur) => (cur === obj.id ? null : cur))}
+                  aria-label={`${obj.labelZh} (${obj.labelEn})`}
+                  className="absolute group cursor-pointer focus:outline-none min-w-[44px] min-h-[44px]"
                   style={{
-                    left: `${(spot.rect.x * 100).toFixed(3)}%`,
-                    top: `${(spot.rect.y * 100).toFixed(3)}%`,
-                    width: `${(spot.rect.w * 100).toFixed(3)}%`,
-                    height: `${(spot.rect.h * 100).toFixed(3)}%`,
+                    left: `${(rx * 100).toFixed(3)}%`,
+                    top: `${(ry * 100).toFixed(3)}%`,
+                    width: `${(rw * 100).toFixed(3)}%`,
+                    height: `${(rh * 100).toFixed(3)}%`,
                     border: debugHotspots
                       ? '1px dashed rgba(245, 199, 123, 0.85)'
                       : isHovered
-                        ? '1px solid rgba(185, 151, 91, 0.34)'
+                        ? '1px solid rgba(216, 183, 123, 0.36)'
                         : '1px solid transparent',
-                    backgroundColor: debugHotspots
-                      ? 'rgba(185, 151, 91, 0.14)'
-                      : isHovered
-                        ? 'rgba(245, 199, 123, 0.04)'
-                        : 'transparent',
-                    borderRadius: '2px',
-                    transition: 'border-color 260ms ease, background-color 260ms ease',
+                    backgroundColor: isHovered ? 'rgba(245, 199, 123, 0.08)' : 'transparent',
+                    borderRadius: '4px',
+                    transition: 'border-color 240ms ease, background-color 240ms ease',
                   }}
                 >
                   <span
-                    className={`absolute flex flex-col ${labelAlignClass} pointer-events-none transition-opacity duration-300`}
+                    className="absolute left-1/2 top-1/2 flex flex-col items-center pointer-events-none transition-opacity duration-250"
                     style={{
-                      left: `${(((spot.anchor.x - spot.rect.x) / spot.rect.w) * 100).toFixed(2)}%`,
-                      top: `${(((spot.anchor.y - spot.rect.y) / spot.rect.h) * 100).toFixed(2)}%`,
                       opacity: showPin ? 1 : 0,
-                      transform: `translate(${labelShiftX}, -6px)`,
+                      transform: `translate(${labelShiftX}, -50%)`,
                     }}
                   >
                     <span
                       className="w-2.5 h-2.5 rotate-45 border shadow-lg shrink-0"
                       style={{
-                        borderColor: '#E8DCC4',
+                        borderColor: '#F4EBDC',
                         backgroundColor: isHovered
-                          ? 'rgba(245, 199, 123, 0.92)'
-                          : 'rgba(104, 30, 43, 0.82)',
-                        boxShadow: '0 0 12px rgba(245, 199, 123, 0.65)',
+                          ? 'rgba(232, 196, 124, 0.96)'
+                          : 'rgba(110, 30, 43, 0.85)',
+                        boxShadow: '0 0 12px rgba(245, 199, 123, 0.72)',
                       }}
                     />
-                    <span
-                      className="mt-1.5 px-2 py-0.5 rounded-[2px] border backdrop-blur-md whitespace-nowrap text-[10px] tracking-[0.12em]"
-                      style={{
-                        backgroundColor: 'rgba(12, 24, 18, 0.82)',
-                        borderColor: 'rgba(185, 151, 91, 0.44)',
-                        color: '#E8DCC4',
-                      }}
-                    >
-                      <span className="font-cinzel text-[8.5px] uppercase tracking-[0.16em] mr-1.5 text-[#B9975B]">
-                        {spot.en}
+                    {isHovered && (
+                      <span
+                        className="mt-1.5 px-2 py-0.5 rounded-[2px] border backdrop-blur-md whitespace-nowrap text-[10px] tracking-[0.12em]"
+                        style={{
+                          backgroundColor: 'rgba(20, 13, 9, 0.86)',
+                          borderColor: 'rgba(216, 183, 123, 0.45)',
+                          color: '#F4EBDC',
+                        }}
+                      >
+                        <span className="font-cinzel text-[8px] uppercase tracking-[0.16em] mr-1.5 text-[#D8B77B]">
+                          {obj.labelEn}
+                        </span>
+                        <span>{obj.labelZh}</span>
                       </span>
-                      <span>{spot.zh}</span>
-                    </span>
+                    )}
                   </span>
                 </button>
               );

@@ -10,6 +10,7 @@ import {
   Image as ImageIcon,
   Plus,
   RotateCcw,
+  Sparkles,
   Trash2,
   Upload,
   Volume2,
@@ -21,6 +22,7 @@ import type {
   AppearanceId,
   CabinAmbienceState,
   CabinEngineMode,
+  CabinInteractionState,
   CabinViewPreset,
   GalleryPhoto,
   GestureType,
@@ -326,6 +328,11 @@ interface HudOverlayProps {
   onResetCabinView: () => void;
   showCabinHotspots?: boolean;
   onToggleCabinHotspots?: () => void;
+  cabinInteraction?: CabinInteractionState;
+  onOpenCabinAlbum?: () => void;
+  onOpenCabinWishes?: () => void;
+  onCloseCabinInteraction?: () => void;
+  wishCount?: number;
   isPlaying: boolean;
   onTogglePlay: () => void;
   audioName: string;
@@ -364,6 +371,11 @@ export function HudOverlay({
   onResetCabinView,
   showCabinHotspots = false,
   onToggleCabinHotspots,
+  cabinInteraction = null,
+  onOpenCabinAlbum,
+  onOpenCabinWishes,
+  onCloseCabinInteraction,
+  wishCount = 0,
   isPlaying,
   onTogglePlay,
   audioName,
@@ -405,8 +417,22 @@ export function HudOverlay({
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [activePanel]);
 
+  // Close open HUD panels whenever an immersive cabin interaction overlay opens
+  useEffect(() => {
+    if (cabinInteraction) {
+      setActivePanel('none');
+      setExploreBarOpen(false);
+    }
+  }, [cabinInteraction]);
+
   const togglePanel = (panel: Exclude<ActivePanel, 'none'>) => {
-    setActivePanel((prev) => (prev === panel ? 'none' : panel));
+    setActivePanel((prev) => {
+      const next = prev === panel ? 'none' : panel;
+      if (next !== 'none') {
+        onCloseCabinInteraction?.();
+      }
+      return next;
+    });
   };
 
   const focusedIndex = focusedPhotoId
@@ -1406,8 +1432,8 @@ export function HudOverlay({
                   >
                     Notes
                   </div>
-                  <div>点击底部 Explore 可聚焦壁炉、圣诞树与雪夜书房</div>
-                  <div>轻点右侧雪窗可快捷切换经典月夜与极光冬夜</div>
+                  <div>点击树下礼盒拆礼物 · 轻触壁炉圣诞袜读祝福签 · 点击书桌信件启封长信</div>
+                  <div>点击底部 Explore 切换视角或开启热点提示 · 随时写下并收藏圣诞心愿</div>
                 </div>
               </>
             )}
@@ -1702,7 +1728,7 @@ export function HudOverlay({
               );
             })}
 
-            {cabinEngine === '2.5d' && onToggleCabinHotspots && (
+            {(cabinEngine === '2.5d' || cabinEngine === 'gaussian') && onToggleCabinHotspots && (
               <>
                 <span className="w-px h-3.5 bg-white/10 mx-0.5" aria-hidden="true" />
                 <button
@@ -1722,7 +1748,7 @@ export function HudOverlay({
                       backgroundColor: showCabinHotspots ? ui.accent : 'transparent',
                     }}
                   />
-                  <span className="tracking-wider">热点</span>
+                  <span className="tracking-wider">物件提示</span>
                 </button>
               </>
             )}
@@ -1748,25 +1774,43 @@ export function HudOverlay({
             {/* Zone 1: 01 / COLLECTION */}
             <button
               type="button"
-              onClick={() => togglePanel('album')}
-              data-active={activePanel === 'album'}
-              className="editorial-link group flex flex-col items-center justify-center min-h-[44px] px-3 sm:px-6 py-1.5 sm:py-1 transition-all duration-250 cursor-pointer active:opacity-75"
+              onClick={() => {
+                if (isVintageCabin && onOpenCabinAlbum) {
+                  setActivePanel('none');
+                  onOpenCabinAlbum();
+                } else {
+                  togglePanel('album');
+                }
+              }}
+              data-active={
+                isVintageCabin ? cabinInteraction?.kind === 'album' : activePanel === 'album'
+              }
+              className="editorial-link group flex flex-col items-center justify-center min-h-[44px] px-2 sm:px-5 py-1.5 sm:py-1 transition-all duration-250 cursor-pointer active:opacity-75"
             >
               <span
-                className="font-cinzel text-[8px] sm:text-[9px] tracking-[0.14em] sm:tracking-[0.24em] uppercase whitespace-nowrap transition-colors duration-250"
+                className="font-cinzel text-[7px] sm:text-[9px] tracking-[0.08em] sm:tracking-[0.22em] uppercase whitespace-nowrap transition-colors duration-250"
                 style={{
-                  color: activePanel === 'album' ? ui.accent : isVintageCabin ? 'rgba(244,235,220,0.58)' : 'rgba(255,255,255,0.42)',
+                  color:
+                    (isVintageCabin ? cabinInteraction?.kind === 'album' : activePanel === 'album')
+                      ? ui.accent
+                      : isVintageCabin
+                        ? 'rgba(244,235,220,0.58)'
+                        : 'rgba(255,255,255,0.42)',
                 }}
               >
-                01 / Collection
+                <span className="sm:hidden">Album</span>
+                <span className="hidden sm:inline">01 / Collection</span>
               </span>
               <span
-                className="mt-1 inline-flex items-center gap-1 sm:gap-1.5 text-[12px] sm:text-[13px] tracking-[0.1em] sm:tracking-[0.12em] whitespace-nowrap transition-colors duration-250 group-hover:text-white"
+                className="mt-1 inline-flex items-center gap-1 sm:gap-1.5 text-[11px] sm:text-[13px] tracking-[0.06em] sm:tracking-[0.12em] whitespace-nowrap transition-colors duration-250 group-hover:text-white"
                 style={{
-                  color: activePanel === 'album' ? ui.ivory : ui.textSecondary,
+                  color:
+                    (isVintageCabin ? cabinInteraction?.kind === 'album' : activePanel === 'album')
+                      ? ui.ivory
+                      : ui.textSecondary,
                 }}
               >
-                <ImageIcon size={12.5} strokeWidth={1.4} style={{ color: ui.accent }} />
+                <ImageIcon size={12} strokeWidth={1.4} style={{ color: ui.accent }} />
                 <span>相册</span>
                 <span className="font-cinzel text-[9.5px] sm:text-[10px] opacity-65 tabular-nums">
                   {String(photos.length).padStart(2, '0')}
@@ -1782,34 +1826,34 @@ export function HudOverlay({
 
             {isVintageCabin ? (
               <>
-                {/* Vintage Noel Center Action: Explore Viewpoints (Tree / Fireplace / Memories + Hotspots) */}
+                {/* Vintage Noel Center Action: Explore Viewpoints (Tree / Fireplace / Memories + Hints) */}
                 <button
                   type="button"
                   onClick={() => setExploreBarOpen((open) => !open)}
                   data-active={exploreBarOpen}
-                  className="editorial-link group flex flex-col items-center justify-center min-h-[44px] px-3.5 sm:px-8 py-1.5 sm:py-1 transition-all duration-300 cursor-pointer active:opacity-75"
+                  className="editorial-link group flex flex-col items-center justify-center min-h-[44px] px-2.5 sm:px-7 py-1.5 sm:py-1 transition-all duration-300 cursor-pointer active:opacity-75"
                 >
                   <span
-                    className="font-cinzel text-[8px] sm:text-[9px] tracking-[0.16em] sm:tracking-[0.26em] uppercase whitespace-nowrap transition-colors duration-300"
+                    className="font-cinzel text-[7.5px] sm:text-[9px] tracking-[0.14em] sm:tracking-[0.24em] uppercase whitespace-nowrap transition-colors duration-300"
                     style={{ color: ui.accent }}
                   >
                     {exploreBarOpen ? 'Select View' : 'Cabin View'}
                   </span>
                   <span className="mt-0.5 inline-flex items-baseline gap-1 sm:gap-2 whitespace-nowrap">
                     <Compass
-                      size={12}
+                      size={11.5}
                       strokeWidth={1.5}
                       style={{ color: ui.accent }}
                       className="self-center"
                     />
                     <span
-                      className="font-editorial italic text-[20px] sm:text-[24px] leading-none font-normal tracking-[0.03em] transition-colors duration-300"
+                      className="font-editorial italic text-[18px] sm:text-[23px] leading-none font-normal tracking-[0.03em] transition-colors duration-300"
                       style={{ color: ui.ivory }}
                     >
                       Explore
                     </span>
                     <span
-                      className="hidden sm:inline text-[11px] tracking-[0.14em] transition-colors duration-300"
+                      className="hidden md:inline text-[11px] tracking-[0.14em] transition-colors duration-300"
                       style={{ color: ui.textSecondary }}
                     >
                       探索小屋
@@ -1823,28 +1867,71 @@ export function HudOverlay({
                   aria-hidden="true"
                 />
 
-                {/* Vintage Noel Zone 3: 02 / AMBIENCE */}
+                {/* Vintage Noel Zone 3: 02 / WISHES */}
+                <button
+                  type="button"
+                  onClick={() => {
+                    setActivePanel('none');
+                    onOpenCabinWishes?.();
+                  }}
+                  data-active={cabinInteraction?.kind === 'wishes'}
+                  className="editorial-link group flex flex-col items-center justify-center min-h-[44px] px-2 sm:px-5 py-1.5 sm:py-1 transition-all duration-250 cursor-pointer active:opacity-75"
+                >
+                  <span
+                    className="font-cinzel text-[7px] sm:text-[9px] tracking-[0.08em] sm:tracking-[0.22em] uppercase whitespace-nowrap transition-colors duration-250"
+                    style={{
+                      color:
+                        cabinInteraction?.kind === 'wishes'
+                          ? ui.accent
+                          : 'rgba(244,235,220,0.58)',
+                    }}
+                  >
+                    <span className="sm:hidden">Wishes</span>
+                    <span className="hidden sm:inline">02 / Wishes</span>
+                  </span>
+                  <span
+                    className="mt-1 inline-flex items-center gap-1 sm:gap-1.5 text-[11px] sm:text-[13px] tracking-[0.06em] sm:tracking-[0.12em] whitespace-nowrap transition-colors duration-250 group-hover:text-white"
+                    style={{
+                      color: cabinInteraction?.kind === 'wishes' ? ui.ivory : ui.textSecondary,
+                    }}
+                  >
+                    <Sparkles size={11.5} strokeWidth={1.4} style={{ color: ui.accent }} />
+                    <span>心愿</span>
+                    <span className="font-cinzel text-[9.5px] sm:text-[10px] opacity-65 tabular-nums">
+                      {String(wishCount).padStart(2, '0')}
+                    </span>
+                  </span>
+                </button>
+
+                <span
+                  className="w-px h-6 sm:h-7 shrink-0"
+                  style={{ backgroundColor: 'rgba(232,220,196,0.14)' }}
+                  aria-hidden="true"
+                />
+
+                {/* Vintage Noel Zone 4: 03 / AMBIENCE */}
                 <button
                   type="button"
                   onClick={() => togglePanel('settings')}
                   data-active={activePanel === 'settings'}
-                  className="editorial-link group flex flex-col items-center justify-center min-h-[44px] px-3 sm:px-6 py-1.5 sm:py-1 transition-all duration-250 cursor-pointer active:opacity-75"
+                  className="editorial-link group flex flex-col items-center justify-center min-h-[44px] px-2 sm:px-5 py-1.5 sm:py-1 transition-all duration-250 cursor-pointer active:opacity-75"
                 >
                   <span
-                    className="font-cinzel text-[8px] sm:text-[9px] tracking-[0.14em] sm:tracking-[0.24em] uppercase whitespace-nowrap transition-colors duration-250"
+                    className="font-cinzel text-[7px] sm:text-[9px] tracking-[0.08em] sm:tracking-[0.22em] uppercase whitespace-nowrap transition-colors duration-250"
                     style={{
                       color: activePanel === 'settings' ? ui.accent : 'rgba(244,235,220,0.58)',
                     }}
                   >
-                    02 / Ambience
+                    <span className="sm:hidden">Ambience</span>
+                    <span className="hidden sm:inline">03 / Ambience</span>
                   </span>
                   <span
-                    className="mt-1 inline-flex items-center gap-1 sm:gap-1.5 text-[12px] sm:text-[13px] tracking-[0.1em] sm:tracking-[0.12em] whitespace-nowrap transition-colors duration-250 group-hover:text-white"
+                    className="mt-1 inline-flex items-center gap-1 sm:gap-1.5 text-[11px] sm:text-[13px] tracking-[0.06em] sm:tracking-[0.12em] whitespace-nowrap transition-colors duration-250 group-hover:text-white"
                     style={{
                       color: activePanel === 'settings' ? ui.ivory : ui.textSecondary,
                     }}
                   >
-                    <Flame size={12.5} strokeWidth={1.4} style={{ color: ui.accent }} />
+                    <Flame size={12} strokeWidth={1.4} style={{ color: ui.accent }} />
                     <span>氛围</span>
                   </span>
                 </button>

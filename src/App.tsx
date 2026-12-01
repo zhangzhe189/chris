@@ -21,11 +21,17 @@ import { useAudioEngine } from './hooks/useAudioEngine';
 import { ChristmasScene } from './components/scene/ChristmasScene';
 import { HudOverlay } from './components/HudOverlay';
 import { HandTracker } from './components/HandTracker';
+import { CabinInteractionLayer } from './components/cabin25d/interactions/CabinInteractionLayer';
+import type { GiftId } from './components/cabin25d/cabinInteractiveData';
+import { createWishRecord, loadStoredWishes, persistWishes } from './utils/wishStorage';
 import type {
   AppearanceId,
   CabinAmbienceState,
   CabinEngineMode,
+  CabinInteractionState,
+  CabinInteractiveTarget,
   CabinViewPreset,
+  ChristmasWish,
   GalleryPhoto,
   GestureType,
   HandData,
@@ -203,6 +209,9 @@ export function App() {
   );
   const [cabinResetViewNonce, setCabinResetViewNonce] = useState(0);
   const [showCabinHotspots, setShowCabinHotspots] = useState(false);
+  const [cabinInteraction, setCabinInteraction] = useState<CabinInteractionState>(null);
+  const [openedGiftIds, setOpenedGiftIds] = useState<string[]>([]);
+  const [wishes, setWishes] = useState<ChristmasWish[]>(() => loadStoredWishes());
 
   const [config, setConfig] = useState<SceneConfig>(() =>
     createSceneConfigFromAppearance(getAppearance(loadSavedAppearanceId()), isLite)
@@ -339,6 +348,7 @@ export function App() {
       const next = getAppearance(nextId);
       setAppearanceId(next.id);
       saveAppearanceId(next.id);
+      setCabinInteraction(null);
       // Switching into a non-Bloom world (e.g. Vintage Noel cabin) cleanly disengages Bloom & Polaroid focus
       if (!next.capabilities.supportsBloom) {
         setSceneState('QUIET');
@@ -395,6 +405,58 @@ export function App() {
   const handleSelectCabinView = useCallback((view: CabinViewPreset) => {
     setCabinView(view);
     setCabinResetViewNonce((n) => n + 1);
+  }, []);
+
+  const handleTriggerCabinTarget = useCallback((target: CabinInteractiveTarget) => {
+    if (
+      target === 'gift-1' ||
+      target === 'gift-2' ||
+      target === 'gift-3' ||
+      target === 'gift-4'
+    ) {
+      setCabinInteraction({ kind: 'gift', id: target });
+    } else if (target === 'stocking-1' || target === 'stocking-2' || target === 'stocking-3') {
+      setCabinInteraction({ kind: 'stocking', id: target });
+    } else if (target === 'desk-letter') {
+      setCabinInteraction({ kind: 'letter' });
+    } else if (target === 'photo-frame') {
+      setCabinInteraction({ kind: 'album' });
+    } else if (target === 'tree-star') {
+      setCabinInteraction({ kind: 'wishes' });
+    }
+  }, []);
+
+  const handleMarkGiftOpened = useCallback((id: GiftId) => {
+    setOpenedGiftIds((prev) => (prev.includes(id) ? prev : [...prev, id]));
+  }, []);
+
+  const handleAddWish = useCallback(
+    (text: string, tag: string, sealColor: ChristmasWish['sealColor']) => {
+      setWishes((prev) => {
+        const next = [createWishRecord(text, tag, sealColor), ...prev];
+        persistWishes(next);
+        return next;
+      });
+    },
+    []
+  );
+
+  const handleUpdateWish = useCallback((id: string, text: string, tag: string) => {
+    setWishes((prev) => {
+      const next = prev.map((w) =>
+        w.id === id ? { ...w, text: text.trim(), tag, updatedAt: Date.now() } : w
+      );
+      persistWishes(next);
+      return next;
+    });
+  }, []);
+
+  const handleDeleteWish = useCallback((id: string) => {
+    setWishes((prev) => {
+      const next = prev.filter((w) => w.id !== id);
+      persistWishes(next);
+      return next;
+    });
   }, []);
 
   const handleToggleBloom = useCallback(() => {
@@ -543,6 +605,16 @@ export function App() {
   const effectiveHandTracking =
     appearance.capabilities.supportsHandTracking && handTrackingEnabled;
   const isVintageCabin = appearance.capabilities.sceneType === 'vintage-cabin';
+  const activeCabinTarget: CabinInteractiveTarget | null = useMemo(() => {
+    if (!cabinInteraction) return null;
+    if (cabinInteraction.kind === 'gift') return cabinInteraction.id;
+    if (cabinInteraction.kind === 'stocking') return cabinInteraction.id;
+    if (cabinInteraction.kind === 'letter') return 'desk-letter';
+    if (cabinInteraction.kind === 'album') return 'photo-frame';
+    if (cabinInteraction.kind === 'wishes') return 'tree-star';
+    return null;
+  }, [cabinInteraction]);
+  const cabinInteractionLocked = isVintageCabin && cabinInteraction !== null;
 
   return (
     <div
@@ -566,6 +638,11 @@ export function App() {
           onResetCabinView={handleResetCabinView}
           showCabinHotspots={showCabinHotspots}
           onToggleCabinHotspots={handleToggleCabinHotspots}
+          cabinInteraction={cabinInteraction}
+          onOpenCabinAlbum={() => setCabinInteraction({ kind: 'album' })}
+          onOpenCabinWishes={() => setCabinInteraction({ kind: 'wishes' })}
+          onCloseCabinInteraction={() => setCabinInteraction(null)}
+          wishCount={wishes.length}
           isPlaying={isPlaying}
           onTogglePlay={() => setIsPlaying((p) => !p)}
           audioName={audioName}
@@ -586,6 +663,24 @@ export function App() {
           gesture={hudGesture}
           isHandPresent={isHandPresent}
           cursorRef={cursorElRef}
+        />
+      )}
+
+      {isVintageCabin && cabinInteraction && (
+        <CabinInteractionLayer
+          interaction={cabinInteraction}
+          onChangeInteraction={setCabinInteraction}
+          openedGiftIds={openedGiftIds}
+          onMarkGiftOpened={handleMarkGiftOpened}
+          photos={galleryPhotos}
+          hasRemovedDefaults={removedDefaultIds.length > 0}
+          onPhotoUpload={handlePhotoUpload}
+          onRemovePhoto={handleRemovePhoto}
+          onRestoreDefaultPhotos={handleRestoreDefaultPhotos}
+          wishes={wishes}
+          onAddWish={handleAddWish}
+          onUpdateWish={handleUpdateWish}
+          onDeleteWish={handleDeleteWish}
         />
       )}
 
@@ -627,6 +722,9 @@ export function App() {
                 onSelectViewPreset={handleSelectCabinView}
                 resetViewNonce={cabinResetViewNonce}
                 showHotspots={showCabinHotspots}
+                onTriggerInteractiveTarget={handleTriggerCabinTarget}
+                activeInteractionTarget={activeCabinTarget}
+                interactionLocked={cabinInteractionLocked}
                 isLite={isLite}
               />
             ) : cabinEngine === 'spatial-v2' ? (
@@ -657,6 +755,9 @@ export function App() {
                 viewPreset={cabinView}
                 onSelectViewPreset={handleSelectCabinView}
                 showHotspots={showCabinHotspots}
+                onTriggerInteractiveTarget={handleTriggerCabinTarget}
+                activeInteractionTarget={activeCabinTarget}
+                interactionLocked={cabinInteractionLocked}
                 isLite={isLite}
               />
             )

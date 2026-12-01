@@ -56,21 +56,37 @@ export interface CabinAmbienceState {
   deskLampOn: boolean;
 }
 
-/** Extensible Vintage Cabin interactive target IDs (pre-wired for Phase 3) */
+/** Extensible Vintage Cabin interactive target IDs (Phase 2 immersive cabin interactions) */
 export type CabinInteractiveTarget =
-  | 'fireplace'
-  | 'stocking-1'
-  | 'stocking-2'
-  | 'stocking-3'
-  | 'stocking-4'
   | 'gift-1'
   | 'gift-2'
   | 'gift-3'
-  | 'bookshelf-photo'
+  | 'gift-4'
+  | 'stocking-1'
+  | 'stocking-2'
+  | 'stocking-3'
   | 'desk-letter'
-  | 'desk-lamp'
-  | 'window'
-  | 'tree-lights';
+  | 'photo-frame'
+  | 'tree-star';
+
+/** Active immersive interaction overlay mounted over the live Vintage Noel cabin */
+export type CabinInteractionState =
+  | null
+  | { kind: 'gift'; id: 'gift-1' | 'gift-2' | 'gift-3' | 'gift-4' }
+  | { kind: 'stocking'; id: 'stocking-1' | 'stocking-2' | 'stocking-3' }
+  | { kind: 'letter' }
+  | { kind: 'album'; initialPhotoId?: string | null }
+  | { kind: 'wishes' };
+
+/** Local persisted Christmas wish keepsake card */
+export interface ChristmasWish {
+  id: string;
+  text: string;
+  tag: string;
+  sealColor: 'burgundy' | 'gold' | 'pine';
+  createdAt: number;
+  updatedAt: number;
+}
 
 export type OrnamentStyle = 'velvet' | 'vintage' | 'crystal';
 
