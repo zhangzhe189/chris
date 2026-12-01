@@ -35,7 +35,14 @@ export function getCabin25DAssets(
   const effectiveVariant = variant === 'mobile' && hasDedicatedMobileArt ? 'mobile' : 'desktop';
 
   const outdoorMoonlit =
-    revision === 'v4' ? resolveCabin25DAssetUrl('outdoor_moonlit_vista.webp', revision) : null;
+    revision === 'v4'
+      ? resolveCabin25DAssetUrl(
+          effectiveVariant === 'mobile'
+            ? 'outdoor_mobile_moonlit.webp'
+            : 'outdoor_moonlit_vista.webp',
+          revision
+        )
+      : null;
   const foregroundBokeh =
     revision === 'v4' ? null : resolveCabin25DAssetUrl('fg_bokeh_pine.webp', revision);
 

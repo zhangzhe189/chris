@@ -6,28 +6,41 @@
       768
     ],
     "mobile": [
-      1376,
-      768
+      576,
+      1024
     ]
   },
-  "hasDedicatedMobileArt": false,
-  "pendingAssets": [
-    "assets-source/vintage25d/v4/cabin_mobile_master.jpg (9:16 portrait master awaiting image-gen quota reset)"
-  ],
-  "extractedTreeBulbs": 118,
-  "windowCropDesktop": [
-    0.78,
-    0.0,
-    1.0,
-    0.58
-  ],
+  "hasDedicatedMobileArt": true,
+  "pendingAssets": [],
+  "extractedTreeBulbs": {
+    "desktop": 118,
+    "mobile": 67
+  },
+  "windowCrops": {
+    "desktop": [
+      0.78,
+      0.0,
+      1.0,
+      0.58
+    ],
+    "mobile": [
+      0.73,
+      0.09,
+      1.0,
+      0.48
+    ]
+  },
   "filesKB": {
     "cabin_desktop_base.webp": 217.2,
-    "cabin_desktop_lite.webp": 87.1,
+    "cabin_desktop_lite.webp": 87.2,
     "cabin_desktop_mullions.webp": 17.9,
-    "outdoor_moonlit_vista.webp": 14.8,
-    "outdoor_aurora_vista.webp": 91.2
+    "outdoor_moonlit_vista.webp": 15.0,
+    "outdoor_aurora_vista.webp": 91.2,
+    "cabin_mobile_base.webp": 160.6,
+    "cabin_mobile_lite.webp": 58.8,
+    "cabin_mobile_mullions.webp": 14.0,
+    "outdoor_mobile_moonlit.webp": 7.8
   },
-  "totalDesktopActiveKB": 249.8,
-  "totalLiteActiveKB": 119.8
+  "totalDesktopActiveKB": 250.1,
+  "totalMobileActiveKB": 182.4
 }

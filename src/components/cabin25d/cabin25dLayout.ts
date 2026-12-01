@@ -1,4 +1,5 @@
 import type { CabinViewPreset } from '../../types';
+import type { Cabin25DArtRevision } from './cabin25dAssets';
 import type { Cabin25DVariantLayout, CabinStoryContent } from './types';
 
 /**
@@ -215,6 +216,123 @@ export const CABIN_25D_LAYOUTS: Record<'desktop' | 'mobile', Cabin25DVariantLayo
     ],
   },
 };
+
+export const CABIN_25D_V4_MOBILE_LAYOUT: Cabin25DVariantLayout = {
+  variant: 'mobile',
+  width: 576,
+  height: 1024,
+  windowCrop: { x0: 0.73, y0: 0.09, x1: 1.0, y1: 0.48 },
+  // Strictly inside V4 mobile arched wooden window frame, emerald curtains & snow sill
+  windowApertureClipPath: 'polygon(15% 13%, 42% 6%, 72% 4%, 81% 8%, 95% 92%, 13% 92%)',
+  treeMaskPolygon: [
+    [0.556, 0.218],
+    [0.618, 0.296],
+    [0.666, 0.392],
+    [0.722, 0.495],
+    [0.692, 0.585],
+    [0.584, 0.596],
+    [0.446, 0.593],
+    [0.356, 0.564],
+    [0.366, 0.482],
+    [0.432, 0.375],
+    [0.496, 0.286],
+  ],
+  fireboxPolygon: [
+    [0.0, 0.456],
+    [0.068, 0.453],
+    [0.096, 0.464],
+    [0.132, 0.464],
+    [0.168, 0.457],
+    [0.214, 0.467],
+    [0.236, 0.486],
+    [0.238, 0.586],
+    [0.172, 0.592],
+    [0.126, 0.578],
+    [0.064, 0.572],
+    [0.0, 0.571],
+  ],
+  focusPresets: {
+    overview: { id: 'overview', scale: 1.0, focalX: 0.5, focalY: 0.5 },
+    tree: { id: 'tree', scale: 1.46, focalX: 0.54, focalY: 0.44 },
+    fireplace: { id: 'fireplace', scale: 1.72, focalX: 0.14, focalY: 0.47 },
+    memories: { id: 'memories', scale: 1.66, focalX: 0.86, focalY: 0.36 },
+  },
+  hotspots: [
+    {
+      id: 'fireplace',
+      en: 'Hearth',
+      zh: '暖炉壁火',
+      hint: '木柴炉火轻燃 · 暖光微曳',
+      rect: { x: 0.005, y: 0.448, w: 0.242, h: 0.148 },
+      anchor: { x: 0.118, y: 0.522 },
+      focusPreset: 'fireplace',
+    },
+    {
+      id: 'stockings',
+      en: 'Stockings',
+      zh: '圣诞袜',
+      hint: '壁炉祝福签（Phase 3 互动预留）',
+      rect: { x: 0.055, y: 0.33, w: 0.275, h: 0.135 },
+      anchor: { x: 0.192, y: 0.396 },
+      focusPreset: 'fireplace',
+    },
+    {
+      id: 'tree',
+      en: 'Spruce Tree',
+      zh: '圣诞树',
+      hint: '自然云杉与暖白星灯',
+      rect: { x: 0.355, y: 0.215, w: 0.37, h: 0.382 },
+      anchor: { x: 0.542, y: 0.41 },
+      focusPreset: 'tree',
+    },
+    {
+      id: 'gifts',
+      en: 'Vintage Gifts',
+      zh: '树下礼盒',
+      hint: '手包礼盒与复古泰迪熊（Phase 3 预留）',
+      rect: { x: 0.382, y: 0.576, w: 0.332, h: 0.112 },
+      anchor: { x: 0.555, y: 0.635 },
+      focusPreset: 'tree',
+    },
+    {
+      id: 'window',
+      en: 'Winter Window',
+      zh: '冬夜雪窗',
+      hint: '轻触切换经典月夜 / 极光冬夜',
+      rect: { x: 0.765, y: 0.112, w: 0.218, h: 0.338 },
+      anchor: { x: 0.875, y: 0.245 },
+      focusPreset: 'memories',
+    },
+    {
+      id: 'photoFrame',
+      en: 'Memory Frame',
+      zh: '墙上画框',
+      hint: '查看冬日珍藏相册',
+      rect: { x: 0.378, y: 0.162, w: 0.112, h: 0.095 },
+      anchor: { x: 0.432, y: 0.208 },
+      focusPreset: 'tree',
+    },
+    {
+      id: 'letter',
+      en: 'Desk Letter',
+      zh: '书桌信纸',
+      hint: '私人圣诞寄语（Phase 3 展信预留）',
+      rect: { x: 0.81, y: 0.492, w: 0.175, h: 0.036 },
+      anchor: { x: 0.895, y: 0.506 },
+      focusPreset: 'memories',
+    },
+  ],
+};
+
+export function getCabin25DLayout(
+  variant: 'desktop' | 'mobile',
+  revision: Cabin25DArtRevision = 'v4'
+): Cabin25DVariantLayout {
+  if (variant === 'mobile' && revision === 'v4') {
+    return CABIN_25D_V4_MOBILE_LAYOUT;
+  }
+  return CABIN_25D_LAYOUTS[variant];
+}
 
 export const DEFAULT_CABIN_STORY_CONTENT: CabinStoryContent = {
   letter: {

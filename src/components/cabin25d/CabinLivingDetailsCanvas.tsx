@@ -1,5 +1,5 @@
 import { useEffect, useRef } from 'react';
-import { V4_CANDLES_DESKTOP, V4_COCOA_STEAM_ORIGIN_DESKTOP } from './v4SceneFeatures';
+import { V4_SCENE_FEATURES } from './v4SceneFeatures';
 
 interface SteamWisp {
   age: number;
@@ -40,6 +40,7 @@ function createRadialSprite(size: number, stops: [number, string][]): HTMLCanvas
 }
 
 interface CabinLivingDetailsCanvasProps {
+  variant: 'desktop' | 'mobile';
   deskLampOn: boolean;
   fireIntensity: number;
   isLite: boolean;
@@ -47,13 +48,13 @@ interface CabinLivingDetailsCanvasProps {
 }
 
 /**
- * Restrained Lived-In Micro-Atmosphere Layer (Layer 04b).
- * Pre-baked radial sprites keep CPU draw cost under 0.2ms/frame:
+ * Restrained Lived-In Micro-Atmosphere Layer (Layer 04b — Desktop & Mobile).
  * - Whisper-thin curling steam above foreground hot cocoa mug
- * - Gentle organic flame sway & micro-aura on the 4 existing V4 candles
+ * - Gentle organic flame sway & micro-aura on the 4 existing V4 candles/lantern
  * - Ultra-sparse warm dust motes drifting through lamplight & hearth warmth
  */
 export function CabinLivingDetailsCanvas({
+  variant,
   deskLampOn,
   fireIntensity,
   isLite,
@@ -65,14 +66,16 @@ export function CabinLivingDetailsCanvas({
   deskLampRef.current = deskLampOn;
   fireRef.current = fireIntensity;
 
+  const features = V4_SCENE_FEATURES[variant];
+
   useEffect(() => {
     const canvas = canvasRef.current;
     if (!canvas) return;
     const ctx = canvas.getContext('2d', { alpha: true });
     if (!ctx) return;
 
-    const W = isLite ? 480 : 688;
-    const H = isLite ? 268 : 384;
+    const W = variant === 'mobile' ? (isLite ? 288 : 384) : isLite ? 480 : 688;
+    const H = variant === 'mobile' ? (isLite ? 512 : 682) : isLite ? 268 : 384;
     canvas.width = W;
     canvas.height = H;
 
@@ -99,28 +102,31 @@ export function CabinLivingDetailsCanvas({
       return (seed & 0xffff) / 65535;
     };
 
+    const origin = features.cocoaSteam;
     const wispCount = isLite ? 3 : 5;
     const wisps: SteamWisp[] = Array.from({ length: wispCount }, (_, i) => {
       const life = 4.6 + rand() * 2.4;
       return {
         age: (i / wispCount) * life,
         life,
-        offsetX: (rand() - 0.5) * 0.012,
-        driftX: 0.004 + rand() * 0.011,
-        riseH: 0.068 + rand() * 0.036,
-        curlAmp: 0.004 + rand() * 0.005,
+        offsetX: (rand() - 0.5) * origin.rimWidth * 0.5,
+        driftX: origin.rimWidth * (0.16 + rand() * 0.32),
+        riseH: origin.riseH * (0.78 + rand() * 0.42),
+        curlAmp: origin.rimWidth * (0.16 + rand() * 0.2),
         curlFreq: 1.4 + rand() * 1.1,
         phase: rand() * Math.PI * 2,
-        width: 0.0045 + rand() * 0.0038,
+        width: origin.rimWidth * (0.20 + rand() * 0.16),
       };
     });
 
-    const moteCount = isLite ? 6 : 13;
+    const dz = features.dustZones;
+    const moteCount = isLite ? 6 : 12;
     const motes: DustMote[] = Array.from({ length: moteCount }, (_, i) => {
       const zone: 'hearth' | 'lamp' = i % 2 === 0 ? 'hearth' : 'lamp';
+      const box = dz[zone];
       return {
-        x: zone === 'hearth' ? 0.16 + rand() * 0.24 : 0.72 + rand() * 0.19,
-        y: zone === 'hearth' ? 0.44 + rand() * 0.34 : 0.36 + rand() * 0.24,
+        x: box.x0 + rand() * (box.x1 - box.x0),
+        y: box.y0 + rand() * (box.y1 - box.y0),
         vx: (rand() - 0.45) * 0.0032,
         vy: -(0.0012 + rand() * 0.0024),
         r: 0.65 + rand() * 0.65,
@@ -141,9 +147,9 @@ export function CabinLivingDetailsCanvas({
       ctx.clearRect(0, 0, W, H);
       ctx.globalCompositeOperation = 'screen';
 
-      // 1. Existing 4 V4 Candle Flames
-      for (let i = 0; i < V4_CANDLES_DESKTOP.length; i++) {
-        const c = V4_CANDLES_DESKTOP[i];
+      // 1. Existing V4 Candles & Mantel Lantern
+      for (let i = 0; i < features.candles.length; i++) {
+        const c = features.candles[i];
         const phase = i * 2.17 + 0.5;
         const sway = prefersReducedMotion
           ? 0
@@ -157,13 +163,13 @@ export function CabinLivingDetailsCanvas({
 
         const cx = c.x * W + sway * 0.9 * c.scale;
         const cy = c.y * H;
-        const haloR = c.haloR * H * (0.94 + breath * 0.1);
+        const haloR = c.haloR * Math.min(W, H) * (0.94 + breath * 0.1);
 
         ctx.globalAlpha = 0.52 * breath;
         ctx.drawImage(candleHaloSprite, cx - haloR, cy - haloR, haloR * 2, haloR * 2);
 
-        const fw = Math.max(1.2, 2.1 * c.scale);
-        const fh = Math.max(2.6, 5.2 * c.scale * (0.94 + breath * 0.1));
+        const fw = Math.max(1.2, 2.2 * c.scale);
+        const fh = Math.max(2.6, 5.4 * c.scale * (0.94 + breath * 0.1));
         ctx.save();
         ctx.translate(cx, cy);
         ctx.rotate(sway * 0.14);
@@ -174,7 +180,6 @@ export function CabinLivingDetailsCanvas({
 
       // 2. Foreground Hot Cocoa Mug Steam
       if (!prefersReducedMotion) {
-        const origin = V4_COCOA_STEAM_ORIGIN_DESKTOP;
         for (let i = 0; i < wisps.length; i++) {
           const w = wisps[i];
           w.age += dt;
@@ -193,12 +198,12 @@ export function CabinLivingDetailsCanvas({
                 (0.35 + t)) *
             W;
           const py = (origin.y - w.riseH * t) * H;
-          const rx = w.width * (0.75 + t * 1.95) * W;
-          const ry = w.width * (1.75 + t * 2.4) * H;
+          const rx = w.width * (0.75 + t * 1.9) * W;
+          const ry = rx * 1.65;
 
           ctx.save();
           ctx.translate(px, py);
-          ctx.rotate(Math.sin(elapsed * 0.4 + w.phase) * 0.22 + 0.14);
+          ctx.rotate(Math.sin(elapsed * 0.4 + w.phase) * 0.22 + 0.12);
           ctx.globalAlpha = alpha;
           ctx.drawImage(steamSprite, -rx, -ry, rx * 2, ry * 2);
           ctx.restore();
@@ -211,18 +216,13 @@ export function CabinLivingDetailsCanvas({
         const lampOn = deskLampRef.current;
         for (let i = 0; i < motes.length; i++) {
           const m = motes[i];
+          const box = dz[m.zone];
           m.x += (m.vx + Math.sin(elapsed * m.speed + m.phase) * 0.0014) * dt;
           m.y += m.vy * dt;
 
-          if (m.zone === 'hearth') {
-            if (m.y < 0.42) m.y = 0.78;
-            if (m.x < 0.15) m.x = 0.4;
-            if (m.x > 0.41) m.x = 0.16;
-          } else {
-            if (m.y < 0.34) m.y = 0.61;
-            if (m.x < 0.71) m.x = 0.91;
-            if (m.x > 0.92) m.x = 0.72;
-          }
+          if (m.y < box.y0) m.y = box.y1;
+          if (m.x < box.x0) m.x = box.x1;
+          if (m.x > box.x1) m.x = box.x0;
 
           const zoneVis = m.zone === 'lamp' ? (lampOn ? 1.0 : 0.0) : fireScale;
           if (zoneVis <= 0.05) continue;
@@ -268,7 +268,7 @@ export function CabinLivingDetailsCanvas({
       window.cancelAnimationFrame(rafId);
       document.removeEventListener('visibilitychange', onVisibility);
     };
-  }, [isLite, prefersReducedMotion]);
+  }, [variant, features, isLite, prefersReducedMotion]);
 
   return (
     <canvas

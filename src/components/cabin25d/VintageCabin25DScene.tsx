@@ -3,7 +3,7 @@ import type { CSSProperties } from 'react';
 import type { CabinAmbienceState, CabinViewPreset, GalleryPhoto } from '../../types';
 import { useFireAmbienceAudio } from '../../hooks/useFireAmbienceAudio';
 import { getCabin25DAssets, type Cabin25DArtRevision } from './cabin25dAssets';
-import { CABIN_25D_LAYOUTS, computeStageGeometry } from './cabin25dLayout';
+import { computeStageGeometry, getCabin25DLayout } from './cabin25dLayout';
 import { CabinFireCanvas } from './CabinFireCanvas';
 import { CabinLivingDetailsCanvas } from './CabinLivingDetailsCanvas';
 import { CabinTreeLightsCanvas } from './CabinTreeLightsCanvas';
@@ -108,7 +108,7 @@ export function VintageCabin25DScene({
   // Lock layout coordinate frame strictly to the artwork currently rendered (prevents any seam or drift!)
   const layoutVariant: 'desktop' | 'mobile' =
     requestedVariant === 'mobile' && assets.hasDedicatedMobileArt ? 'mobile' : 'desktop';
-  const layout = CABIN_25D_LAYOUTS[layoutVariant];
+  const layout = getCabin25DLayout(layoutVariant, artRevision);
   const baseSrc = isLite ? assets.baseLite : assets.baseFull;
 
   const allowParallax = ambience.parallaxEnabled && !isLite && !prefersReducedMotion;
@@ -339,10 +339,11 @@ export function VintageCabin25DScene({
           </div>
 
           {/* =================================================================
-              LAYER 02b — ORGANIC PROCEDURAL WOOD FIRE, EMBERS & SPARKS (V4)
+              LAYER 02b — ORGANIC PROCEDURAL WOOD FIRE, EMBERS & SPARKS (V4 Desktop & Mobile)
              ================================================================= */}
           {isV4 && (
             <CabinFireCanvas
+              variant={layoutVariant}
               intensity={ambience.fireIntensity}
               lightBounceRef={lightBounceRef}
               isLite={isLite}
@@ -351,10 +352,11 @@ export function VintageCabin25DScene({
           )}
 
           {/* =================================================================
-              LAYER 03 — AUTHENTIC EXTRACTED V4 CHRISTMAS TREE FAIRY LIGHTS (118 Bulbs)
+              LAYER 03 — AUTHENTIC EXTRACTED V4 CHRISTMAS TREE FAIRY LIGHTS
              ================================================================= */}
           {isV4 && (
             <CabinTreeLightsCanvas
+              variant={layoutVariant}
               brightness={ambience.treeLightBrightness}
               mode={ambience.treeLightsMode}
               isLite={isLite}
@@ -373,7 +375,7 @@ export function VintageCabin25DScene({
             style={{ '--fire-glow': String(0.3 + fireLevelNorm * 0.5) } as CSSProperties}
             aria-hidden="true"
           >
-            {/* 1. Localized breathing warm firelight bounce onto stone arch, hearthstone & nearby rug */}
+            {/* 1. Localized breathing warm firelight bounce onto stone arch, hearthstone & nearby armchair/rug */}
             <div
               className="absolute inset-0"
               style={{
@@ -382,7 +384,7 @@ export function VintageCabin25DScene({
                 background:
                   layoutVariant === 'desktop'
                     ? 'radial-gradient(ellipse 17% 22% at 30.5% 66%, rgba(242, 146, 62, 0.68) 0%, rgba(224, 114, 38, 0.22) 52%, transparent 82%), radial-gradient(ellipse 15% 18% at 21.5% 68%, rgba(244, 152, 66, 0.50) 0%, rgba(215, 108, 36, 0.14) 55%, transparent 84%), radial-gradient(ellipse 19% 13% at 36.5% 79%, rgba(236, 134, 54, 0.42) 0%, transparent 78%)'
-                    : 'radial-gradient(ellipse 42% 24% at 15% 58%, rgba(232, 155, 79, 0.65) 0%, rgba(232, 155, 79, 0.18) 52%, transparent 80%)',
+                    : 'radial-gradient(ellipse 34% 18% at 24% 53%, rgba(242, 146, 62, 0.64) 0%, rgba(224, 114, 38, 0.20) 52%, transparent 82%), radial-gradient(ellipse 32% 14% at 18% 64%, rgba(236, 134, 54, 0.44) 0%, transparent 78%)',
               }}
             />
 
@@ -393,7 +395,9 @@ export function VintageCabin25DScene({
                 style={{
                   opacity: Math.max(0, (0.48 - fireLevelNorm) / 0.48) * 0.44,
                   background:
-                    'radial-gradient(ellipse 25% 28% at 27.5% 66%, rgba(16, 10, 8, 0.72) 0%, rgba(16, 10, 8, 0.28) 56%, transparent 85%)',
+                    layoutVariant === 'desktop'
+                      ? 'radial-gradient(ellipse 25% 28% at 27.5% 66%, rgba(16, 10, 8, 0.72) 0%, rgba(16, 10, 8, 0.28) 56%, transparent 85%)'
+                      : 'radial-gradient(ellipse 38% 22% at 12% 53%, rgba(16, 10, 8, 0.72) 0%, rgba(16, 10, 8, 0.28) 56%, transparent 85%)',
                 }}
               />
             )}
@@ -405,7 +409,9 @@ export function VintageCabin25DScene({
                 opacity: isAurora ? 0.22 : 0.06,
                 mixBlendMode: 'screen',
                 background:
-                  'radial-gradient(ellipse 18% 28% at 91% 34%, rgba(92, 198, 178, 0.36) 0%, rgba(84, 142, 206, 0.12) 56%, transparent 82%)',
+                  layoutVariant === 'desktop'
+                    ? 'radial-gradient(ellipse 18% 28% at 91% 34%, rgba(92, 198, 178, 0.36) 0%, rgba(84, 142, 206, 0.12) 56%, transparent 82%)'
+                    : 'radial-gradient(ellipse 26% 24% at 86% 29%, rgba(92, 198, 178, 0.36) 0%, rgba(84, 142, 206, 0.12) 56%, transparent 82%)',
               }}
             />
 
@@ -417,7 +423,7 @@ export function VintageCabin25DScene({
                 background:
                   layoutVariant === 'desktop'
                     ? 'radial-gradient(ellipse 21% 29% at 85% 54%, rgba(10, 14, 24, 0.84) 0%, rgba(10, 14, 24, 0.38) 55%, transparent 86%)'
-                    : 'radial-gradient(ellipse 26% 24% at 86% 56%, rgba(10, 15, 28, 0.82) 0%, rgba(10, 15, 28, 0.35) 55%, transparent 85%)',
+                    : 'radial-gradient(ellipse 28% 20% at 87% 44%, rgba(10, 14, 24, 0.84) 0%, rgba(10, 14, 24, 0.38) 55%, transparent 86%)',
               }}
             />
           </div>
@@ -427,6 +433,7 @@ export function VintageCabin25DScene({
              ================================================================= */}
           {isV4 && (
             <CabinLivingDetailsCanvas
+              variant={layoutVariant}
               deskLampOn={ambience.deskLampOn}
               fireIntensity={ambience.fireIntensity}
               isLite={isLite}

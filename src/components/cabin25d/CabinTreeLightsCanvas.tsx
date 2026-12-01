@@ -1,48 +1,5 @@
 import { useEffect, useRef } from 'react';
-import { V4_STAR_TOPPER_DESKTOP, V4_TREE_BULBS_DESKTOP } from './v4SceneFeatures';
-
-const TREE_X0 = 0.380;
-const TREE_Y0 = 0.045;
-const TREE_X1 = 0.690;
-const TREE_Y1 = 0.745;
-const TREE_W = TREE_X1 - TREE_X0;
-const TREE_H = TREE_Y1 - TREE_Y0;
-
-interface BulbAnimationSeed {
-  x: number;
-  y: number;
-  r: number;
-  strength: number;
-  warmth: number;
-  phase1: number;
-  phase2: number;
-  speed1: number;
-  speed2: number;
-  twinkleDepth: number;
-}
-
-const BULB_SEEDS: BulbAnimationSeed[] = V4_TREE_BULBS_DESKTOP.map((b, i) => {
-  const s1 = Math.sin(i * 19.13 + 0.7) * 43758.5453;
-  const r1 = s1 - Math.floor(s1);
-  const s2 = Math.sin(i * 41.71 + 2.3) * 29183.1731;
-  const r2 = s2 - Math.floor(s2);
-  const s3 = Math.cos(i * 13.37 + 1.1) * 19283.713;
-  const r3 = s3 - Math.floor(s3);
-  const twinkleDepth = r3 < 0.3 ? 0.42 + r1 * 0.24 : 0.14 + r1 * 0.18;
-
-  return {
-    x: b.x,
-    y: b.y,
-    r: b.r,
-    strength: b.s,
-    warmth: b.w,
-    phase1: r1 * Math.PI * 2,
-    phase2: r2 * Math.PI * 2,
-    speed1: 0.72 + r1 * 1.15,
-    speed2: 1.55 + r2 * 1.45,
-    twinkleDepth,
-  };
-});
+import { V4_SCENE_FEATURES } from './v4SceneFeatures';
 
 function createSprite(size: number, stops: [number, string][]): HTMLCanvasElement {
   const c = document.createElement('canvas');
@@ -60,6 +17,7 @@ function createSprite(size: number, stops: [number, string][]): HTMLCanvasElemen
 }
 
 interface CabinTreeLightsCanvasProps {
+  variant: 'desktop' | 'mobile';
   brightness: number;
   mode: 'twinkle' | 'steady';
   isLite: boolean;
@@ -67,11 +25,12 @@ interface CabinTreeLightsCanvasProps {
 }
 
 /**
- * Authentic V4 Christmas Tree Fairy Lights Layer (Layer 03).
- * - Animates ONLY the 118 real warm-white bulb positions extracted directly from V4.
+ * Authentic V4 Christmas Tree Fairy Lights Layer (Layer 03 — Desktop 118 bulbs & Mobile 67 bulbs).
+ * - Animates ONLY real warm-white bulb coordinates extracted directly from each V4 master.
  * - Uses pre-baked radial glow & pine-shadow sprites (0 gradient allocations/frame -> < 0.3ms CPU!).
  */
 export function CabinTreeLightsCanvas({
+  variant,
   brightness,
   mode,
   isLite,
@@ -83,18 +42,22 @@ export function CabinTreeLightsCanvas({
   brightnessRef.current = brightness;
   modeRef.current = mode;
 
+  const features = V4_SCENE_FEATURES[variant];
+  const { x0: treeX0, y0: treeY0, x1: treeX1, y1: treeY1 } = features.treeCrop;
+  const treeW = treeX1 - treeX0;
+  const treeH = treeY1 - treeY0;
+
   useEffect(() => {
     const canvas = canvasRef.current;
     if (!canvas) return;
     const ctx = canvas.getContext('2d', { alpha: true });
     if (!ctx) return;
 
-    const canvasW = isLite ? 260 : 384;
-    const canvasH = isLite ? 328 : 486;
+    const canvasW = isLite ? 220 : variant === 'mobile' ? 280 : 384;
+    const canvasH = isLite ? 280 : variant === 'mobile' ? 420 : 486;
     canvas.width = canvasW;
     canvas.height = canvasH;
 
-    // Pre-baked sprites eliminate 236 createRadialGradient calls per frame!
     const dimSprite = createSprite(32, [
       [0, 'rgba(18, 22, 14, 0.94)'],
       [0.55, 'rgba(18, 22, 14, 0.45)'],
@@ -118,26 +81,39 @@ export function CabinTreeLightsCanvas({
       [1, 'rgba(255, 212, 132, 0)'],
     ]);
 
-    const toLocalX = (nx: number) => ((nx - TREE_X0) / TREE_W) * canvasW;
-    const toLocalY = (ny: number) => ((ny - TREE_Y0) / TREE_H) * canvasH;
+    const toLocalX = (nx: number) => ((nx - treeX0) / treeW) * canvasW;
+    const toLocalY = (ny: number) => ((ny - treeY0) / treeH) * canvasH;
 
-    const prepared = BULB_SEEDS.map((b) => {
+    const prepared = features.treeBulbs.map((b, i) => {
+      const s1 = Math.sin(i * 19.13 + 0.7) * 43758.5453;
+      const r1 = s1 - Math.floor(s1);
+      const s2 = Math.sin(i * 41.71 + 2.3) * 29183.1731;
+      const r2 = s2 - Math.floor(s2);
+      const s3 = Math.cos(i * 13.37 + 1.1) * 19283.713;
+      const r3 = s3 - Math.floor(s3);
+      const twinkleDepth = r3 < 0.3 ? 0.42 + r1 * 0.24 : 0.14 + r1 * 0.18;
+
       const lx = toLocalX(b.x);
       const ly = toLocalY(b.y);
-      const coreR = Math.max(1.1, (b.r / TREE_H) * canvasH * 1.04);
+      const coreR = Math.max(1.15, (b.r / treeH) * canvasH * 1.05);
       const haloR = coreR * 3.15;
       return {
-        ...b,
         lx,
         ly,
-        coreR,
         haloR,
-        sprite: b.warmth > 0.52 ? goldSprite : ivorySprite,
+        strength: b.s,
+        phase1: r1 * Math.PI * 2,
+        phase2: r2 * Math.PI * 2,
+        speed1: 0.72 + r1 * 1.15,
+        speed2: 1.55 + r2 * 1.45,
+        twinkleDepth,
+        sprite: b.w > 0.52 ? goldSprite : ivorySprite,
       };
     });
 
-    const starX = toLocalX(V4_STAR_TOPPER_DESKTOP.x);
-    const starY = toLocalY(V4_STAR_TOPPER_DESKTOP.y);
+    const star = features.starTopper;
+    const starX = star ? toLocalX(star.x) : 0;
+    const starY = star ? toLocalY(star.y) : 0;
     const starR = canvasW * 0.068;
 
     let rafId = 0;
@@ -156,7 +132,6 @@ export function CabinTreeLightsCanvas({
       const dimAmount = Math.max(0, (0.64 - bright) / 0.64);
       const glowGain = Math.max(0, Math.min(1.2, (bright - 0.14) / 0.86));
 
-      // Pass 1: Local pine-shadow attenuation on dipped/dimmed bulbs
       ctx.globalCompositeOperation = 'source-over';
       for (let i = 0; i < prepared.length; i++) {
         const b = prepared[i];
@@ -177,7 +152,6 @@ export function CabinTreeLightsCanvas({
         }
       }
 
-      // Pass 2: Restrained warm incandescent twinkle highlights
       if (glowGain > 0.02) {
         ctx.globalCompositeOperation = 'screen';
         for (let i = 0; i < prepared.length; i++) {
@@ -197,11 +171,13 @@ export function CabinTreeLightsCanvas({
           ctx.drawImage(b.sprite, b.lx - hr, b.ly - hr, hr * 2, hr * 2);
         }
 
-        const starBreath = isTwinkle ? 0.78 + 0.22 * Math.sin(elapsed * 0.95) : 0.85;
-        const starAlpha = glowGain * 0.24 * starBreath;
-        if (starAlpha > 0.02) {
-          ctx.globalAlpha = starAlpha;
-          ctx.drawImage(starSprite, starX - starR, starY - starR, starR * 2, starR * 2);
+        if (star) {
+          const starBreath = isTwinkle ? 0.78 + 0.22 * Math.sin(elapsed * 0.95) : 0.85;
+          const starAlpha = glowGain * 0.24 * starBreath;
+          if (starAlpha > 0.02) {
+            ctx.globalAlpha = starAlpha;
+            ctx.drawImage(starSprite, starX - starR, starY - starR, starR * 2, starR * 2);
+          }
         }
       }
 
@@ -234,7 +210,7 @@ export function CabinTreeLightsCanvas({
       window.cancelAnimationFrame(rafId);
       document.removeEventListener('visibilitychange', onVisibility);
     };
-  }, [isLite, prefersReducedMotion]);
+  }, [variant, features, treeX0, treeY0, treeW, treeH, isLite, prefersReducedMotion]);
 
   return (
     <canvas
@@ -243,10 +219,10 @@ export function CabinTreeLightsCanvas({
       data-layer="03-tree-fairy-lights"
       className="absolute pointer-events-none"
       style={{
-        left: `${(TREE_X0 * 100).toFixed(3)}%`,
-        top: `${(TREE_Y0 * 100).toFixed(3)}%`,
-        width: `${(TREE_W * 100).toFixed(3)}%`,
-        height: `${(TREE_H * 100).toFixed(3)}%`,
+        left: `${(treeX0 * 100).toFixed(3)}%`,
+        top: `${(treeY0 * 100).toFixed(3)}%`,
+        width: `${(treeW * 100).toFixed(3)}%`,
+        height: `${(treeH * 100).toFixed(3)}%`,
       }}
     />
   );
