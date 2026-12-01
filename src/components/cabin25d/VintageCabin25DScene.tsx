@@ -167,23 +167,26 @@ export function VintageCabin25DScene({
       const g = stageGeomRef.current;
       if (!g) return;
 
-      // Subtle, restrained depth parallax (calm editorial photography feel, never dizzy!)
-      const midX = -cur.nx * g.maxParallaxX * 0.85;
-      const midY = -cur.ny * g.maxParallaxY * 0.85;
+      // Snap subtle parallax onto physical device pixels so crisp HD textures never soften mid-motion!
+      const dpr = Math.min(3, Math.max(1, window.devicePixelRatio || 1));
+      const snapPx = (v: number) => Math.round(v * dpr) / dpr;
+
+      const midX = snapPx(-cur.nx * g.maxParallaxX * 0.85);
+      const midY = snapPx(-cur.ny * g.maxParallaxY * 0.85);
 
       if (stageRef.current) {
-        stageRef.current.style.setProperty('--px', `${midX.toFixed(2)}px`);
-        stageRef.current.style.setProperty('--py', `${midY.toFixed(2)}px`);
+        stageRef.current.style.setProperty('--px', `${midX}px`);
+        stageRef.current.style.setProperty('--py', `${midY}px`);
       }
       if (outdoorGroupRef.current) {
-        const farCounterX = cur.nx * Math.min(6.5, g.maxParallaxX * 0.48);
-        const farCounterY = cur.ny * Math.min(4.2, g.maxParallaxY * 0.44);
-        outdoorGroupRef.current.style.transform = `translate3d(${farCounterX.toFixed(2)}px, ${farCounterY.toFixed(2)}px, 0) scale(1.065)`;
+        const farCounterX = snapPx(cur.nx * Math.min(6.5, g.maxParallaxX * 0.48));
+        const farCounterY = snapPx(cur.ny * Math.min(4.2, g.maxParallaxY * 0.44));
+        outdoorGroupRef.current.style.transform = `translate3d(${farCounterX}px, ${farCounterY}px, 0) scale(1.065)`;
       }
       if (fgParallaxRef.current) {
-        const fgExtraX = -cur.nx * Math.min(10, g.maxParallaxX * 0.68);
-        const fgExtraY = -cur.ny * Math.min(6, g.maxParallaxY * 0.6);
-        fgParallaxRef.current.style.transform = `translate3d(${fgExtraX.toFixed(2)}px, ${fgExtraY.toFixed(2)}px, 0)`;
+        const fgExtraX = snapPx(-cur.nx * Math.min(10, g.maxParallaxX * 0.68));
+        const fgExtraY = snapPx(-cur.ny * Math.min(6, g.maxParallaxY * 0.6));
+        fgParallaxRef.current.style.transform = `translate3d(${fgExtraX}px, ${fgExtraY}px, 0)`;
       }
     };
 
@@ -239,26 +242,29 @@ export function VintageCabin25DScene({
       data-window-backdrop={ambience.windowBackdrop}
     >
       {/* LOCKED-ASPECT 2.5D SCENE STAGE
-          Every static & dynamic layer shares this exact coordinate box — zero drift on zoom, resize or parallax! */}
+          Avoids permanent nested will-change bitmap caching so Chrome/Safari rasterize HD WebPs at full native Retina DPI! */}
       <div
-        className="absolute left-1/2 top-1/2 will-change-transform"
+        className="absolute left-1/2 top-1/2"
         style={{
           width: `${geom.stageW}px`,
           height: `${geom.stageH}px`,
           marginLeft: `${-geom.stageW * 0.5}px`,
           marginTop: `${-geom.stageH * 0.5}px`,
-          transform: `translate3d(${geom.tx.toFixed(1)}px, ${geom.ty.toFixed(1)}px, 0) scale(${geom.scale.toFixed(4)})`,
+          transform:
+            geom.scale === 1 && Math.abs(geom.tx) < 0.5 && Math.abs(geom.ty) < 0.5
+              ? 'none'
+              : `translate3d(${Math.round(geom.tx)}px, ${Math.round(geom.ty)}px, 0) scale(${geom.scale.toFixed(4)})`,
           transition: prefersReducedMotion
             ? 'none'
             : 'transform 820ms cubic-bezier(0.22, 1, 0.36, 1)',
         }}
       >
-        {/* Inner parallax carrier driven via CSS custom properties (zero React re-renders) */}
+        {/* Inner parallax carrier driven via CSS custom properties (only promoted when parallax is active) */}
         <div
           ref={stageRef}
-          className="relative w-full h-full will-change-transform"
+          className="relative w-full h-full"
           style={{
-            transform: 'translate3d(var(--px, 0px), var(--py, 0px), 0)',
+            transform: allowParallax ? 'translate3d(var(--px, 0px), var(--py, 0px), 0)' : 'none',
           }}
         >
           {/* =================================================================

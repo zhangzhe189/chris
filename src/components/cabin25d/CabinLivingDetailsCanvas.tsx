@@ -74,8 +74,8 @@ export function CabinLivingDetailsCanvas({
     const ctx = canvas.getContext('2d', { alpha: true });
     if (!ctx) return;
 
-    const W = variant === 'mobile' ? (isLite ? 288 : 384) : isLite ? 480 : 688;
-    const H = variant === 'mobile' ? (isLite ? 512 : 682) : isLite ? 268 : 384;
+    const W = variant === 'mobile' ? (isLite ? 288 : 540) : isLite ? 480 : 960;
+    const H = variant === 'mobile' ? (isLite ? 512 : 960) : isLite ? 268 : 536;
     canvas.width = W;
     canvas.height = H;
 

@@ -1,6 +1,16 @@
 {
-  "revision": "v4-natural-lived-in",
+  "revision": "v4-natural-lived-in-hd",
   "nativeSizes": {
+    "desktop": [
+      2408,
+      1344
+    ],
+    "mobile": [
+      1152,
+      2048
+    ]
+  },
+  "sourceSizes": {
     "desktop": [
       1376,
       768
@@ -8,6 +18,10 @@
     "mobile": [
       576,
       1024
+    ],
+    "aurora": [
+      896,
+      1200
     ]
   },
   "hasDedicatedMobileArt": true,
@@ -31,16 +45,16 @@
     ]
   },
   "filesKB": {
-    "cabin_desktop_base.webp": 217.2,
-    "cabin_desktop_lite.webp": 87.2,
-    "cabin_desktop_mullions.webp": 17.9,
-    "outdoor_moonlit_vista.webp": 15.0,
-    "outdoor_aurora_vista.webp": 91.2,
-    "cabin_mobile_base.webp": 160.6,
-    "cabin_mobile_lite.webp": 58.8,
-    "cabin_mobile_mullions.webp": 14.0,
-    "outdoor_mobile_moonlit.webp": 7.8
+    "cabin_desktop_base.webp": 955.2,
+    "cabin_desktop_lite.webp": 266.8,
+    "cabin_desktop_mullions.webp": 86.1,
+    "outdoor_moonlit_vista.webp": 56.8,
+    "outdoor_aurora_vista.webp": 437.3,
+    "cabin_mobile_base.webp": 763.9,
+    "cabin_mobile_lite.webp": 246.7,
+    "cabin_mobile_mullions.webp": 77.6,
+    "outdoor_mobile_moonlit.webp": 35.0
   },
-  "totalDesktopActiveKB": 250.1,
-  "totalMobileActiveKB": 182.4
+  "totalDesktopActiveKB": 1098.1,
+  "totalMobileActiveKB": 876.5
 }

@@ -124,8 +124,8 @@ export function CabinFireCanvas({
     const ctx = canvas.getContext('2d', { alpha: true });
     if (!ctx) return;
 
-    const canvasW = isLite ? 176 : 244;
-    const canvasH = isLite ? 186 : 258;
+    const canvasW = isLite ? 176 : 300;
+    const canvasH = isLite ? 186 : 316;
     canvas.width = canvasW;
     canvas.height = canvasH;
 

@@ -14,8 +14,8 @@ import type { Cabin25DVariantLayout, CabinStoryContent } from './types';
 export const CABIN_25D_LAYOUTS: Record<'desktop' | 'mobile', Cabin25DVariantLayout> = {
   desktop: {
     variant: 'desktop',
-    width: 1376,
-    height: 768,
+    width: 2408,
+    height: 1344,
     windowCrop: { x0: 0.78, y0: 0.0, x1: 1.0, y1: 0.58 },
     // Strictly inside V4 right window timber header, curtain curve, sloping sill & right jamb
     windowApertureClipPath: 'polygon(27% 7%, 56% 0%, 94% 0%, 94% 95%, 15% 90%, 15% 58%, 22% 28%)',
@@ -219,8 +219,8 @@ export const CABIN_25D_LAYOUTS: Record<'desktop' | 'mobile', Cabin25DVariantLayo
 
 export const CABIN_25D_V4_MOBILE_LAYOUT: Cabin25DVariantLayout = {
   variant: 'mobile',
-  width: 576,
-  height: 1024,
+  width: 1152,
+  height: 2048,
   windowCrop: { x0: 0.73, y0: 0.09, x1: 1.0, y1: 0.48 },
   // Strictly inside V4 mobile arched wooden window frame, emerald curtains & snow sill
   windowApertureClipPath: 'polygon(15% 13%, 42% 6%, 72% 4%, 81% 8%, 95% 92%, 13% 92%)',
@@ -394,6 +394,9 @@ export function computeStageGeometry(
     baseH = safeVH * overscan;
     baseW = baseH * artAspect;
   }
+  // Snap stage box to even integer CSS pixels so centered half-offsets never trigger subpixel image blur!
+  baseW = Math.ceil(baseW / 2) * 2;
+  baseH = Math.ceil(baseH / 2) * 2;
 
   const preset = layout.focusPresets[viewPreset] ?? layout.focusPresets.overview;
   // When a portrait mobile viewport renders a landscape 16:9 stage (e.g. V4 awaiting dedicated 9:16 art),

@@ -53,8 +53,8 @@ export function CabinTreeLightsCanvas({
     const ctx = canvas.getContext('2d', { alpha: true });
     if (!ctx) return;
 
-    const canvasW = isLite ? 220 : variant === 'mobile' ? 280 : 384;
-    const canvasH = isLite ? 280 : variant === 'mobile' ? 420 : 486;
+    const canvasW = isLite ? 220 : variant === 'mobile' ? 420 : 560;
+    const canvasH = isLite ? 280 : variant === 'mobile' ? 630 : 708;
     canvas.width = canvasW;
     canvas.height = canvasH;
 

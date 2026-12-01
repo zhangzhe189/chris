@@ -66,8 +66,8 @@ export function CabinWindowCanvas({
     const ctx = canvas.getContext('2d', { alpha: true });
     if (!ctx) return;
 
-    const W = isLite ? 180 : 256;
-    const H = isLite ? 260 : 372;
+    const W = isLite ? 180 : 360;
+    const H = isLite ? 260 : 524;
     canvas.width = W;
     canvas.height = H;
 
