@@ -58,6 +58,12 @@ const VintageCabinSpatialV2Scene = lazy(() =>
   }))
 );
 
+const VintageCabinGaussianScene = lazy(() =>
+  import('./components/cabin25d/VintageCabinGaussianScene').then((m) => ({
+    default: m.VintageCabinGaussianScene,
+  }))
+);
+
 function detectLiteMode(): boolean {
   if (typeof window === 'undefined') return false;
   return new URLSearchParams(window.location.search).has('lite');
@@ -74,6 +80,9 @@ function detectCabinEngineMode(): CabinEngineMode {
   const engine = params.get('cabinEngine');
   if (engine === '3d' || params.get('cabinDebug') === 'tree') {
     return '3d';
+  }
+  if (engine === 'gaussian') {
+    return 'gaussian';
   }
   if (engine === 'spatial-v2' || params.get('cabinSpatial') === '2') {
     return 'spatial-v2';
@@ -598,6 +607,17 @@ export function App() {
                 ambience={cabinAmbience}
                 viewPreset={cabinView}
                 resetViewNonce={cabinResetViewNonce}
+                isLite={isLite}
+              />
+            ) : cabinEngine === 'gaussian' ? (
+              <VintageCabinGaussianScene
+                photos={galleryPhotos}
+                ambience={cabinAmbience}
+                onAmbiencePatch={handleCabinAmbiencePatch}
+                viewPreset={cabinView}
+                onSelectViewPreset={handleSelectCabinView}
+                resetViewNonce={cabinResetViewNonce}
+                showHotspots={showCabinHotspots}
                 isLite={isLite}
               />
             ) : cabinEngine === 'spatial-v2' ? (

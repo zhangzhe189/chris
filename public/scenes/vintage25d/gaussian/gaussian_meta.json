@@ -1,0 +1,29 @@
+{
+  "model": "apple/ml-sharp (sharp_2572gikvuh.pt)",
+  "device": "cpu",
+  "inputSize": [
+    1376,
+    768
+  ],
+  "focalLengthPx": 1092.633,
+  "fovYDeg": 38.728,
+  "numGaussians": 1179648,
+  "loadSeconds": 10.48,
+  "inferenceSeconds": 71.06,
+  "savePlySeconds": 2.55,
+  "plySizeMB": 63,
+  "zQuantilesMeters": {
+    "p02": 1.997,
+    "p10": 2.596,
+    "p25": 3.145,
+    "p50": 3.835,
+    "p75": 4.861,
+    "p90": 5.618,
+    "p98": 8.32
+  },
+  "xMedian": 0.003,
+  "yMedian": 0.004,
+  "spzSizeMB": 16.01,
+  "transcodeSpzMs": 1524,
+  "assetPath": "./scenes/vintage25d/gaussian/cabin_v4_sharp.spz"
+}

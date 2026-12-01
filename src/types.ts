@@ -21,8 +21,8 @@ export interface AppearanceCapabilities {
   supportsStarlightSettings: boolean;
 }
 
-/** Vintage Cabin render engine: default photorealistic 2.5D layered scene, desktop spatial MVE (`?cabinEngine=spatial`), desktop Spatial V2 hybrid refinement (`?cabinEngine=spatial-v2`), or legacy 3D fallback (`?cabinEngine=3d`) */
-export type CabinEngineMode = '2.5d' | 'spatial' | 'spatial-v2' | '3d';
+/** Vintage Cabin render engine: default photorealistic 2.5D layered scene, desktop spatial MVE (`?cabinEngine=spatial`), desktop Spatial V2 hybrid refinement (`?cabinEngine=spatial-v2`), Apple SHARP 3DGS experiment (`?cabinEngine=gaussian`), or legacy 3D fallback (`?cabinEngine=3d`) */
+export type CabinEngineMode = '2.5d' | 'spatial' | 'spatial-v2' | 'gaussian' | '3d';
 
 /** Vintage Cabin cinematic viewpoints (Overview + focused Tree / Fireplace / Memories views) */
 export type CabinViewPreset = 'overview' | 'tree' | 'fireplace' | 'memories';
