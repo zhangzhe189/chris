@@ -1,0 +1,787 @@
+import { useEffect, useRef, useState } from 'react';
+import type { RefObject } from 'react';
+import { Camera, ChevronDown, ChevronUp, Hand, RotateCcw, X } from 'lucide-react';
+import { CabinGestureClassifier } from './cabinGestureClassifier';
+import type {
+  CabinGestureFrame,
+  CabinGestureKind,
+  CabinGestureStage,
+  HandLandmark21,
+} from './cabinGestureTypes';
+
+interface HandsResults {
+  multiHandLandmarks?: HandLandmark21[][];
+}
+
+interface MediaPipeHandsInstance {
+  setOptions(options: {
+    maxNumHands: number;
+    modelComplexity: number;
+    minDetectionConfidence: number;
+    minTrackingConfidence: number;
+    selfieMode?: boolean;
+  }): void;
+  initialize?: () => Promise<void>;
+  onResults(cb: (results: HandsResults) => void): void;
+  send(input: { image: HTMLVideoElement | HTMLCanvasElement }): Promise<void>;
+  close(): Promise<void> | void;
+}
+
+const HAND_CONNECTIONS: ReadonlyArray<readonly [number, number]> = [
+  [0, 1], [1, 2], [2, 3], [3, 4],
+  [0, 5], [5, 6], [6, 7], [7, 8],
+  [5, 9], [9, 10], [10, 11], [11, 12],
+  [9, 13], [13, 14], [14, 15], [15, 16],
+  [13, 17], [17, 18], [18, 19], [19, 20],
+  [0, 17],
+];
+
+const FINGERTIP_INDICES = new Set([4, 8, 12, 16, 20]);
+
+const GESTURE_STATUS_META: Record<
+  CabinGestureKind,
+  { zh: string; mobileZh: string; shortEn: string; dotColor: string }
+> = {
+  IDLE: {
+    zh: '等待手部进入画面',
+    mobileZh: '等待手部入画',
+    shortEn: 'READY',
+    dotColor: 'rgba(244, 235, 220, 0.42)',
+  },
+  POINT: { zh: '食指指向 · 探索物件', mobileZh: '食指指向', shortEn: 'POINT', dotColor: '#FFF6E3' },
+  PINCH: { zh: '轻捏点击 · 触发互动', mobileZh: '轻捏触发', shortEn: 'PINCH', dotColor: '#E5C380' },
+  OPEN_PALM: {
+    zh: '张开手掌 · 移动镜头',
+    mobileZh: '张掌移镜',
+    shortEn: 'PALM',
+    dotColor: '#D4A86A',
+  },
+  FIST: { zh: '握拳暂停 · 停止控制', mobileZh: '握拳暂停', shortEn: 'FIST', dotColor: '#A9B59F' },
+};
+
+function resolveMediaPipeAsset(file: string): string {
+  try {
+    return new URL(`mediapipe/hands/${file}`, document.baseURI).href;
+  } catch {
+    return `./mediapipe/hands/${file}`;
+  }
+}
+
+function isMobileDevice(): boolean {
+  if (typeof navigator === 'undefined') return false;
+  return /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent);
+}
+
+function isWeChatBrowser(): boolean {
+  if (typeof navigator === 'undefined') return false;
+  return /MicroMessenger/i.test(navigator.userAgent);
+}
+
+function loadHandsScriptOnce(src: string): Promise<void> {
+  return new Promise((resolve, reject) => {
+    if (window.Hands) {
+      resolve();
+      return;
+    }
+    const existing = document.querySelector('script[data-mp-hands="1"]') as HTMLScriptElement | null;
+    if (existing) {
+      existing.addEventListener('load', () => resolve(), { once: true });
+      existing.addEventListener('error', () => reject(new Error('本地手势脚本加载失败')), {
+        once: true,
+      });
+      return;
+    }
+    const script = document.createElement('script');
+    script.src = src;
+    script.async = true;
+    script.dataset.mpHands = '1';
+    script.onload = () => resolve();
+    script.onerror = () => reject(new Error('本地手势脚本加载失败'));
+    document.body.appendChild(script);
+  });
+}
+
+function waitForVideoReady(video: HTMLVideoElement, timeoutMs = 6000): Promise<void> {
+  return new Promise((resolve, reject) => {
+    if (video.videoWidth > 0 && video.videoHeight > 0 && video.readyState >= 2) {
+      resolve();
+      return;
+    }
+    const deadline = performance.now() + timeoutMs;
+    const cleanup = () => {
+      if (timer !== null) window.clearTimeout(timer);
+      video.removeEventListener('loadeddata', check);
+      video.removeEventListener('loadedmetadata', check);
+    };
+    const check = () => {
+      if (video.videoWidth > 0 && video.videoHeight > 0 && video.readyState >= 2) {
+        cleanup();
+        resolve();
+        return;
+      }
+      if (performance.now() > deadline) {
+        cleanup();
+        reject(new Error('摄像头画面初始化超时'));
+        return;
+      }
+      timer = window.setTimeout(check, 60);
+    };
+    let timer: number | null = window.setTimeout(check, 60);
+    video.addEventListener('loadeddata', check);
+    video.addEventListener('loadedmetadata', check);
+  });
+}
+
+async function openFrontCamera(mobile: boolean): Promise<MediaStream> {
+  if (!navigator.mediaDevices?.getUserMedia) {
+    if (isWeChatBrowser()) {
+      throw new Error('微信内置浏览器暂不支持摄像头，请使用系统浏览器打开');
+    }
+    throw new Error('当前浏览器不支持摄像头访问（需 HTTPS 或本地环境）');
+  }
+
+  const attempts: MediaStreamConstraints[] = [
+    {
+      video: {
+        facingMode: { ideal: 'user' },
+        width: { ideal: mobile ? 480 : 640 },
+        height: { ideal: mobile ? 360 : 480 },
+      },
+      audio: false,
+    },
+    { video: { facingMode: 'user' }, audio: false },
+    { video: true, audio: false },
+  ];
+
+  let lastErr: unknown;
+  for (const constraints of attempts) {
+    try {
+      return await navigator.mediaDevices.getUserMedia(constraints);
+    } catch (err) {
+      lastErr = err;
+      if (err instanceof DOMException && (err.name === 'NotAllowedError' || err.name === 'SecurityError')) {
+        throw err;
+      }
+    }
+  }
+  throw lastErr ?? new Error('无法打开摄像头');
+}
+
+interface CabinGestureOverlayProps {
+  gestureFrameRef: RefObject<CabinGestureFrame>;
+  interactionLocked: boolean;
+  onClose: () => void;
+}
+
+/**
+ * Vintage Noel — Local Browser MediaPipe Hands Controller & Editorial Overlay
+ *
+ * - Runs MediaPipe Hand Landmarker (`@mediapipe/hands` local WASM + TFLite) on an
+ *   independent `setTimeout` schedule decoupled from Three.js's 60fps render loop.
+ * - Renders a warm, understated top-right mirrored camera preview with status & close button.
+ * - Renders a minimalist warm-white glowing orb cursor for POINT / PINCH with zero gamer clutter.
+ * - Completely releases every MediaStreamTrack & WASM instance when disabled or unmounted.
+ */
+export function CabinGestureOverlay({
+  gestureFrameRef,
+  interactionLocked,
+  onClose,
+}: CabinGestureOverlayProps) {
+  const videoRef = useRef<HTMLVideoElement | null>(null);
+  const skeletonCanvasRef = useRef<HTMLCanvasElement | null>(null);
+  const cursorWrapRef = useRef<HTMLDivElement | null>(null);
+  const cursorCoreRef = useRef<HTMLDivElement | null>(null);
+  const cursorHaloRef = useRef<HTMLDivElement | null>(null);
+  const cursorRippleRef = useRef<HTMLDivElement | null>(null);
+  const interactionLockedRef = useRef(interactionLocked);
+  interactionLockedRef.current = interactionLocked;
+
+  const [stage, setStage] = useState<CabinGestureStage>('camera');
+  const [errorText, setErrorText] = useState('摄像头不可用');
+  const [gesture, setGesture] = useState<CabinGestureKind>('IDLE');
+  const [previewExpanded, setPreviewExpanded] = useState(true);
+  const [inferenceFps, setInferenceFps] = useState(0);
+  const [retryNonce, setRetryNonce] = useState(0);
+
+  // Immediately hide warm-white gesture cursor whenever a modal dialog locks the scene
+  useEffect(() => {
+    if (interactionLocked && cursorWrapRef.current) {
+      cursorWrapRef.current.style.opacity = '0';
+    }
+  }, [interactionLocked]);
+
+  useEffect(() => {
+    let cancelled = false;
+    let stream: MediaStream | null = null;
+    let hands: MediaPipeHandsInstance | null = null;
+    let loopTimer: number | null = null;
+    let rippleResetTimer: number | null = null;
+    let syntheticOverrideActive = false;
+
+    const mobile = isMobileDevice();
+    const classifier = new CabinGestureClassifier();
+    const captureCanvas = document.createElement('canvas');
+    const captureCtx = captureCanvas.getContext('2d', { alpha: false });
+
+    const frame = gestureFrameRef.current;
+    frame.enabled = true;
+    frame.isPresent = false;
+    frame.gesture = 'IDLE';
+    frame.palmDx = 0;
+    frame.palmDy = 0;
+    frame.hoveredTargetId = null;
+
+    let resultsCount = 0;
+    let fpsStamp = performance.now();
+
+    const drawSkeleton = (landmarks: HandLandmark21[] | null, kind: CabinGestureKind, cw: number, ch: number) => {
+      const canvas = skeletonCanvasRef.current;
+      if (!canvas) return;
+      if (canvas.width !== cw || canvas.height !== ch) {
+        canvas.width = cw;
+        canvas.height = ch;
+      }
+      const ctx = canvas.getContext('2d');
+      if (!ctx) return;
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+      if (!landmarks || landmarks.length < 21) return;
+
+      ctx.save();
+      ctx.translate(canvas.width, 0);
+      ctx.scale(-1, 1);
+
+      ctx.strokeStyle =
+        kind === 'PINCH'
+          ? 'rgba(244, 214, 152, 0.92)'
+          : kind === 'POINT'
+            ? 'rgba(255, 246, 227, 0.88)'
+            : kind === 'OPEN_PALM'
+              ? 'rgba(212, 168, 106, 0.85)'
+              : 'rgba(182, 190, 174, 0.65)';
+      ctx.lineWidth = Math.max(1.5, cw / 180);
+      ctx.beginPath();
+      for (const [a, b] of HAND_CONNECTIONS) {
+        const p1 = landmarks[a];
+        const p2 = landmarks[b];
+        ctx.moveTo(p1.x * canvas.width, p1.y * canvas.height);
+        ctx.lineTo(p2.x * canvas.width, p2.y * canvas.height);
+      }
+      ctx.stroke();
+
+      if (kind === 'PINCH') {
+        ctx.strokeStyle = 'rgba(255, 244, 214, 0.98)';
+        ctx.lineWidth = Math.max(2.4, cw / 120);
+        ctx.beginPath();
+        ctx.moveTo(landmarks[4].x * canvas.width, landmarks[4].y * canvas.height);
+        ctx.lineTo(landmarks[8].x * canvas.width, landmarks[8].y * canvas.height);
+        ctx.stroke();
+      }
+
+      for (let i = 0; i < landmarks.length; i++) {
+        const pt = landmarks[i];
+        const isTip = FINGERTIP_INDICES.has(i);
+        const isPrimary =
+          (kind === 'POINT' && i === 8) || (kind === 'PINCH' && (i === 4 || i === 8));
+        ctx.fillStyle = isPrimary
+          ? '#FFF9EE'
+          : isTip
+            ? '#D8B77B'
+            : 'rgba(244, 235, 220, 0.72)';
+        ctx.beginPath();
+        ctx.arc(
+          pt.x * canvas.width,
+          pt.y * canvas.height,
+          isPrimary ? 4.2 : isTip ? 2.9 : 1.8,
+          0,
+          Math.PI * 2
+        );
+        ctx.fill();
+      }
+      ctx.restore();
+    };
+
+    const updateMinimalCursorDom = (
+      kind: CabinGestureKind,
+      present: boolean,
+      px: number,
+      py: number,
+      pinchFired: boolean
+    ) => {
+      const wrap = cursorWrapRef.current;
+      if (!wrap) return;
+      const showCursor =
+        present && !interactionLockedRef.current && (kind === 'POINT' || kind === 'PINCH');
+      if (!showCursor) {
+        wrap.style.opacity = '0';
+        return;
+      }
+      const vw = window.innerWidth || 1280;
+      const vh = window.innerHeight || 720;
+      wrap.style.transform = `translate3d(${(px * vw).toFixed(1)}px, ${(py * vh).toFixed(1)}px, 0)`;
+      wrap.style.opacity = '1';
+
+      const hovering = Boolean(gestureFrameRef.current.hoveredTargetId);
+      if (cursorCoreRef.current) {
+        const scale = kind === 'PINCH' ? 0.78 : hovering ? 1.24 : 1.0;
+        cursorCoreRef.current.style.transform = `translate(-50%, -50%) scale(${scale})`;
+      }
+      if (cursorHaloRef.current) {
+        const haloScale = kind === 'PINCH' ? 1.42 : hovering ? 1.28 : 1.0;
+        cursorHaloRef.current.style.transform = `translate(-50%, -50%) scale(${haloScale})`;
+        cursorHaloRef.current.style.opacity = kind === 'PINCH' ? '0.96' : hovering ? '0.88' : '0.68';
+      }
+      if (pinchFired && cursorRippleRef.current) {
+        const rip = cursorRippleRef.current;
+        rip.style.transition = 'none';
+        rip.style.opacity = '0.75';
+        rip.style.transform = 'translate(-50%, -50%) scale(0.45)';
+        void rip.offsetWidth;
+        rip.style.transition = 'transform 420ms cubic-bezier(0.2, 0.8, 0.2, 1), opacity 420ms ease-out';
+        rip.style.opacity = '0';
+        rip.style.transform = 'translate(-50%, -50%) scale(1.95)';
+        if (rippleResetTimer !== null) window.clearTimeout(rippleResetTimer);
+        rippleResetTimer = window.setTimeout(() => {
+          rippleResetTimer = null;
+        }, 440);
+      }
+    };
+
+    const processLandmarks = (landmarks: HandLandmark21[] | null, cw: number, ch: number) => {
+      if (cancelled) return;
+      const nowMs = performance.now();
+      resultsCount += 1;
+      if (nowMs - fpsStamp >= 1000) {
+        setInferenceFps(Math.round((resultsCount * 1000) / (nowMs - fpsStamp)));
+        resultsCount = 0;
+        fpsStamp = nowMs;
+      }
+
+      const aspect = cw / Math.max(1, ch);
+      const out = classifier.step(landmarks, aspect, nowMs, gestureFrameRef.current);
+
+      drawSkeleton(out.isPresent ? landmarks : null, out.gesture, cw, ch);
+      updateMinimalCursorDom(
+        out.gesture,
+        out.isPresent,
+        out.pointerX,
+        out.pointerY,
+        out.pinchFired
+      );
+      setGesture((prev) => (prev === out.gesture ? prev : out.gesture));
+    };
+
+    const handleResults = (results: HandsResults) => {
+      if (cancelled || syntheticOverrideActive) return;
+      const cw = captureCanvas.width || 320;
+      const ch = captureCanvas.height || 240;
+      processLandmarks(results.multiHandLandmarks?.[0] ?? null, cw, ch);
+    };
+
+    // Expose live diagnostic + deterministic landmark injection hook for QA verification
+    const debugHandle = {
+      getStage: () => stageRef.current,
+      getFrame: () => ({ ...gestureFrameRef.current }),
+      getStreamTracks: () =>
+        stream ? stream.getTracks().map((t) => ({ kind: t.kind, readyState: t.readyState })) : [],
+      injectLandmarks: (landmarks: HandLandmark21[] | null, aspectW = 400, aspectH = 300) => {
+        syntheticOverrideActive = true;
+        processLandmarks(landmarks, aspectW, aspectH);
+      },
+      clearInjectedLandmarks: () => {
+        syntheticOverrideActive = false;
+        processLandmarks(null, 400, 300);
+      },
+    };
+    const stageRef = { current: 'camera' as CabinGestureStage };
+    const updateStage = (next: CabinGestureStage) => {
+      stageRef.current = next;
+      setStage(next);
+    };
+    (window as unknown as Record<string, unknown>).__vintageGestureDebug = debugHandle;
+
+    const start = async () => {
+      try {
+        updateStage('camera');
+        stream = await openFrontCamera(mobile);
+        if (cancelled) {
+          stream.getTracks().forEach((t) => t.stop());
+          return;
+        }
+
+        const video = videoRef.current;
+        if (!video) return;
+        video.setAttribute('webkit-playsinline', 'true');
+        video.srcObject = stream;
+        await video.play();
+        await waitForVideoReady(video);
+        if (cancelled) return;
+
+        updateStage('model');
+        await loadHandsScriptOnce(resolveMediaPipeAsset('hands.js'));
+        if (cancelled) return;
+        if (!window.Hands) {
+          throw new Error('本地 MediaPipe 手势引擎加载失败');
+        }
+
+        hands = new window.Hands({
+          locateFile: (file: string) => resolveMediaPipeAsset(file),
+        }) as MediaPipeHandsInstance;
+        hands.setOptions({
+          maxNumHands: 1,
+          modelComplexity: mobile ? 0 : 1,
+          minDetectionConfidence: mobile ? 0.45 : 0.52,
+          minTrackingConfidence: mobile ? 0.42 : 0.48,
+        });
+        hands.onResults(handleResults);
+
+        if (typeof hands.initialize === 'function') {
+          await hands.initialize();
+        }
+        if (cancelled) return;
+
+        updateStage('ready');
+
+        // Strictly decoupled from Three.js requestAnimationFrame via setTimeout scheduler!
+        const intervalMs = mobile ? 82 : 45;
+        const maxCaptureDim = mobile ? 288 : 400;
+        let consecutiveErrors = 0;
+
+        const scheduleNext = (delayMs: number) => {
+          if (cancelled) return;
+          loopTimer = window.setTimeout(runInferenceTick, delayMs);
+        };
+
+        const runInferenceTick = async () => {
+          if (cancelled) return;
+          if (document.hidden || syntheticOverrideActive) {
+            scheduleNext(180);
+            return;
+          }
+
+          const v = videoRef.current;
+          if (!v || !hands || !captureCtx || v.paused || v.readyState < 2 || v.videoWidth === 0) {
+            scheduleNext(intervalMs);
+            return;
+          }
+
+          const t0 = performance.now();
+          const scale = Math.min(1, maxCaptureDim / Math.max(v.videoWidth, v.videoHeight));
+          const targetW = Math.max(64, Math.round(v.videoWidth * scale));
+          const targetH = Math.max(64, Math.round(v.videoHeight * scale));
+          if (captureCanvas.width !== targetW || captureCanvas.height !== targetH) {
+            captureCanvas.width = targetW;
+            captureCanvas.height = targetH;
+          }
+
+          captureCtx.drawImage(v, 0, 0, targetW, targetH);
+
+          try {
+            await hands.send({ image: captureCanvas });
+            consecutiveErrors = 0;
+          } catch (err) {
+            consecutiveErrors += 1;
+            console.warn('[CabinGestureOverlay] inference error:', err);
+            if (!cancelled && consecutiveErrors >= 5) {
+              const detail = err instanceof Error ? err.message : String(err);
+              setErrorText(`手势识别异常：${detail.slice(0, 32)}`);
+              updateStage('error');
+              return;
+            }
+          }
+
+          const elapsed = performance.now() - t0;
+          scheduleNext(Math.max(14, intervalMs - elapsed));
+        };
+
+        scheduleNext(20);
+      } catch (err) {
+        if (cancelled) return;
+        const msg =
+          err instanceof DOMException && err.name === 'NotAllowedError'
+            ? '未授予摄像头权限，请在浏览器地址栏允许访问'
+            : err instanceof DOMException && err.name === 'NotFoundError'
+              ? '未检测到可用摄像头设备'
+              : err instanceof Error
+                ? err.message
+                : '摄像头或手势识别初始化失败';
+        setErrorText(msg);
+        updateStage('error');
+      }
+    };
+
+    start();
+
+    return () => {
+      cancelled = true;
+      if (loopTimer !== null) window.clearTimeout(loopTimer);
+      if (rippleResetTimer !== null) window.clearTimeout(rippleResetTimer);
+      if (hands) {
+        try {
+          hands.close();
+        } catch {
+          // Ignore close errors
+        }
+        hands = null;
+      }
+      if (stream) {
+        stream.getTracks().forEach((track) => track.stop());
+        stream = null;
+      }
+      const v = videoRef.current;
+      if (v) {
+        v.pause();
+        v.srcObject = null;
+      }
+      classifier.reset();
+      const cur = gestureFrameRef.current;
+      cur.enabled = false;
+      cur.isPresent = false;
+      cur.gesture = 'IDLE';
+      cur.palmDx = 0;
+      cur.palmDy = 0;
+      cur.hoveredTargetId = null;
+      cur.timestamp = performance.now();
+      if (cursorWrapRef.current) {
+        cursorWrapRef.current.style.opacity = '0';
+      }
+      delete (window as unknown as Record<string, unknown>).__vintageGestureDebug;
+    };
+  }, [gestureFrameRef, retryNonce]);
+
+  const statusMeta = GESTURE_STATUS_META[gesture];
+  const isLoading = stage === 'camera' || stage === 'model';
+
+  return (
+    <>
+      {/* =====================================================================
+          MINIMALIST WARM-WHITE GESTURE CURSOR (Zero Gamer Reticle Clutter!)
+         ===================================================================== */}
+      <div
+        ref={cursorWrapRef}
+        aria-hidden="true"
+        data-gesture-cursor="true"
+        data-gesture-state={gesture}
+        className="fixed left-0 top-0 pointer-events-none z-40 will-change-transform"
+        style={{
+          opacity: 0,
+          transform: 'translate3d(50vw, 50vh, 0)',
+          transition: 'transform 58ms linear, opacity 180ms ease-out',
+        }}
+      >
+        {/* Soft outer warm candlelit halo */}
+        <div
+          ref={cursorHaloRef}
+          className="absolute left-0 top-0 w-9 h-9 rounded-full transition-all duration-200"
+          style={{
+            transform: 'translate(-50%, -50%) scale(1)',
+            background:
+              'radial-gradient(circle, rgba(255, 245, 220, 0.36) 0%, rgba(216, 183, 123, 0.16) 48%, transparent 74%)',
+          }}
+        />
+        {/* Delicate single-shot pinch ripple */}
+        <div
+          ref={cursorRippleRef}
+          className="absolute left-0 top-0 w-8 h-8 rounded-full border"
+          style={{
+            opacity: 0,
+            transform: 'translate(-50%, -50%) scale(0.45)',
+            borderColor: 'rgba(255, 242, 208, 0.72)',
+          }}
+        />
+        {/* Warm ivory core light point */}
+        <div
+          ref={cursorCoreRef}
+          className="absolute left-0 top-0 w-2 h-2 rounded-full transition-transform duration-150"
+          style={{
+            transform: 'translate(-50%, -50%) scale(1)',
+            backgroundColor: '#FFF9EE',
+            boxShadow:
+              '0 0 8px rgba(255, 245, 222, 0.95), 0 0 18px rgba(216, 183, 123, 0.62)',
+          }}
+        />
+      </div>
+
+      {/* =====================================================================
+          TOP-RIGHT VINTAGE NOEL MIRRORED CAMERA PREVIEW & STATUS CARD
+         ===================================================================== */}
+      <aside
+        aria-label="手势识别预览"
+        data-cabin-gesture-panel="true"
+        data-gesture-stage={stage}
+        data-gesture-kind={gesture}
+        className="fixed z-30 pointer-events-auto flex flex-col items-end gap-1.5 right-3 sm:right-8 md:right-11 top-[166px] sm:top-[58px] animate-editorial-panel"
+        style={{
+          marginTop: 'env(safe-area-inset-top)',
+        }}
+      >
+        <div
+          className="overflow-hidden rounded-[3px] border backdrop-blur-xl shadow-[0_18px_48px_rgba(0,0,0,0.58)] transition-all duration-300 w-[124px] sm:w-[208px]"
+          style={{
+            background: 'rgba(20, 14, 10, 0.78)',
+            borderColor: 'rgba(216, 183, 123, 0.30)',
+          }}
+        >
+          {/* Compact Editorial Header: Status Dot + Label + Collapse + Close */}
+          <div
+            className="flex items-center justify-between gap-1 px-2 sm:px-2.5 py-1.5 border-b"
+            style={{ borderColor: 'rgba(232, 220, 196, 0.12)' }}
+          >
+            <div className="flex items-center gap-1.5 min-w-0">
+              <span
+                className={`w-1.5 h-1.5 rounded-full shrink-0 ${
+                  stage === 'error'
+                    ? 'bg-red-400'
+                    : isLoading
+                      ? 'bg-amber-300 animate-pulse'
+                      : ''
+                }`}
+                style={stage === 'ready' ? { backgroundColor: statusMeta.dotColor } : undefined}
+              />
+              <span className="font-cinzel text-[8px] sm:text-[8.5px] tracking-[0.12em] sm:tracking-[0.2em] uppercase text-[#E8DCC4] whitespace-nowrap">
+                Gesture
+              </span>
+              {stage === 'ready' && inferenceFps > 0 && (
+                <span className="hidden sm:inline font-mono text-[8px] text-[#C7A972]/65">
+                  {inferenceFps}fps
+                </span>
+              )}
+            </div>
+
+            <div className="flex items-center gap-1 shrink-0">
+              <button
+                type="button"
+                onClick={() => setPreviewExpanded((v) => !v)}
+                className="p-0.5 text-[#E8DCC4]/60 hover:text-[#FFF8EC] transition-colors cursor-pointer"
+                title={previewExpanded ? '折叠预览画面' : '展开预览画面'}
+                aria-label={previewExpanded ? '折叠预览画面' : '展开预览画面'}
+              >
+                {previewExpanded ? <ChevronUp size={12} /> : <ChevronDown size={12} />}
+              </button>
+              <button
+                type="button"
+                onClick={onClose}
+                data-gesture-close="true"
+                className="p-0.5 text-[#E8DCC4]/65 hover:text-[#FFF8EC] transition-colors cursor-pointer"
+                title="关闭手势控制"
+                aria-label="关闭手势控制"
+              >
+                <X size={12} />
+              </button>
+            </div>
+          </div>
+
+          {/* Mirrored Local Camera Feed + Restrained Hand Skeleton */}
+          <div
+            className={`relative w-full overflow-hidden transition-all duration-300 ${
+              previewExpanded ? 'h-[86px] sm:h-[138px] opacity-100' : 'h-0 opacity-0'
+            }`}
+            style={{ background: '#110b08' }}
+          >
+            <video
+              ref={videoRef}
+              playsInline
+              muted
+              autoPlay
+              className="absolute inset-0 w-full h-full object-cover opacity-80 -scale-x-100"
+            />
+            {/* Warm Vintage Vignette Veil */}
+            <div
+              className="pointer-events-none absolute inset-0"
+              style={{
+                background:
+                  'radial-gradient(circle at 50% 48%, transparent 52%, rgba(16, 10, 7, 0.56) 100%)',
+              }}
+            />
+            <canvas
+              ref={skeletonCanvasRef}
+              className="pointer-events-none absolute inset-0 w-full h-full object-cover"
+            />
+
+            {stage !== 'ready' && (
+              <div className="absolute inset-0 z-10 flex flex-col items-center justify-center gap-1.5 px-2.5 text-center bg-[#120b08]/80 backdrop-blur-xs">
+                <Camera size={14} strokeWidth={1.4} className="text-[#C7A972]/85" />
+                <span className="text-[10.5px] leading-snug text-[#F4EBDC]/90">
+                  {stage === 'camera'
+                    ? '正在请求摄像头…'
+                    : stage === 'model'
+                      ? '加载本地手势模型…'
+                      : errorText}
+                </span>
+                {stage === 'error' ? (
+                  <button
+                    type="button"
+                    onClick={() => setRetryNonce((n) => n + 1)}
+                    className="mt-0.5 inline-flex items-center gap-1 px-2 py-0.5 rounded-[2px] border text-[9.5px] text-[#F4EBDC] hover:bg-white/10 transition-colors cursor-pointer"
+                    style={{ borderColor: 'rgba(216, 183, 123, 0.42)' }}
+                  >
+                    <RotateCcw size={10} />
+                    重试
+                  </button>
+                ) : (
+                  <span className="text-[8.5px] tracking-wider text-[#C7A972]/65">
+                    仅浏览器本地识别 · 不上传画面
+                  </span>
+                )}
+              </div>
+            )}
+          </div>
+
+          {/* Live Gesture Recognition Status Strip */}
+          <div
+            className="px-2 sm:px-2.5 py-1.5 flex items-center justify-between gap-1.5"
+            style={{ background: 'rgba(14, 9, 6, 0.72)' }}
+          >
+            <span className="text-[10px] sm:text-[10.5px] tracking-[0.05em] text-[#F4EBDC]/92 truncate">
+              {stage === 'ready' ? (
+                <>
+                  <span className="sm:hidden">{statusMeta.mobileZh}</span>
+                  <span className="hidden sm:inline">{statusMeta.zh}</span>
+                </>
+              ) : stage === 'camera' ? (
+                '等待授权'
+              ) : stage === 'model' ? (
+                '加载模型…'
+              ) : (
+                '未就绪'
+              )}
+            </span>
+            {stage === 'ready' && (
+              <span className="font-cinzel text-[7.5px] sm:text-[8px] tracking-[0.14em] sm:tracking-[0.16em] text-[#C7A972] shrink-0">
+                {statusMeta.shortEn}
+              </span>
+            )}
+          </div>
+
+          {/* Subtle Desktop 4-Gesture Whisper Guide */}
+          {previewExpanded && stage === 'ready' && (
+            <div
+              className="hidden sm:grid grid-cols-2 gap-x-2 gap-y-0.5 px-2.5 py-1.5 border-t text-[9px] tracking-[0.04em] text-[#E8DCC4]/62"
+              style={{ borderColor: 'rgba(232, 220, 196, 0.10)' }}
+            >
+              <span>食指 · 指向选择</span>
+              <span>捏合 · 触发互动</span>
+              <span>张掌 · 移动镜头</span>
+              <span>握拳 · 停止控制</span>
+            </div>
+          )}
+        </div>
+
+        {/* Quick Close Pill when preview is collapsed */}
+        {!previewExpanded && (
+          <button
+            type="button"
+            onClick={onClose}
+            className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-[2px] border backdrop-blur-md text-[10px] tracking-[0.1em] text-[#F4EBDC]/85 hover:text-white cursor-pointer"
+            style={{
+              background: 'rgba(20, 14, 10, 0.78)',
+              borderColor: 'rgba(216, 183, 123, 0.30)',
+            }}
+          >
+            <Hand size={11} className="text-[#C7A972]" />
+            <span>关闭手势</span>
+          </button>
+        )}
+      </aside>
+    </>
+  );
+}

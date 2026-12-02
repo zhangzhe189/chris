@@ -1,0 +1,63 @@
+export type CabinGestureKind = 'IDLE' | 'POINT' | 'PINCH' | 'OPEN_PALM' | 'FIST';
+
+export type CabinGestureStage = 'idle' | 'camera' | 'model' | 'ready' | 'error';
+
+export interface HandLandmark21 {
+  x: number;
+  y: number;
+  z: number;
+}
+
+/**
+ * Shared mutable ref payload written by the decoupled MediaPipe gesture scheduler
+ * and read at 60fps by VintageCabinGaussianScene's existing Three.js render loop
+ * with zero per-frame React re-renders.
+ */
+export interface CabinGestureFrame {
+  /** Whether Vintage Noel gesture mode is turned ON */
+  enabled: boolean;
+  /** Whether a hand is currently tracked inside the camera frame */
+  isPresent: boolean;
+  /** Classified stable gesture state */
+  gesture: CabinGestureKind;
+  /** Smoothed normalized screen pointer [0..1] (horizontally mirrored for selfie cam) */
+  pointerX: number;
+  pointerY: number;
+  /** Smoothed normalized palm center [0..1] (mirrored) */
+  palmX: number;
+  palmY: number;
+  /** Frame-step palm delta for Open Palm camera orbit (deadzone-filtered & clamped) */
+  palmDx: number;
+  palmDy: number;
+  /** Monotonically incremented ONCE per distinct Pinch rising edge (never repeats while held) */
+  pinchSequence: number;
+  /** Pre-pinch stabilized pointer coordinates locked when Pinch fires */
+  pinchX: number;
+  pinchY: number;
+  /** Normalized thumb-index ratio (debug / cursor micro-feedback) */
+  pinchRatio: number;
+  /** Timestamp (ms) of the latest processed inference frame */
+  timestamp: number;
+  /** Label of the 3D object currently hovered by the gesture cursor (written by scene) */
+  hoveredTargetId: string | null;
+}
+
+export function createEmptyCabinGestureFrame(enabled = false): CabinGestureFrame {
+  return {
+    enabled,
+    isPresent: false,
+    gesture: 'IDLE',
+    pointerX: 0.5,
+    pointerY: 0.5,
+    palmX: 0.5,
+    palmY: 0.5,
+    palmDx: 0,
+    palmDy: 0,
+    pinchSequence: 0,
+    pinchX: 0.5,
+    pinchY: 0.5,
+    pinchRatio: 1,
+    timestamp: 0,
+    hoveredTargetId: null,
+  };
+}

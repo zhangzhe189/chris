@@ -22,6 +22,11 @@ import { ChristmasScene } from './components/scene/ChristmasScene';
 import { HudOverlay } from './components/HudOverlay';
 import { HandTracker } from './components/HandTracker';
 import { CabinInteractionLayer } from './components/cabin25d/interactions/CabinInteractionLayer';
+import { CabinGestureOverlay } from './components/cabin25d/CabinGestureOverlay';
+import {
+  createEmptyCabinGestureFrame,
+  type CabinGestureFrame,
+} from './components/cabin25d/cabinGestureTypes';
 import type { GiftId } from './components/cabin25d/cabinInteractiveData';
 import { createWishRecord, loadStoredWishes, persistWishes } from './utils/wishStorage';
 import type {
@@ -227,8 +232,10 @@ export function App() {
   );
   const [focusedPhotoId, setFocusedPhotoId] = useState<string | null>(null);
 
-  // Hand tracking state
+  // Hand tracking state (Starlight themes) + Vintage Noel Gaussian local gesture control
   const [handTrackingEnabled, setHandTrackingEnabled] = useState(false);
+  const [cabinGestureEnabled, setCabinGestureEnabled] = useState(false);
+  const cabinGestureFrameRef = useRef<CabinGestureFrame>(createEmptyCabinGestureFrame(false));
   const [hudGesture, setHudGesture] = useState<GestureType>('IDLE');
   const [isHandPresent, setIsHandPresent] = useState(false);
 
@@ -329,6 +336,15 @@ export function App() {
       setIsHandPresent(false);
     }
   }, [appearance.capabilities.supportsHandTracking, handTrackingEnabled]);
+
+  // Automatically disengage & release camera when leaving Vintage Noel Gaussian cabin
+  useEffect(() => {
+    const canUseCabinGesture =
+      appearance.capabilities.sceneType === 'vintage-cabin' && cabinEngine === 'gaussian';
+    if (!canUseCabinGesture && cabinGestureEnabled) {
+      setCabinGestureEnabled(false);
+    }
+  }, [appearance.capabilities.sceneType, cabinEngine, cabinGestureEnabled]);
 
   const galleryPhotos = useMemo<GalleryPhoto[]>(() => {
     const activeDefaults = DEFAULT_POSTCARDS.filter((p) => !removedDefaultIds.includes(p.id));
@@ -658,9 +674,19 @@ export function App() {
           hasRemovedDefaults={removedDefaultIds.length > 0}
           handTrackingEnabled={effectiveHandTracking}
           onToggleHandTracking={handleToggleHandTracking}
+          cabinGestureEnabled={cabinGestureEnabled}
+          onToggleCabinGesture={() => setCabinGestureEnabled((prev) => !prev)}
           gesture={hudGesture}
           isHandPresent={isHandPresent}
           cursorRef={cursorElRef}
+        />
+      )}
+
+      {isVintageCabin && cabinEngine === 'gaussian' && cabinGestureEnabled && (
+        <CabinGestureOverlay
+          gestureFrameRef={cabinGestureFrameRef}
+          interactionLocked={cabinInteractionLocked}
+          onClose={() => setCabinGestureEnabled(false)}
         />
       )}
 
@@ -723,6 +749,7 @@ export function App() {
                 onTriggerInteractiveTarget={handleTriggerCabinTarget}
                 activeInteractionTarget={activeCabinTarget}
                 interactionLocked={cabinInteractionLocked}
+                gestureFrameRef={cabinGestureFrameRef}
                 onFallbackTo25D={() => setCabinEngine('2.5d')}
                 isLite={isLite}
               />

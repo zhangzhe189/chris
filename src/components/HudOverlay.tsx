@@ -350,6 +350,8 @@ interface HudOverlayProps {
   hasRemovedDefaults: boolean;
   handTrackingEnabled: boolean;
   onToggleHandTracking: () => void;
+  cabinGestureEnabled?: boolean;
+  onToggleCabinGesture?: () => void;
   gesture: GestureType;
   isHandPresent: boolean;
   cursorRef: RefObject<HTMLDivElement | null>;
@@ -393,6 +395,8 @@ export function HudOverlay({
   hasRemovedDefaults,
   handTrackingEnabled,
   onToggleHandTracking,
+  cabinGestureEnabled = false,
+  onToggleCabinGesture,
   gesture,
   isHandPresent,
   cursorRef,
@@ -667,6 +671,52 @@ export function HudOverlay({
             <span className="opacity-28">/</span>
             <span className="hover:text-white transition-colors duration-200">Settings</span>
           </button>
+
+          {/* 04 / GESTURE (Vintage Noel Gaussian Cabin local camera hand control) */}
+          {isVintageCabin && cabinEngine === 'gaussian' && onToggleCabinGesture && (
+            <>
+              <span
+                className="hidden sm:inline-block w-px h-3 mx-4 md:mx-5"
+                style={{ backgroundColor: 'rgba(232,220,196,0.14)' }}
+                aria-hidden="true"
+              />
+              <button
+                type="button"
+                onClick={() => {
+                  setActivePanel('none');
+                  onToggleCabinGesture();
+                }}
+                data-active={cabinGestureEnabled}
+                data-cabin-gesture-toggle="true"
+                aria-pressed={cabinGestureEnabled}
+                title={cabinGestureEnabled ? '关闭手势控制' : '开启手势控制'}
+                className="editorial-link font-cinzel inline-flex items-center gap-1.5 min-h-[32px] sm:min-h-0 py-1 sm:py-0 text-[10px] sm:text-[10.5px] tracking-[0.2em] sm:tracking-[0.22em] uppercase transition-colors duration-250 cursor-pointer active:opacity-75"
+                style={{
+                  color: cabinGestureEnabled ? ui.ivory : ui.textSecondary,
+                }}
+              >
+                <span className="opacity-55" style={{ color: ui.accent }}>
+                  04
+                </span>
+                <span className="opacity-28">/</span>
+                <Hand
+                  size={11}
+                  strokeWidth={1.5}
+                  style={{ color: cabinGestureEnabled ? ui.accent : ui.textSecondary }}
+                />
+                <span className="hover:text-white transition-colors duration-200">Gesture</span>
+                {cabinGestureEnabled && (
+                  <span
+                    className="w-1.5 h-1.5 rounded-full shrink-0"
+                    style={{
+                      backgroundColor: ui.accent,
+                      boxShadow: `0 0 8px ${ui.accent}`,
+                    }}
+                  />
+                )}
+              </button>
+            </>
+          )}
         </nav>
       </header>
 

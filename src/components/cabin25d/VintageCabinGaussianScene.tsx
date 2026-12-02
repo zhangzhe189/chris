@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import type { RefObject } from 'react';
 import * as THREE from 'three';
 import { SparkRenderer, SplatMesh } from '@sparkjsdev/spark';
 import type {
@@ -26,6 +27,7 @@ import {
   type CabinLivingFeedbackController,
   type CabinLivingTargetId,
 } from './cabinLivingFeedback';
+import type { CabinGestureFrame } from './cabinGestureTypes';
 
 interface AnchorBulb3D {
   pos: [number, number, number];
@@ -568,6 +570,7 @@ interface VintageCabinGaussianSceneProps {
   onTriggerInteractiveTarget?: (target: CabinInteractiveTarget) => void;
   activeInteractionTarget?: CabinInteractiveTarget | null;
   interactionLocked?: boolean;
+  gestureFrameRef?: RefObject<CabinGestureFrame>;
   onFallbackTo25D?: () => void;
   isLite: boolean;
 }
@@ -598,6 +601,7 @@ export function VintageCabinGaussianScene({
   onTriggerInteractiveTarget,
   activeInteractionTarget = null,
   interactionLocked = false,
+  gestureFrameRef,
   onFallbackTo25D,
   isLite,
 }: VintageCabinGaussianSceneProps) {
@@ -639,6 +643,8 @@ export function VintageCabinGaussianScene({
   activeTargetRef.current = activeInteractionTarget;
   const interactionLockedRef = useRef(interactionLocked);
   interactionLockedRef.current = interactionLocked;
+  const gestureInputRef = useRef(gestureFrameRef);
+  gestureInputRef.current = gestureFrameRef;
   const onFallbackRef = useRef(onFallbackTo25D);
   onFallbackRef.current = onFallbackTo25D;
   const isLiteRef = useRef(isLite);
@@ -1895,6 +1901,7 @@ export function VintageCabinGaussianScene({
       pointerTarget.nx = Math.max(-1, Math.min(1, nx));
       pointerTarget.ny = Math.max(-1, Math.min(1, ny));
 
+      gestureHoverOwned = false;
       const hitId = pickInteractiveTarget(e.clientX, e.clientY);
       setHoveredTargetState(hitId);
     };
@@ -2065,6 +2072,14 @@ export function VintageCabinGaussianScene({
     let avgFrameMs = 16.6;
     let fireTickAccum = 0;
 
+    // Decoupled MediaPipe hand-gesture bridge state (consumed inside existing 60fps tick, zero extra loops!)
+    let gestureWasActive = false;
+    let gestureHoverOwned = false;
+    let lastGestureTimestamp = 0;
+    let lastPinchSequence = 0;
+    let lastGestureHoverId: CabinInteractiveTarget | CabinLivingTargetId | null = null;
+    let lastGestureHoverAt = 0;
+
     const debugHandle = {
       version: 'gaussian-sharp-integrated',
       getReady: () => !disposed && isLoaded,
@@ -2077,6 +2092,13 @@ export function VintageCabinGaussianScene({
         z: Number(camera.position.z.toFixed(3)),
         fov: Number(camera.fov.toFixed(2)),
       }),
+      getFreeOrbitDeg: () => ({
+        yaw: Number(THREE.MathUtils.radToDeg(freeCurrent.yaw).toFixed(2)),
+        pitch: Number(THREE.MathUtils.radToDeg(freeCurrent.pitch).toFixed(2)),
+        targetYaw: Number(THREE.MathUtils.radToDeg(freeTarget.yaw).toFixed(2)),
+        targetPitch: Number(THREE.MathUtils.radToDeg(freeTarget.pitch).toFixed(2)),
+      }),
+      getHoveredTarget: () => hoveredTargetCur,
       setPointerNormalized: (nx: number, ny: number) => {
         pointerTarget.nx = Math.max(-1, Math.min(1, nx));
         pointerTarget.ny = Math.max(-1, Math.min(1, ny));
@@ -2161,6 +2183,113 @@ export function VintageCabinGaussianScene({
 
       const targetPScale = activePresets[activePreset].parallaxScale;
       parallaxScaleCur += (targetPScale - parallaxScaleCur) * Math.min(1, dt * 4.5);
+
+      // Consume decoupled local MediaPipe hand-gesture state (POINT hover, PINCH click, OPEN_PALM orbit, FIST stop)
+      const gf = gestureInputRef.current?.current;
+      const gestureActive = Boolean(gf && gf.enabled && gf.isPresent && !locked && isLoaded);
+      if (gestureActive && gf) {
+        gestureWasActive = true;
+        const isNewSample = gf.timestamp !== lastGestureTimestamp;
+        if (isNewSample) {
+          lastGestureTimestamp = gf.timestamp;
+        }
+
+        if (gf.gesture === 'FIST') {
+          // Fist: immediately halt camera movement, clear Hover, never trigger clicks
+          freeTarget.yaw = freeCurrent.yaw;
+          freeTarget.pitch = freeCurrent.pitch;
+          if (gestureHoverOwned || hoveredTargetCur !== null) {
+            setHoveredTargetState(null);
+            gestureHoverOwned = false;
+          }
+          gf.hoveredTargetId = null;
+          lastGestureHoverId = null;
+          lastPinchSequence = gf.pinchSequence;
+        } else if (gf.gesture === 'OPEN_PALM') {
+          // Open Palm: smooth camera yaw/pitch control clamped strictly inside Gaussian safe angles (no black edges!)
+          if (gestureHoverOwned) {
+            setHoveredTargetState(null);
+            gestureHoverOwned = false;
+          }
+          gf.hoveredTargetId = null;
+          if (isNewSample && !prefersReducedMotion) {
+            const yawSens = isMobileProfile ? 1.15 : 1.48;
+            const pitchSens = isMobileProfile ? 0.72 : 0.88;
+            const maxYaw =
+              activePreset === 'overview'
+                ? isMobileProfile
+                  ? 0.14
+                  : 0.22
+                : isMobileProfile
+                  ? 0.08
+                  : 0.13;
+            const maxPitch =
+              activePreset === 'overview'
+                ? isMobileProfile
+                  ? 0.09
+                  : 0.11
+                : isMobileProfile
+                  ? 0.05
+                  : 0.07;
+            freeTarget.yaw = THREE.MathUtils.clamp(
+              freeTarget.yaw - gf.palmDx * yawSens,
+              -maxYaw,
+              maxYaw
+            );
+            freeTarget.pitch = THREE.MathUtils.clamp(
+              freeTarget.pitch - gf.palmDy * pitchSens,
+              -maxPitch,
+              maxPitch
+            );
+          }
+          // Softly neutralize idle mouse parallax so hand orbit stays smooth & centered
+          pointerTarget.nx *= 0.88;
+          pointerTarget.ny *= 0.88;
+        } else if (gf.gesture === 'POINT' || gf.gesture === 'PINCH') {
+          const rect = renderer.domElement.getBoundingClientRect();
+          if (gf.gesture === 'POINT') {
+            const gx = rect.left + gf.pointerX * rect.width;
+            const gy = rect.top + gf.pointerY * rect.height;
+            const hitId = pickInteractiveTarget(gx, gy);
+            setHoveredTargetState(hitId);
+            gestureHoverOwned = true;
+            gf.hoveredTargetId = hitId;
+            if (hitId) {
+              lastGestureHoverId = hitId;
+              lastGestureHoverAt = now;
+            }
+          }
+          // Single-shot Pinch edge: triggers existing object interaction ONCE, then waits for release
+          if (gf.pinchSequence !== lastPinchSequence) {
+            lastPinchSequence = gf.pinchSequence;
+            const px = rect.left + gf.pinchX * rect.width;
+            const py = rect.top + gf.pinchY * rect.height;
+            let pinchHit = pickInteractiveTarget(px, py);
+            if (!pinchHit && lastGestureHoverId && now - lastGestureHoverAt < 280) {
+              pinchHit = lastGestureHoverId;
+            }
+            if (pinchHit) {
+              triggerSceneTarget(pinchHit);
+            }
+          }
+        }
+      } else if (gestureWasActive) {
+        // Hand left camera frame, gesture disabled, or modal opened: stop camera & clear gesture hover cleanly
+        gestureWasActive = false;
+        freeTarget.yaw = freeCurrent.yaw;
+        freeTarget.pitch = freeCurrent.pitch;
+        if (gestureHoverOwned) {
+          setHoveredTargetState(null);
+          gestureHoverOwned = false;
+        }
+        if (gf) {
+          gf.hoveredTargetId = null;
+          lastPinchSequence = gf.pinchSequence;
+        }
+        lastGestureHoverId = null;
+      } else if (gf) {
+        lastPinchSequence = gf.pinchSequence;
+      }
 
       const allowMotion = amb.parallaxEnabled && !prefersReducedMotion && !locked;
       const ptrDamp = 1 - Math.exp(-dt * 4.6);
