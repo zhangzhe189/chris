@@ -17,7 +17,6 @@ import {
 } from './cabinInteractiveData';
 import {
   candleIdToIndex,
-  computeTreeSpiralOrder,
   createCabinLivingFeedbackController,
   isCandleTarget,
   isLivingTarget,
@@ -307,19 +306,16 @@ const SOOT_FIREBRICK_FRAG = /* glsl */ `
   }
 `;
 
-// 3D Tree Fairy Lights (supports real ON/OFF switch, top-to-bottom 3.5-turn spiral ignition & topper star cascade)
+// 3D Tree Fairy Lights (supports smooth ON/OFF fade switch & topper star cascade)
 const FAIRY_LIGHTS_VERT = /* glsl */ `
   attribute float aSize;
   attribute float aPhase;
   attribute float aWeight;
-  attribute float aSpiralOrder;
   uniform float uTime;
   uniform float uTwinkle;
   uniform float uBrightness;
   uniform float uPixelRatio;
   uniform float uTreeOnLevel;
-  uniform float uSpiralActive;
-  uniform float uSpiralProgress;
   uniform float uCascadeY;
   uniform float uCascadeActive;
   varying float vAlpha;
@@ -329,24 +325,19 @@ const FAIRY_LIGHTS_VERT = /* glsl */ `
     float microWave = sin(uTime * 2.1 + aPhase * 2.3) * 0.5 + 0.5;
     float twinkleMod = mix(1.0, 0.42 + 0.58 * (slowWave * 0.72 + microWave * 0.28), uTwinkle);
 
-    // Real ON/OFF power: gradual dim when OFF, top-to-bottom 3.5-turn spiral ignition when turning ON!
-    float spiralLit = smoothstep(aSpiralOrder - 0.075, aSpiralOrder + 0.035, uSpiralProgress);
-    float bulbOn = mix(uTreeOnLevel, spiralLit, uSpiralActive);
-    float spiralHead = exp(-pow((aSpiralOrder - uSpiralProgress) / 0.055, 2.0)) * uSpiralActive;
-
     // Top-to-bottom ceremonial illumination wave triggered by clicking the tree topper star
     float cascadeBand = exp(-pow((position.y - uCascadeY) / 0.28, 2.0)) * uCascadeActive;
     float cascadeTrail = smoothstep(uCascadeY - 0.14, uCascadeY + 0.26, position.y) * uCascadeActive * 0.34;
     float ritualBoost = cascadeBand * 0.85 + cascadeTrail;
 
-    float brightScale = uBrightness * bulbOn + spiralHead * 0.92 + ritualBoost * 0.68;
+    float brightScale = uBrightness * uTreeOnLevel + ritualBoost * 0.68;
     vAlpha = clamp(twinkleMod * brightScale * (0.45 + 0.55 * aWeight), 0.0, 1.38);
-    vWarmth = clamp(aWeight + 0.32 * spiralHead + 0.28 * cascadeBand, 0.0, 1.0);
+    vWarmth = clamp(aWeight + 0.28 * cascadeBand, 0.0, 1.0);
 
     vec4 mvPos = modelViewMatrix * vec4(position, 1.0);
     gl_Position = projectionMatrix * mvPos;
     float distScale = 3.8 / max(0.7, -mvPos.z);
-    float sizeMod = (0.86 + 0.26 * twinkleMod) * (0.65 + 0.35 * bulbOn + 0.42 * spiralHead + 0.28 * cascadeBand);
+    float sizeMod = (0.86 + 0.26 * twinkleMod) * (0.65 + 0.35 * uTreeOnLevel + 0.28 * cascadeBand);
     gl_PointSize = clamp(aSize * distScale * uPixelRatio * sizeMod, 2.0, 30.0);
   }
 `;
@@ -1240,7 +1231,6 @@ export function VintageCabinGaussianScene({
         // PASS 3 (renderOrder 3): Exact 3D-Anchored Living Atmosphere Details
         // ---------------------------------------------------------------------
         scene.add(livingCtrl.bearSparklesPoints);
-        scene.add(livingCtrl.treeSpiralHeadMesh);
 
         // Helper to register a 3D proxy collider + subtle hover aura for a living scene object
         const registerLivingCollider = (
@@ -1298,7 +1288,6 @@ export function VintageCabinGaussianScene({
           const bSize = new Float32Array(nB);
           const bPhase = new Float32Array(nB);
           const bWeight = new Float32Array(nB);
-          const bSpiralOrder = new Float32Array(nB);
           let minX = Infinity, maxX = -Infinity;
           let minY = Infinity, maxY = -Infinity;
           let sumZ = 0;
@@ -1310,11 +1299,6 @@ export function VintageCabinGaussianScene({
             bSize[i] = 8.4 + b.r * 1600;
             bPhase[i] = i * 2.39996 + b.pos[0] * 11.3;
             bWeight[i] = b.w;
-            bSpiralOrder[i] = computeTreeSpiralOrder(
-              b.pos[0],
-              b.pos[1],
-              livingCtrl.treeConeProfile
-            );
             if (b.pos[0] < minX) minX = b.pos[0];
             if (b.pos[0] > maxX) maxX = b.pos[0];
             if (b.pos[1] < minY) minY = b.pos[1];
@@ -1332,7 +1316,6 @@ export function VintageCabinGaussianScene({
           fairyGeo.setAttribute('aSize', new THREE.BufferAttribute(bSize, 1));
           fairyGeo.setAttribute('aPhase', new THREE.BufferAttribute(bPhase, 1));
           fairyGeo.setAttribute('aWeight', new THREE.BufferAttribute(bWeight, 1));
-          fairyGeo.setAttribute('aSpiralOrder', new THREE.BufferAttribute(bSpiralOrder, 1));
           fairyMat = track(
             new THREE.ShaderMaterial({
               vertexShader: FAIRY_LIGHTS_VERT,
@@ -1343,8 +1326,6 @@ export function VintageCabinGaussianScene({
                 uBrightness: { value: (ambienceRef.current.treeLightBrightness / 100) * 0.78 },
                 uPixelRatio: { value: getDpr() },
                 uTreeOnLevel: { value: 1.0 },
-                uSpiralActive: { value: 0.0 },
-                uSpiralProgress: { value: 1.0 },
                 uCascadeY: { value: treeTopY + 0.5 },
                 uCascadeActive: { value: 0.0 },
               },
@@ -2429,8 +2410,6 @@ export function VintageCabinGaussianScene({
           amb.treeLightsMode === 'twinkle' && !prefersReducedMotion ? 1 : 0;
         fairyMat.uniforms.uBrightness.value = (amb.treeLightBrightness / 100) * 0.78;
         fairyMat.uniforms.uTreeOnLevel.value = ls.treeOnLevel;
-        fairyMat.uniforms.uSpiralActive.value = ls.treeSpiralActive;
-        fairyMat.uniforms.uSpiralProgress.value = ls.treeSpiralProgress;
         fairyMat.uniforms.uCascadeActive.value = ls.starCascadeActive;
         fairyMat.uniforms.uCascadeY.value = THREE.MathUtils.lerp(
           treeTopY + 0.15,
@@ -2438,12 +2417,8 @@ export function VintageCabinGaussianScene({
           ls.starCascadeProgress
         );
       }
-      if (livingCtrl.treeSpiralHeadMesh.visible) {
-        livingCtrl.treeSpiralHeadMesh.lookAt(camera.position);
-      }
       if (treeCanopyGlowMat) {
-        treeCanopyGlowMat.uniforms.uOpacity.value =
-          0.08 * ls.treeSpiralActive + 0.115 * ls.starCascadeActive;
+        treeCanopyGlowMat.uniforms.uOpacity.value = 0.115 * ls.starCascadeActive;
       }
       if (starTopHaloMat) {
         starTopHaloMat.uniforms.uOpacity.value = 0.52 * ls.starTopGlow;
