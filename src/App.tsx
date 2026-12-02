@@ -746,6 +746,7 @@ export function App() {
         <CabinGestureOverlay
           gestureFrameRef={cabinGestureFrameRef}
           interactionLocked={cabinInteractionLocked}
+          onDismissModal={() => setCabinInteraction(null)}
           onClose={() => setCabinGestureEnabled(false)}
         />
       )}

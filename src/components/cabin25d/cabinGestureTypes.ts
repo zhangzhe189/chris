@@ -38,6 +38,10 @@ export interface CabinGestureFrame {
   pinchRatio: number;
   /** Timestamp (ms) of the latest processed inference frame */
   timestamp: number;
+  /** Pinch sequence already consumed by a modal overlay (prevents 3D scene click-through) */
+  consumedPinchSequence: number;
+  /** Brief cooldown timestamp (ms) after closing a modal so residual gestures never trigger the 3D scene */
+  sceneCooldownUntil: number;
   /** Label of the 3D object currently hovered by the gesture cursor (written by scene) */
   hoveredTargetId: string | null;
 }
@@ -58,6 +62,8 @@ export function createEmptyCabinGestureFrame(enabled = false): CabinGestureFrame
     pinchY: 0.5,
     pinchRatio: 1,
     timestamp: 0,
+    consumedPinchSequence: 0,
+    sceneCooldownUntil: 0,
     hoveredTargetId: null,
   };
 }

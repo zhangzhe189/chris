@@ -59,6 +59,31 @@ const GESTURE_STATUS_META: Record<
   FIST: { zh: '握拳暂停 · 停止控制', mobileZh: '握拳暂停', shortEn: 'FIST', dotColor: '#A9B59F' },
 };
 
+const MODAL_GESTURE_STATUS_META: Record<
+  CabinGestureKind,
+  { zh: string; mobileZh: string; shortEn: string; dotColor: string }
+> = {
+  IDLE: {
+    zh: '等待手部进入画面',
+    mobileZh: '等待手部入画',
+    shortEn: 'READY',
+    dotColor: 'rgba(244, 235, 220, 0.42)',
+  },
+  POINT: { zh: '食指点选 · 空白可关', mobileZh: '指尖点选', shortEn: 'POINT', dotColor: '#FFF6E3' },
+  PINCH: { zh: '轻捏确认 · 点击操作', mobileZh: '轻捏确认', shortEn: 'PINCH', dotColor: '#E5C380' },
+  OPEN_PALM: {
+    zh: '卡片浏览中 · 握拳收起',
+    mobileZh: '握拳收起',
+    shortEn: 'CARD',
+    dotColor: '#D4A86A',
+  },
+  FIST: { zh: '握拳保持 · 收起卡片', mobileZh: '握拳收起', shortEn: 'CLOSE', dotColor: '#E5C380' },
+};
+
+const MODAL_GRACE_MS = 700;
+const MODAL_PINCH_GRACE_MS = 450;
+const FIST_CLOSE_HOLD_MS = 450;
+
 function resolveMediaPipeAsset(file: string): string {
   try {
     return new URL(`mediapipe/hands/${file}`, document.baseURI).href;
@@ -170,6 +195,7 @@ async function openFrontCamera(mobile: boolean): Promise<MediaStream> {
 interface CabinGestureOverlayProps {
   gestureFrameRef: RefObject<CabinGestureFrame>;
   interactionLocked: boolean;
+  onDismissModal?: () => void;
   onClose: () => void;
 }
 
@@ -180,11 +206,14 @@ interface CabinGestureOverlayProps {
  *   independent `setTimeout` schedule decoupled from Three.js's 60fps render loop.
  * - Renders a warm, understated top-right mirrored camera preview with status & close button.
  * - Renders a minimalist warm-white glowing orb cursor for POINT / PINCH with zero gamer clutter.
+ * - Seamlessly supports hands-free modal control: hold FIST (0.45s) to dismiss, or POINT + PINCH
+ *   on modal buttons (switch stocking/gift/photo, close) or anywhere on the backdrop to close.
  * - Completely releases every MediaStreamTrack & WASM instance when disabled or unmounted.
  */
 export function CabinGestureOverlay({
   gestureFrameRef,
   interactionLocked,
+  onDismissModal,
   onClose,
 }: CabinGestureOverlayProps) {
   const videoRef = useRef<HTMLVideoElement | null>(null);
@@ -193,22 +222,40 @@ export function CabinGestureOverlay({
   const cursorCoreRef = useRef<HTMLDivElement | null>(null);
   const cursorHaloRef = useRef<HTMLDivElement | null>(null);
   const cursorRippleRef = useRef<HTMLDivElement | null>(null);
+  const fistProgressBarRef = useRef<HTMLDivElement | null>(null);
   const interactionLockedRef = useRef(interactionLocked);
-  interactionLockedRef.current = interactionLocked;
+  const onDismissModalRef = useRef(onDismissModal);
+  onDismissModalRef.current = onDismissModal;
+
+  const modalOpenedAtRef = useRef(0);
+  const fistHoldStartRef = useRef<number | null>(null);
+  const modalHoveredElRef = useRef<HTMLElement | null>(null);
 
   const [stage, setStage] = useState<CabinGestureStage>('camera');
   const [errorText, setErrorText] = useState('摄像头不可用');
   const [gesture, setGesture] = useState<CabinGestureKind>('IDLE');
+  const [fistClosing, setFistClosing] = useState(false);
   const [previewExpanded, setPreviewExpanded] = useState(true);
   const [inferenceFps, setInferenceFps] = useState(0);
   const [retryNonce, setRetryNonce] = useState(0);
 
-  // Immediately hide warm-white gesture cursor whenever a modal dialog locks the scene
+  // Sync modal lock transitions cleanly: stamp anti-misfire grace period & clear hover highlights
   useEffect(() => {
-    if (interactionLocked && cursorWrapRef.current) {
-      cursorWrapRef.current.style.opacity = '0';
+    interactionLockedRef.current = interactionLocked;
+    fistHoldStartRef.current = null;
+    setFistClosing(false);
+    if (fistProgressBarRef.current) {
+      fistProgressBarRef.current.style.width = '0%';
     }
-  }, [interactionLocked]);
+    if (modalHoveredElRef.current) {
+      modalHoveredElRef.current.removeAttribute('data-gesture-hovered');
+      modalHoveredElRef.current = null;
+    }
+    if (interactionLocked) {
+      modalOpenedAtRef.current = performance.now();
+      gestureFrameRef.current.consumedPinchSequence = gestureFrameRef.current.pinchSequence;
+    }
+  }, [interactionLocked, gestureFrameRef]);
 
   useEffect(() => {
     let cancelled = false;
@@ -300,17 +347,45 @@ export function CabinGestureOverlay({
       ctx.restore();
     };
 
+    const clearModalHover = () => {
+      if (modalHoveredElRef.current) {
+        modalHoveredElRef.current.removeAttribute('data-gesture-hovered');
+        modalHoveredElRef.current = null;
+      }
+    };
+
+    const setModalHoverEl = (el: HTMLElement | null) => {
+      if (modalHoveredElRef.current === el) return;
+      clearModalHover();
+      if (el) {
+        el.setAttribute('data-gesture-hovered', 'true');
+        modalHoveredElRef.current = el;
+      }
+    };
+
+    const dismissActiveModal = (nowMs: number) => {
+      fistHoldStartRef.current = null;
+      setFistClosing(false);
+      if (fistProgressBarRef.current) {
+        fistProgressBarRef.current.style.width = '0%';
+      }
+      clearModalHover();
+      gestureFrameRef.current.consumedPinchSequence = gestureFrameRef.current.pinchSequence;
+      gestureFrameRef.current.sceneCooldownUntil = nowMs + 420;
+      onDismissModalRef.current?.();
+    };
+
     const updateMinimalCursorDom = (
       kind: CabinGestureKind,
       present: boolean,
       px: number,
       py: number,
-      pinchFired: boolean
+      pinchFired: boolean,
+      modalHovering: boolean
     ) => {
       const wrap = cursorWrapRef.current;
       if (!wrap) return;
-      const showCursor =
-        present && !interactionLockedRef.current && (kind === 'POINT' || kind === 'PINCH');
+      const showCursor = present && (kind === 'POINT' || kind === 'PINCH');
       if (!showCursor) {
         wrap.style.opacity = '0';
         return;
@@ -320,7 +395,9 @@ export function CabinGestureOverlay({
       wrap.style.transform = `translate3d(${(px * vw).toFixed(1)}px, ${(py * vh).toFixed(1)}px, 0)`;
       wrap.style.opacity = '1';
 
-      const hovering = Boolean(gestureFrameRef.current.hoveredTargetId);
+      const hovering = interactionLockedRef.current
+        ? modalHovering
+        : Boolean(gestureFrameRef.current.hoveredTargetId);
       if (cursorCoreRef.current) {
         const scale = kind === 'PINCH' ? 0.78 : hovering ? 1.24 : 1.0;
         cursorCoreRef.current.style.transform = `translate(-50%, -50%) scale(${scale})`;
@@ -359,13 +436,87 @@ export function CabinGestureOverlay({
       const aspect = cw / Math.max(1, ch);
       const out = classifier.step(landmarks, aspect, nowMs, gestureFrameRef.current);
 
+      let modalHovering = false;
+      if (interactionLockedRef.current) {
+        const elapsedSinceModalOpen = nowMs - modalOpenedAtRef.current;
+
+        // Channel 1: Hold FIST for 0.45s (after 0.7s open grace period) -> gently close card!
+        if (out.isPresent && out.gesture === 'FIST' && elapsedSinceModalOpen >= MODAL_GRACE_MS) {
+          clearModalHover();
+          if (fistHoldStartRef.current === null) {
+            fistHoldStartRef.current = nowMs;
+          }
+          const holdPct = Math.min(1, (nowMs - fistHoldStartRef.current) / FIST_CLOSE_HOLD_MS);
+          if (fistProgressBarRef.current) {
+            fistProgressBarRef.current.style.width = `${(holdPct * 100).toFixed(1)}%`;
+          }
+          setFistClosing((prev) => (prev ? prev : true));
+          if (holdPct >= 1) {
+            dismissActiveModal(nowMs);
+          }
+        } else {
+          if (fistHoldStartRef.current !== null) {
+            fistHoldStartRef.current = null;
+            setFistClosing(false);
+            if (fistProgressBarRef.current) {
+              fistProgressBarRef.current.style.width = '0%';
+            }
+          }
+
+          // Channel 2: Keep warm-white cursor active over modals -> hover & pinch DOM buttons or backdrop!
+          const vw = window.innerWidth || 1280;
+          const vh = window.innerHeight || 720;
+
+          if (out.isPresent && out.gesture === 'POINT') {
+            const hitEl = document.elementFromPoint(out.pointerX * vw, out.pointerY * vh) as HTMLElement | null;
+            const dialog = hitEl?.closest('[role="dialog"]');
+            const btn = hitEl?.closest('button, a, label, [role="button"]') as HTMLElement | null;
+            if (btn && !btn.hasAttribute('disabled') && !btn.closest('[data-cabin-gesture-panel="true"]')) {
+              setModalHoverEl(btn);
+              modalHovering = true;
+            } else if (hitEl && hitEl.getAttribute('role') === 'dialog' && dialog) {
+              clearModalHover();
+              modalHovering = true;
+            } else {
+              clearModalHover();
+            }
+          } else if (out.gesture !== 'PINCH') {
+            clearModalHover();
+          }
+
+          if (out.isPresent && out.pinchFired) {
+            gestureFrameRef.current.consumedPinchSequence = gestureFrameRef.current.pinchSequence;
+            if (elapsedSinceModalOpen >= MODAL_PINCH_GRACE_MS) {
+              const target = document.elementFromPoint(out.pinchX * vw, out.pinchY * vh) as HTMLElement | null;
+              const btn = target?.closest('button, a, label, [role="button"]') as HTMLElement | null;
+              if (btn && !btn.hasAttribute('disabled') && !btn.closest('[data-cabin-gesture-panel="true"]')) {
+                gestureFrameRef.current.sceneCooldownUntil = nowMs + 420;
+                btn.click();
+              } else if (target && target.getAttribute('role') === 'dialog') {
+                dismissActiveModal(nowMs);
+              }
+            }
+          }
+        }
+      } else {
+        clearModalHover();
+        if (fistHoldStartRef.current !== null) {
+          fistHoldStartRef.current = null;
+          setFistClosing(false);
+          if (fistProgressBarRef.current) {
+            fistProgressBarRef.current.style.width = '0%';
+          }
+        }
+      }
+
       drawSkeleton(out.isPresent ? landmarks : null, out.gesture, cw, ch);
       updateMinimalCursorDom(
         out.gesture,
         out.isPresent,
         out.pointerX,
         out.pointerY,
-        out.pinchFired
+        out.pinchFired,
+        modalHovering
       );
       setGesture((prev) => (prev === out.gesture ? prev : out.gesture));
     };
@@ -532,6 +683,7 @@ export function CabinGestureOverlay({
         v.pause();
         v.srcObject = null;
       }
+      clearModalHover();
       classifier.reset();
       const cur = gestureFrameRef.current;
       cur.enabled = false;
@@ -548,20 +700,22 @@ export function CabinGestureOverlay({
     };
   }, [gestureFrameRef, retryNonce]);
 
-  const statusMeta = GESTURE_STATUS_META[gesture];
+  const statusMeta = interactionLocked
+    ? MODAL_GESTURE_STATUS_META[gesture]
+    : GESTURE_STATUS_META[gesture];
   const isLoading = stage === 'camera' || stage === 'model';
 
   return (
     <>
       {/* =====================================================================
-          MINIMALIST WARM-WHITE GESTURE CURSOR (Zero Gamer Reticle Clutter!)
+          MINIMALIST WARM-WHITE GESTURE CURSOR (Floats cleanly above modals at z-[65]!)
          ===================================================================== */}
       <div
         ref={cursorWrapRef}
         aria-hidden="true"
         data-gesture-cursor="true"
         data-gesture-state={gesture}
-        className="fixed left-0 top-0 pointer-events-none z-40 will-change-transform"
+        className="fixed left-0 top-0 pointer-events-none z-[65] will-change-transform"
         style={{
           opacity: 0,
           transform: 'translate3d(50vw, 50vh, 0)',
@@ -602,6 +756,63 @@ export function CabinGestureOverlay({
       </div>
 
       {/* =====================================================================
+          SUBTLE HANDS-FREE MODAL WHISPER BAR (Only shown while a modal is open!)
+         ===================================================================== */}
+      {interactionLocked && stage === 'ready' && (
+        <div
+          data-gesture-modal-hint="true"
+          data-fist-closing={fistClosing ? 'true' : 'false'}
+          className="fixed left-1/2 -translate-x-1/2 z-[60] pointer-events-none animate-editorial-panel"
+          style={{
+            bottom: 'max(0.85rem, env(safe-area-inset-bottom))',
+          }}
+        >
+          <div
+            className="relative overflow-hidden px-3.5 py-1.5 rounded-[2px] border backdrop-blur-md shadow-[0_10px_30px_rgba(0,0,0,0.55)] flex items-center gap-2 whitespace-nowrap"
+            style={{
+              background: 'rgba(18, 12, 8, 0.84)',
+              borderColor: fistClosing
+                ? 'rgba(229, 195, 128, 0.62)'
+                : 'rgba(216, 183, 123, 0.28)',
+            }}
+          >
+            <span
+              className="w-1.5 h-1.5 rounded-full shrink-0"
+              style={{
+                backgroundColor: fistClosing ? '#E5C380' : 'rgba(244, 235, 220, 0.62)',
+                boxShadow: fistClosing ? '0 0 8px rgba(229, 195, 128, 0.85)' : 'none',
+              }}
+            />
+            <span className="text-[10.5px] tracking-[0.08em] text-[#F4EBDC]/90">
+              {fistClosing ? (
+                '保持握拳 · 正在收起卡片…'
+              ) : (
+                <>
+                  <span className="sm:hidden">握拳轻停收起 · 捏合空白或按钮</span>
+                  <span className="hidden sm:inline">握拳轻停收起卡片 · 捏合空白处或按钮操作</span>
+                </>
+              )}
+            </span>
+            {/* Delicate antique-gold hairline progress bar filling during 0.45s fist hold */}
+            <div
+              className="absolute inset-x-0 bottom-0 h-[2px]"
+              style={{ backgroundColor: 'rgba(232, 220, 196, 0.08)' }}
+            >
+              <div
+                ref={fistProgressBarRef}
+                className="h-full transition-[width] duration-75 ease-linear"
+                style={{
+                  width: '0%',
+                  background:
+                    'linear-gradient(90deg, rgba(199, 169, 114, 0.82), rgba(255, 244, 214, 0.96))',
+                }}
+              />
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* =====================================================================
           TOP-RIGHT VINTAGE NOEL MIRRORED CAMERA PREVIEW & STATUS CARD
          ===================================================================== */}
       <aside
@@ -609,7 +820,7 @@ export function CabinGestureOverlay({
         data-cabin-gesture-panel="true"
         data-gesture-stage={stage}
         data-gesture-kind={gesture}
-        className="fixed z-30 pointer-events-auto flex flex-col items-end gap-1.5 right-3 sm:right-8 md:right-11 top-[166px] sm:top-[58px] animate-editorial-panel"
+        className="fixed z-30 sm:z-[55] pointer-events-auto flex flex-col items-end gap-1.5 right-3 sm:right-8 md:right-11 top-[166px] sm:top-[58px] animate-editorial-panel"
         style={{
           marginTop: 'env(safe-area-inset-top)',
         }}
@@ -758,10 +969,21 @@ export function CabinGestureOverlay({
               className="hidden sm:grid grid-cols-2 gap-x-2 gap-y-0.5 px-2.5 py-1.5 border-t text-[9px] tracking-[0.04em] text-[#E8DCC4]/62"
               style={{ borderColor: 'rgba(232, 220, 196, 0.10)' }}
             >
-              <span>食指 · 指向选择</span>
-              <span>捏合 · 触发互动</span>
-              <span>张掌 · 移动镜头</span>
-              <span>握拳 · 停止控制</span>
+              {interactionLocked ? (
+                <>
+                  <span>食指 · 点选按钮</span>
+                  <span>捏合 · 确认/空白关</span>
+                  <span>张掌 · 浏览卡片</span>
+                  <span>握拳 · 保持收起</span>
+                </>
+              ) : (
+                <>
+                  <span>食指 · 指向选择</span>
+                  <span>捏合 · 触发互动</span>
+                  <span>张掌 · 移动镜头</span>
+                  <span>握拳 · 停止控制</span>
+                </>
+              )}
             </div>
           )}
         </div>

@@ -2319,7 +2319,10 @@ export function VintageCabinGaussianScene({
 
       // Consume decoupled local MediaPipe hand-gesture state (POINT hover, PINCH click, OPEN_PALM orbit, FIST stop)
       const gf = gestureInputRef.current?.current;
-      const gestureActive = Boolean(gf && gf.enabled && gf.isPresent && !locked && isLoaded);
+      const inModalCloseCooldown = Boolean(gf && now < gf.sceneCooldownUntil);
+      const gestureActive = Boolean(
+        gf && gf.enabled && gf.isPresent && !locked && !inModalCloseCooldown && isLoaded
+      );
       if (gestureActive && gf) {
         gestureWasActive = true;
         const isNewSample = gf.timestamp !== lastGestureTimestamp;
@@ -2395,14 +2398,16 @@ export function VintageCabinGaussianScene({
           // Single-shot Pinch edge: triggers existing object interaction ONCE, then waits for release
           if (gf.pinchSequence !== lastPinchSequence) {
             lastPinchSequence = gf.pinchSequence;
-            const px = rect.left + gf.pinchX * rect.width;
-            const py = rect.top + gf.pinchY * rect.height;
-            let pinchHit = pickInteractiveTarget(px, py);
-            if (!pinchHit && lastGestureHoverId && now - lastGestureHoverAt < 280) {
-              pinchHit = lastGestureHoverId;
-            }
-            if (pinchHit) {
-              triggerSceneTarget(pinchHit);
+            if (gf.pinchSequence > gf.consumedPinchSequence) {
+              const px = rect.left + gf.pinchX * rect.width;
+              const py = rect.top + gf.pinchY * rect.height;
+              let pinchHit = pickInteractiveTarget(px, py);
+              if (!pinchHit && lastGestureHoverId && now - lastGestureHoverAt < 280) {
+                pinchHit = lastGestureHoverId;
+              }
+              if (pinchHit) {
+                triggerSceneTarget(pinchHit);
+              }
             }
           }
         }
