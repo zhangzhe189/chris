@@ -6,6 +6,14 @@ import {
   loadSavedAppearanceId,
   saveAppearanceId,
 } from './config/appearances';
+import {
+  getDefaultTrackIdForAppearance,
+  getSoundtrackById,
+  loadSavedSoundtrackId,
+  resolveSoundtrackUrl,
+  saveSoundtrackId,
+  type BuiltinTrackId,
+} from './config/soundtracks';
 import { DEFAULT_POSTCARDS } from './utils/defaultPostcards';
 import {
   compressImageBlob,
@@ -220,10 +228,22 @@ export function App() {
     createSceneConfigFromAppearance(getAppearance(loadSavedAppearanceId()), isLite)
   );
 
-  // Audio state (built-in music box by default, supports uploading local audio)
+  // Audio state (theme-curated built-in holiday tracks + optional local audio upload)
   const [isPlaying, setIsPlaying] = useState(true);
+  const [savedTrackId, setSavedTrackId] = useState<BuiltinTrackId | null>(() =>
+    loadSavedSoundtrackId()
+  );
   const [customAudioUrl, setCustomAudioUrl] = useState<string | null>(null);
-  const [audioName, setAudioName] = useState('内置 · 圣诞八音盒');
+  const [customAudioName, setCustomAudioName] = useState('');
+
+  const activeTrackId: BuiltinTrackId =
+    savedTrackId ?? getDefaultTrackIdForAppearance(appearanceId);
+  const activeTrack = useMemo(() => getSoundtrackById(activeTrackId), [activeTrackId]);
+  const resolvedAudioUrl = useMemo(
+    () => customAudioUrl ?? resolveSoundtrackUrl(activeTrack),
+    [customAudioUrl, activeTrack]
+  );
+  const audioName = customAudioUrl ? customAudioName : activeTrack.titleZh;
 
   // Gallery photos (user uploaded in IndexedDB + removable default festive Polaroids)
   const [userPhotos, setUserPhotos] = useState<GalleryPhoto[]>([]);
@@ -256,7 +276,7 @@ export function App() {
 
   const { audioMetricsRef, autoplayBlocked, unlockAudio } = useAudioEngine({
     isPlaying,
-    customAudioUrl,
+    audioUrl: resolvedAudioUrl,
   });
 
   // Sync document title and body void background smoothly with active Appearance
@@ -556,6 +576,18 @@ export function App() {
     persistRemovedDefaultIds([]);
   }, []);
 
+  const handleSelectTrack = useCallback((id: BuiltinTrackId) => {
+    if (customAudioUrlRef.current) {
+      URL.revokeObjectURL(customAudioUrlRef.current);
+      customAudioUrlRef.current = null;
+    }
+    setCustomAudioUrl(null);
+    setCustomAudioName('');
+    setSavedTrackId(id);
+    saveSoundtrackId(id);
+    setIsPlaying(true);
+  }, []);
+
   const handleAudioUpload = useCallback((e: ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
@@ -565,7 +597,7 @@ export function App() {
     const url = URL.createObjectURL(file);
     customAudioUrlRef.current = url;
     setCustomAudioUrl(url);
-    setAudioName(file.name.replace(/\.[^.]+$/, ''));
+    setCustomAudioName(file.name.replace(/\.[^.]+$/, ''));
     setIsPlaying(true);
     e.target.value = '';
   }, []);
@@ -576,7 +608,7 @@ export function App() {
       customAudioUrlRef.current = null;
     }
     setCustomAudioUrl(null);
-    setAudioName('内置 · 圣诞八音盒');
+    setCustomAudioName('');
   }, []);
 
   const handleHandUpdate = useCallback((data: HandData) => {
@@ -660,6 +692,8 @@ export function App() {
           isPlaying={isPlaying}
           onTogglePlay={() => setIsPlaying((p) => !p)}
           audioName={audioName}
+          activeTrackId={activeTrackId}
+          onSelectTrack={handleSelectTrack}
           hasCustomAudio={customAudioUrl !== null}
           onAudioUpload={handleAudioUpload}
           onResetAudio={handleResetAudio}

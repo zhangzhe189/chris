@@ -76,7 +76,8 @@ const BEAT_SECONDS = 0.42;
 
 export interface UseAudioEngineOptions {
   isPlaying: boolean;
-  customAudioUrl: string | null;
+  /** Resolved URL for active built-in MP3 or user-uploaded audio, or `null` for built-in music box */
+  audioUrl: string | null;
 }
 
 export interface UseAudioEngineResult {
@@ -87,7 +88,7 @@ export interface UseAudioEngineResult {
 
 export function useAudioEngine({
   isPlaying,
-  customAudioUrl,
+  audioUrl,
 }: UseAudioEngineOptions): UseAudioEngineResult {
   const audioMetricsRef = useRef<AudioMetrics>({
     averageFrequency: 0,
@@ -106,10 +107,11 @@ export function useAudioEngine({
   const noteIndexRef = useRef(0);
   const rafRef = useRef<number | null>(null);
   const isPlayingRef = useRef(isPlaying);
-  const customUrlRef = useRef(customAudioUrl);
+  const audioUrlRef = useRef(audioUrl);
+  const fallbackSynthRef = useRef(false);
 
   isPlayingRef.current = isPlaying;
-  customUrlRef.current = customAudioUrl;
+  audioUrlRef.current = audioUrl;
 
   const ensureContext = () => {
     if (!ctxRef.current) {
@@ -122,7 +124,7 @@ export function useAudioEngine({
       analyser.smoothingTimeConstant = 0.82;
 
       const master = ctx.createGain();
-      master.gain.value = 0.72;
+      master.gain.value = 0.68;
       master.connect(analyser);
       analyser.connect(ctx.destination);
 
@@ -131,6 +133,16 @@ export function useAudioEngine({
       masterGainRef.current = master;
     }
     return ctxRef.current;
+  };
+
+  const smoothFadeInMaster = (targetGain = 0.68) => {
+    const ctx = ctxRef.current;
+    const master = masterGainRef.current;
+    if (!ctx || !master) return;
+    const now = ctx.currentTime;
+    master.gain.cancelScheduledValues(now);
+    master.gain.setValueAtTime(Math.max(0.001, Math.min(master.gain.value, 0.04)), now);
+    master.gain.linearRampToValueAtTime(targetGain, now + 0.45);
   };
 
   const playMusicBoxTone = (freq: number, durationSec: number, gainPeak: number) => {
@@ -177,7 +189,7 @@ export function useAudioEngine({
 
   const scheduleNextNote = () => {
     stopMusicBoxLoop();
-    if (!isPlayingRef.current || customUrlRef.current) return;
+    if (!isPlayingRef.current || (audioUrlRef.current && !fallbackSynthRef.current)) return;
     const ctx = ctxRef.current;
     if (!ctx || ctx.state !== 'running') return;
 
@@ -203,9 +215,11 @@ export function useAudioEngine({
         .then(() => {
           setAutoplayBlocked(false);
           if (isPlayingRef.current) {
-            if (customUrlRef.current && audioElRef.current) {
+            if (audioUrlRef.current && audioElRef.current) {
+              smoothFadeInMaster(0.68);
               audioElRef.current.play().catch(() => {});
             } else {
+              smoothFadeInMaster(0.72);
               scheduleNextNote();
             }
           }
@@ -214,9 +228,11 @@ export function useAudioEngine({
     } else {
       setAutoplayBlocked(false);
       if (isPlayingRef.current) {
-        if (customUrlRef.current && audioElRef.current && audioElRef.current.paused) {
+        if (audioUrlRef.current && audioElRef.current && audioElRef.current.paused) {
+          smoothFadeInMaster(0.68);
           audioElRef.current.play().catch(() => {});
-        } else if (!customUrlRef.current && noteTimerRef.current === null) {
+        } else if (!audioUrlRef.current && noteTimerRef.current === null) {
+          smoothFadeInMaster(0.72);
           scheduleNextNote();
         }
       }
@@ -238,11 +254,14 @@ export function useAudioEngine({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  // Manage playback state and source switching
+  // Manage playback state and smooth track switching
   useEffect(() => {
+    let effectCancelled = false;
+
     if (!audioElRef.current) {
       const el = new Audio();
       el.crossOrigin = 'anonymous';
+      el.preload = 'none';
       el.loop = true;
       audioElRef.current = el;
     }
@@ -260,40 +279,71 @@ export function useAudioEngine({
 
     const ctx = ensureContext();
 
-    if (customAudioUrl) {
+    if (audioUrl) {
+      fallbackSynthRef.current = false;
       stopMusicBoxLoop();
       if (!mediaSourceRef.current && masterGainRef.current) {
         mediaSourceRef.current = ctx.createMediaElementSource(audioEl);
         mediaSourceRef.current.connect(masterGainRef.current);
       }
-      if (audioEl.src !== customAudioUrl) {
-        audioEl.src = customAudioUrl;
+
+      const handleMediaError = () => {
+        if (effectCancelled || !isPlayingRef.current) return;
+        // Graceful fallback to synthesized music box if a file fails to load (e.g. offline)
+        fallbackSynthRef.current = true;
+        audioEl.pause();
+        if (ctx.state === 'running') {
+          smoothFadeInMaster(0.72);
+          scheduleNextNote();
+        }
+      };
+      audioEl.addEventListener('error', handleMediaError, { once: true });
+
+      if (audioEl.src !== audioUrl) {
+        audioEl.pause();
+        audioEl.src = audioUrl;
+        audioEl.currentTime = 0;
       }
       ctx.resume().catch(() => {});
+      smoothFadeInMaster(0.68);
       audioEl
         .play()
-        .then(() => setAutoplayBlocked(false))
-        .catch(() => setAutoplayBlocked(true));
+        .then(() => {
+          if (!effectCancelled) setAutoplayBlocked(false);
+        })
+        .catch(() => {
+          if (!effectCancelled) setAutoplayBlocked(true);
+        });
+
+      return () => {
+        effectCancelled = true;
+        audioEl.removeEventListener('error', handleMediaError);
+      };
     } else {
       audioEl.pause();
       ctx
         .resume()
         .then(() => {
+          if (effectCancelled) return;
           if (ctx.state === 'running') {
             setAutoplayBlocked(false);
+            smoothFadeInMaster(0.72);
             scheduleNextNote();
           } else {
             setAutoplayBlocked(true);
           }
         })
-        .catch(() => setAutoplayBlocked(true));
+        .catch(() => {
+          if (!effectCancelled) setAutoplayBlocked(true);
+        });
     }
 
     return () => {
+      effectCancelled = true;
       stopMusicBoxLoop();
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [isPlaying, customAudioUrl]);
+  }, [isPlaying, audioUrl]);
 
   // Continuous spectrum analysis loop written directly to ref (zero React re-renders)
   useEffect(() => {
@@ -311,8 +361,8 @@ export function useAudioEngine({
           if (i < bassCount) bassSum += bins[i];
         }
         const avg = sum / bins.length;
-        // Amplify subtle music-box signal gracefully while keeping loud MP3 balanced
-        const boost = customUrlRef.current ? 1.15 : 2.1;
+        // Amplify subtle music-box signal gracefully while keeping recorded MP3 balanced
+        const boost = audioUrlRef.current ? 1.2 : 2.1;
         audioMetricsRef.current.averageFrequency = Math.min(255, avg * boost);
         audioMetricsRef.current.bassEnergy = Math.min(1, (bassSum / bassCount / 255) * boost);
         audioMetricsRef.current.level = Math.min(1, (avg / 255) * boost);

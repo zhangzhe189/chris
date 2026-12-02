@@ -17,6 +17,7 @@ import {
   X,
 } from 'lucide-react';
 import { APPEARANCE_LIST } from '../config/appearances';
+import { BUILTIN_SOUNDTRACKS, type BuiltinTrackId } from '../config/soundtracks';
 import type {
   AppearanceConfig,
   AppearanceId,
@@ -336,6 +337,8 @@ interface HudOverlayProps {
   isPlaying: boolean;
   onTogglePlay: () => void;
   audioName: string;
+  activeTrackId: BuiltinTrackId;
+  onSelectTrack: (id: BuiltinTrackId) => void;
   hasCustomAudio: boolean;
   onAudioUpload: (e: ChangeEvent<HTMLInputElement>) => void;
   onResetAudio: () => void;
@@ -381,6 +384,8 @@ export function HudOverlay({
   isPlaying,
   onTogglePlay,
   audioName,
+  activeTrackId,
+  onSelectTrack,
   hasCustomAudio,
   onAudioUpload,
   onResetAudio,
@@ -963,7 +968,7 @@ export function HudOverlay({
                 </div>
               )}
 
-              {/* Sound & Custom Audio Controls */}
+              {/* Sound & Curated Holiday Soundtrack Selector */}
               <div
                 className="pt-2.5 border-t space-y-2.5"
                 style={{ borderColor: 'rgba(255, 255, 255, 0.07)' }}
@@ -991,7 +996,59 @@ export function HudOverlay({
                   </button>
                 </div>
 
-                <div className="flex items-center gap-2">
+                {/* Built-in Curated Holiday Tracks */}
+                <div
+                  className="space-y-1"
+                  role="radiogroup"
+                  aria-label="圣诞背景配乐选择"
+                >
+                  {BUILTIN_SOUNDTRACKS.map((track) => {
+                    const selected = !hasCustomAudio && activeTrackId === track.id;
+                    return (
+                      <button
+                        key={track.id}
+                        type="button"
+                        role="radio"
+                        aria-checked={selected}
+                        data-track-id={track.id}
+                        onClick={() => onSelectTrack(track.id)}
+                        className="w-full flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-[2px] border text-left transition-all duration-200 cursor-pointer hover:bg-white/[0.04]"
+                        style={{
+                          borderColor: selected ? `${ui.accent}68` : 'rgba(255, 255, 255, 0.07)',
+                          background: selected ? `${ui.accent}16` : 'transparent',
+                        }}
+                      >
+                        <div className="min-w-0">
+                          <div
+                            className="text-[11px] leading-tight truncate flex items-center gap-1.5"
+                            style={{ color: selected ? ui.ivory : 'rgba(244,235,220,0.78)' }}
+                          >
+                            <span
+                              className="w-1.5 h-1.5 rounded-full shrink-0"
+                              style={{
+                                backgroundColor: selected ? ui.accent : 'rgba(255,255,255,0.2)',
+                              }}
+                            />
+                            <span className="truncate">{track.titleZh}</span>
+                          </div>
+                          <div className="text-[9.5px] text-white/42 pl-3 mt-0.5 truncate">
+                            {track.subtitleZh}
+                          </div>
+                        </div>
+                        {selected && (
+                          <span
+                            className="font-cinzel text-[8px] tracking-[0.16em] uppercase shrink-0"
+                            style={{ color: ui.accent }}
+                          >
+                            {soundActive ? 'Playing' : 'Selected'}
+                          </span>
+                        )}
+                      </button>
+                    );
+                  })}
+                </div>
+
+                <div className="flex items-center gap-2 pt-0.5">
                   <input
                     ref={audioInputRef}
                     type="file"
@@ -1023,6 +1080,10 @@ export function HudOverlay({
                     </button>
                   )}
                 </div>
+
+                <p className="text-[9px] text-white/32 tracking-wide leading-relaxed">
+                  器乐配乐：Kevin MacLeod (Incompetech · CC BY 4.0)
+                </p>
               </div>
             </section>
 
