@@ -12,7 +12,8 @@ export type CabinLivingTargetId =
   | 'fireplace-hearth'
   | 'snowy-window'
   | CandleTargetId
-  | 'hot-cocoa';
+  | 'hot-cocoa'
+  | 'desk-lamp';
 
 export interface LivingTargetLabelMeta {
   labelEn: string;
@@ -75,6 +76,12 @@ export const LIVING_TARGET_LABELS: Record<CabinLivingTargetId, LivingTargetLabel
     labelZh: '热可可',
     hintZh: '捧起一杯热气袅袅的冬日可可',
     auraColor: [1.0, 0.82, 0.56],
+  },
+  'desk-lamp': {
+    labelEn: 'Desk Lamp',
+    labelZh: '书桌台灯',
+    hintZh: '轻按开关，切换暖黄台灯',
+    auraColor: [1.0, 0.82, 0.44],
   },
 };
 
@@ -267,12 +274,12 @@ export const SCENE_LIVING_PROFILES: Record<SceneVariant, SceneLivingProfile> = {
       bodyCy: -0.75,
       bodyRx: 0.185,
       bodyRy: 0.155,
-      pawCx: -0.435,
-      pawCy: -0.69,
-      pawRx: 0.058,
-      pawRy: 0.068,
-      pawZMax: -3.5,
-      pawPivot: [-0.388, -0.648, -3.62],
+      pawCx: -0.432,
+      pawCy: -0.680,
+      pawRx: 0.056,
+      pawRy: 0.058,
+      pawZMax: -3.52,
+      pawPivot: [-0.376, -0.642, -3.62],
       pawSign: -1,
       colliderPos: [-0.305, -0.665, -3.58],
       colliderSize: [0.35, 0.45, 0.32],
@@ -366,12 +373,12 @@ export const SCENE_LIVING_PROFILES: Record<SceneVariant, SceneLivingProfile> = {
       bodyCy: -0.775,
       bodyRx: 0.168,
       bodyRy: 0.175,
-      pawCx: 0.63,
-      pawCy: -0.725,
-      pawRx: 0.058,
-      pawRy: 0.08,
-      pawZMax: -4.44,
-      pawPivot: [0.58, -0.662, -4.6],
+      pawCx: 0.628,
+      pawCy: -0.715,
+      pawRx: 0.056,
+      pawRy: 0.068,
+      pawZMax: -4.46,
+      pawPivot: [0.568, -0.654, -4.6],
       pawSign: 1,
       colliderPos: [0.515, -0.69, -4.55],
       colliderSize: [0.38, 0.52, 0.34],
@@ -503,19 +510,22 @@ Gsplat applyTeddyBearPose(Gsplat g, vec4 pose) {
   float mWhole = max(mHead, mBody);
   if (mWhole < 0.002) return g;
 
-  // 1. Articulated Waving Paw around shoulder pivot (strictly clear of foreground feet!)
+  // 1. Cohesive Shoulder-Coupled Paw Wave (strictly above front thigh to prevent any seam stretching!)
   vec2 pd = vec2((g.center.x - ${f(b.pawCx)}) / ${f(b.pawRx)}, (g.center.y - ${f(b.pawCy)}) / ${f(b.pawRy)});
-  float mPaw = smoothstep(1.15, 0.56, dot(pd, pd)) *
-               smoothstep(${f(b.pawZMax + 0.03)}, ${f(b.pawZMax - 0.03)}, g.center.z) *
+  float aboveThigh = smoothstep(${f(b.pawCy - b.pawRy * 0.95)}, ${f(b.pawCy - b.pawRy * 0.25)}, g.center.y);
+  float mPaw = smoothstep(1.08, 0.42, dot(pd, pd)) *
+               aboveThigh *
+               smoothstep(${f(b.pawZMax + 0.025)}, ${f(b.pawZMax - 0.025)}, g.center.z) *
                mWhole * (1.0 - mHead);
+  // Couple shoulder slightly with upper chest so the arm lifts naturally as a cohesive plush joint
   float pawAng = pose.z * mPaw * ${f(b.pawSign)};
   if (abs(pawAng) > 0.0002) {
     vec3 pawPivot = vec3(${f(b.pawPivot[0])}, ${f(b.pawPivot[1])}, ${f(b.pawPivot[2])});
     vec4 qPaw = lfQuatAxisAngle(vec3(0.0, 0.0, 1.0), pawAng);
-    vec4 qPawFwd = lfQuatAxisAngle(vec3(1.0, 0.0, 0.0), -0.18 * abs(pawAng));
+    vec4 qPawFwd = lfQuatAxisAngle(vec3(1.0, 0.0, 0.0), -0.14 * abs(pawAng));
     vec4 qP = lfQuatMul(qPawFwd, qPaw);
     g.center = pawPivot + lfQuatRot(qP, g.center - pawPivot);
-    g.center.z += 0.024 * abs(pose.z) * mPaw;
+    g.center.z += 0.014 * abs(pose.z) * mPaw;
     g.quaternion = lfQuatMul(qP, g.quaternion);
   }
 
@@ -706,7 +716,7 @@ function getAudioCtx(): AudioContext | null {
 }
 
 export function playCozyAcousticCue(
-  kind: 'stocking' | 'teddy' | 'tree' | 'star' | 'fireplace' | 'window' | 'candle' | 'cocoa',
+  kind: 'stocking' | 'teddy' | 'tree' | 'star' | 'fireplace' | 'window' | 'candle' | 'cocoa' | 'lamp',
   pitchMul = 1.0
 ): void {
   const ctx = getAudioCtx();
@@ -769,6 +779,10 @@ export function playCozyAcousticCue(
     } else if (kind === 'cocoa') {
       playTone(659.25, 0.0, 0.01, 0.34, 'sine');
       playTone(987.77, 0.07, 0.007, 0.32, 'sine');
+    } else if (kind === 'lamp') {
+      // Tactile antique brass pull-chain / toggle click
+      playTone(1180.0 * pitchMul, 0.0, 0.018, 0.045, 'triangle');
+      playTone(540.0 * pitchMul, 0.018, 0.014, 0.055, 'sine');
     }
   } catch {
     // Gracefully skip audio cue if blocked
@@ -1003,8 +1017,8 @@ export function createCabinLivingFeedbackController(
   const STOCKING_IMPULSE = 1.62;
   let stockBackingAlpha = 0;
 
-  // Teddy bear greeting animation (2.35s)
-  const TEDDY_DURATION = 2.35;
+  // Teddy bear greeting animation (unhurried, cozy 2.65s)
+  const TEDDY_DURATION = 2.65;
   let teddyTime = -1;
   let bearBackingAlpha = 0;
 
@@ -1016,16 +1030,16 @@ export function createCabinLivingFeedbackController(
   const STAR_CASCADE_DURATION = 1.65;
   let starCascadeTime = -1;
 
-  // Ephemeral environment feedback timers
-  const FIRE_TOTAL = 4.6;
+  // Ephemeral environment feedback timers (slow, organic, unhurried transitions!)
+  const FIRE_TOTAL = 8.0;
   let fireSurgeTime = -1;
   let fireSurgeVal = 0;
 
-  const WINDOW_TOTAL = 4.8;
+  const WINDOW_TOTAL = 6.0;
   let windowGustTime = -1;
   let windowGustVal = 0;
 
-  const COCOA_TOTAL = 4.8;
+  const COCOA_TOTAL = 7.5;
   let cocoaBoostTime = -1;
   let cocoaBoostVal = 0;
 
@@ -1175,21 +1189,24 @@ export function createCabinLivingFeedbackController(
         // Smooth outer envelope ensures silky start & exact return to 0
         const env = Math.sin(Math.min(1, u / 0.16) * Math.PI * 0.5) * (1 - Math.pow(Math.max(0, (u - 0.72) / 0.28), 2));
 
-        // Gentle seated body sway (±3.8 deg)
-        const bodySway = Math.sin(t * 4.5) * Math.exp(-t * 1.15) * 0.068 * env;
+        // Gentle seated body sway (±4.2 deg) softly coupled with the greeting lean
+        const bodySway =
+          (Math.sin(t * 3.8) * Math.exp(-t * 1.0) * 0.068 +
+            Math.sin(Math.min(1, u) * Math.PI) * 0.022 * bear.pawSign) *
+          env;
 
-        // Cute inquisitive head tilt: tilts warmly (+10.5 deg), gentle soft counter-dip (-3.2 deg), returns to 0
+        // Cute inquisitive head tilt: tilts warmly (~+10.5 deg), soft counter-dip, settles smoothly
         const headTilt =
-          (Math.sin(t * 2.95) * Math.exp(-t * 0.95) * 0.22 +
+          (Math.sin(t * 2.65) * Math.exp(-t * 0.88) * 0.21 +
             Math.sin(Math.min(1, u) * Math.PI) * 0.055) *
           env;
 
-        // Raised paw double-wave: lifts cleanly to ~+25 deg, waves gently twice, lowers softly
-        const waveEnv = evalTempEnvelope(t, 0.28, 1.38, 0.62);
-        const waveFlutter = 0.78 + 0.26 * Math.sin((t - 0.25) * 8.6);
-        const pawWave = 0.44 * waveEnv * waveFlutter;
+        // Restrained cohesive plush paw lift (~11-13 deg max, zero rubbery seam stretching!)
+        const waveEnv = evalTempEnvelope(t, 0.38, 1.48, 0.72);
+        const waveFlutter = 0.80 + 0.22 * Math.sin((t - 0.34) * 6.8);
+        const pawWave = 0.22 * waveEnv * waveFlutter;
 
-        const warmGlow = evalTempEnvelope(t, 0.24, 1.35, 0.72);
+        const warmGlow = evalTempEnvelope(t, 0.30, 1.50, 0.80);
         teddyPoseVec.set(headTilt, bodySway, pawWave, warmGlow);
 
         // Animate pre-allocated subtle warm champagne sparkles around head & paw
@@ -1246,29 +1263,29 @@ export function createCabinLivingFeedbackController(
       }
     }
 
-    // --- 5. Fireplace Warm Surge ---
+    // --- 5. Fireplace Warm Surge (slow 1.65s swell -> 3.2s warm hold -> 3.15s dreamy decay) ---
     if (fireSurgeTime >= 0) {
       fireSurgeTime += safeDt;
       if (fireSurgeTime >= FIRE_TOTAL) {
         fireSurgeTime = -1;
         fireSurgeVal = 0;
       } else {
-        const env = evalTempEnvelope(fireSurgeTime, 0.55, 2.2, 1.85);
-        const gentleBreath = reducedMotion ? 1.0 : 0.94 + 0.06 * Math.sin(fireSurgeTime * 5.2);
+        const env = evalTempEnvelope(fireSurgeTime, 1.65, 3.2, 3.15);
+        const gentleBreath = reducedMotion ? 1.0 : 0.95 + 0.05 * Math.sin(fireSurgeTime * 1.8);
         fireSurgeVal = env * gentleBreath;
       }
     } else {
       fireSurgeVal = 0;
     }
 
-    // --- 6. Snowy Window Winter Gust ---
+    // --- 6. Snowy Window Winter Gust (1.0s rise -> 2.8s snowfall flurry -> 2.2s calm return) ---
     if (windowGustTime >= 0) {
       windowGustTime += safeDt;
       if (windowGustTime >= WINDOW_TOTAL) {
         windowGustTime = -1;
         windowGustVal = 0;
       } else {
-        windowGustVal = evalTempEnvelope(windowGustTime, 0.6, 2.2, 2.0);
+        windowGustVal = evalTempEnvelope(windowGustTime, 1.0, 2.8, 2.2);
       }
     } else {
       windowGustVal = 0;
@@ -1289,14 +1306,14 @@ export function createCabinLivingFeedbackController(
       candleBoosts.setComponent(i, v);
     }
 
-    // --- 8. Hot Chocolate Cozy Steam Surge ---
+    // --- 8. Hot Chocolate Cozy Steam Surge (slow 1.5s rise -> 3.2s full steam -> 2.8s soft fade) ---
     if (cocoaBoostTime >= 0) {
       cocoaBoostTime += safeDt;
       if (cocoaBoostTime >= COCOA_TOTAL) {
         cocoaBoostTime = -1;
         cocoaBoostVal = 0;
       } else {
-        cocoaBoostVal = evalTempEnvelope(cocoaBoostTime, 0.55, 2.3, 1.95);
+        cocoaBoostVal = evalTempEnvelope(cocoaBoostTime, 1.5, 3.2, 2.8);
       }
     } else {
       cocoaBoostVal = 0;

@@ -22,6 +22,7 @@ import {
   isLivingTarget,
   isStockingTarget,
   LIVING_TARGET_LABELS,
+  playCozyAcousticCue,
   type CabinLivingFeedbackController,
   type CabinLivingTargetId,
 } from './cabinLivingFeedback';
@@ -205,7 +206,6 @@ const OUTDOOR_DOME_FRAG = /* glsl */ `
   uniform float uTime;
   uniform vec4 uDomeSector; // (azStart, azSpan, elStart, elSpan)
   uniform vec4 uWindowMask; // (azLeft0, azLeft1, elBot0, elBot1)
-  uniform float uWindowBoost; // ephemeral shimmer boost when user clicks the snowy window
   varying vec3 vLocalDir;
 
   float hash21(vec2 p) {
@@ -248,13 +248,12 @@ const OUTDOOR_DOME_FRAG = /* glsl */ `
       col = mix(col, vec3(0.042, 0.058, 0.088), tSnow);
     }
 
-    // Subtle animated aurora shimmer veil ONLY in Aurora Night mode (+ gentle ephemeral winter-window sparkle boost)
-    if (uAuroraMix > 0.01 || uWindowBoost > 0.005) {
-      float wave = sin(u * 7.5 + uTime * (0.25 + 0.45 * uWindowBoost) + sin(v * 4.5 - uTime * 0.16)) * 0.5 + 0.5;
+    // Subtle animated aurora shimmer veil ONLY in Aurora Night mode (unchanged when clicking window!)
+    if (uAuroraMix > 0.01) {
+      float wave = sin(u * 7.5 + uTime * 0.25 + sin(v * 4.5 - uTime * 0.16)) * 0.5 + 0.5;
       float ribbon = smoothstep(0.26, 0.92, wave) * smoothstep(0.42, 0.85, v) * smoothstep(1.15, 0.72, vRaw);
       vec3 veil = mix(vec3(0.03, 0.16, 0.14), vec3(0.05, 0.11, 0.22), u);
-      col += veil * ribbon * (uAuroraMix * 0.12 + uWindowBoost * 0.16);
-      col *= (1.0 + uWindowBoost * 0.16);
+      col += veil * ribbon * uAuroraMix * 0.12;
     }
 
     // Gentle whisper of interior brass lamp warmth kissing lower-left glass pane without blurring snow detail
@@ -432,8 +431,8 @@ const LAMP_DIM_FRAG = /* glsl */ `
     vec2 p = (vUv - 0.5) * 2.0;
     float r2 = dot(p, p);
     if (r2 > 1.0) discard;
-    float w = exp(-r2 * 2.4) * (1.0 - r2);
-    gl_FragColor = vec4(0.02, 0.015, 0.012, w * uDimStrength * 0.58);
+    float w = exp(-r2 * 2.2) * (1.0 - r2);
+    gl_FragColor = vec4(0.018, 0.013, 0.010, w * uDimStrength * 0.68);
   }
 `;
 
@@ -468,29 +467,37 @@ const SOFT_PARTICLE_FRAG = /* glsl */ `
   }
 `;
 
-// Foreground Hot Cocoa Curling Steam (+ cozy swirling steam & warm vapor scatter on mug click)
+// Foreground Hot Cocoa Curling Steam (smoothly integrated phase = zero speed jump, lush volume > mug width!)
 const STEAM_FRAG = /* glsl */ `
-  uniform float uTime;
+  uniform float uSteamPhase;
   uniform float uSteamBoost;
   varying vec2 vUv;
   void main() {
-    float speed = 1.15 + 0.52 * uSteamBoost;
-    float swirlAmp = (0.16 + 0.08 * uSteamBoost) * vUv.y;
-    float sway = sin(vUv.y * (5.2 + 1.3 * uSteamBoost) - uTime * speed) * swirlAmp;
-    float rotCurl = cos(vUv.y * 8.4 - uTime * (1.85 + 0.65 * uSteamBoost)) * 0.055 * uSteamBoost * vUv.y;
-    float dx = abs((vUv.x - 0.5) - sway - rotCurl);
+    float ph = uSteamPhase;
+    // Slow, languid curling wisps that widen gently above the mug rim (slightly wider than the mug!)
+    float spread = 1.0 + 0.48 * uSteamBoost;
+    float sway = sin(vUv.y * 4.4 - ph * 1.15) * (0.14 + 0.06 * uSteamBoost) * vUv.y;
+    float swirl = cos(vUv.y * 6.8 - ph * 1.55) * (0.04 + 0.055 * uSteamBoost) * vUv.y;
+    float xC = vUv.x - 0.5;
 
-    float wisp1 = exp(-pow(dx / (0.14 + (0.18 + 0.05 * uSteamBoost) * vUv.y), 2.0));
-    float wisp2 = exp(-pow((dx - 0.09 * sin(vUv.y * 3.8 - uTime * (0.85 + 0.35 * uSteamBoost))) / (0.12 + 0.16 * vUv.y), 2.0));
-    float wisp3 = exp(-pow(abs((vUv.x - 0.5) + sway * 0.62 - rotCurl * 1.15) / (0.16 + 0.22 * vUv.y), 2.0)) * uSteamBoost;
-    float mist = exp(-pow((vUv.x - 0.5) / 0.34, 2.0)) * smoothstep(0.0, 0.34, vUv.y) * smoothstep(0.96, 0.24, vUv.y) * 0.30 * uSteamBoost;
+    float w1 = exp(-pow((xC - sway - swirl) / ((0.14 + 0.17 * vUv.y) * spread), 2.0));
+    float w2 = exp(-pow((xC + sway * 0.72 - 0.11 * sin(vUv.y * 3.4 - ph * 0.85)) / ((0.13 + 0.18 * vUv.y) * spread), 2.0));
+    float w3 = exp(-pow((xC - sway * 0.55 + swirl * 1.35 + 0.13 * cos(vUv.y * 4.1 - ph * 0.95)) / ((0.15 + 0.22 * vUv.y) * spread), 2.0)) * uSteamBoost;
 
-    float topReach = mix(0.28, 0.14, uSteamBoost);
-    float verticalEnv = smoothstep(0.0, 0.20, vUv.y) * smoothstep(1.0, topReach, vUv.y);
-    float pulse = 0.65 + 0.35 * sin(vUv.y * 7.0 - uTime * (1.65 + 0.55 * uSteamBoost));
-    float alpha = (wisp1 * 0.55 + wisp2 * 0.45 + wisp3 * 0.36 + mist) * verticalEnv * pulse * (0.14 + 0.16 * uSteamBoost);
+    // Soft fuller steam plume hugging & rising slightly wider than the cocoa mug rim
+    float plume =
+      exp(-pow((xC - sway * 0.4) / (0.35 + 0.16 * vUv.y), 2.0)) *
+      smoothstep(0.0, 0.24, vUv.y) *
+      smoothstep(0.98, 0.18, vUv.y) *
+      (0.10 + 0.42 * uSteamBoost);
+
+    float topReach = mix(0.24, 0.06, uSteamBoost);
+    float verticalEnv = smoothstep(0.0, 0.18, vUv.y) * smoothstep(1.0, topReach, vUv.y);
+    float edgeMask = smoothstep(0.0, 0.12, vUv.x) * smoothstep(1.0, 0.88, vUv.x);
+    float pulse = 0.74 + 0.26 * sin(vUv.y * 5.2 - ph * 1.35);
+    float alpha = (w1 * 0.50 + w2 * 0.44 + w3 * 0.40 + plume) * verticalEnv * edgeMask * pulse * (0.14 + 0.24 * uSteamBoost);
     if (alpha < 0.004) discard;
-    gl_FragColor = vec4(vec3(0.97, 0.90, 0.80), alpha);
+    gl_FragColor = vec4(vec3(0.97, 0.91, 0.82), alpha);
     #include <colorspace_fragment>
   }
 `;
@@ -590,6 +597,7 @@ interface VintageCabinGaussianSceneProps {
  */
 export function VintageCabinGaussianScene({
   ambience,
+  onAmbiencePatch,
   viewPreset,
   resetViewNonce = 0,
   showHotspots = false,
@@ -616,6 +624,8 @@ export function VintageCabinGaussianScene({
 
   const ambienceRef = useRef(ambience);
   ambienceRef.current = ambience;
+  const onAmbiencePatchRef = useRef(onAmbiencePatch);
+  onAmbiencePatchRef.current = onAmbiencePatch;
   const viewPresetRef = useRef(viewPreset);
   viewPresetRef.current = viewPreset;
   const resetNonceRef = useRef(resetViewNonce);
@@ -778,6 +788,12 @@ export function VintageCabinGaussianScene({
           livingCtrl.triggerWindow(prefersReducedMotion);
         } else if (id === 'hot-cocoa') {
           livingCtrl.triggerHotCocoa(prefersReducedMotion);
+        } else if (id === 'desk-lamp') {
+          const nextLampOn = !ambienceRef.current.deskLampOn;
+          onAmbiencePatchRef.current?.({ deskLampOn: nextLampOn });
+          if (!prefersReducedMotion) {
+            playCozyAcousticCue('lamp', nextLampOn ? 1.08 : 0.88);
+          }
         } else if (isCandleTarget(id)) {
           livingCtrl.triggerCandle(candleIdToIndex(id), prefersReducedMotion);
         }
@@ -1109,7 +1125,6 @@ export function VintageCabinGaussianScene({
                   ? new THREE.Vector4(-0.14, 0.02, -0.08, 0.01)
                   : new THREE.Vector4(-0.20, -0.04, -0.24, -0.10),
               },
-              uWindowBoost: { value: 0.0 },
             },
             side: THREE.BackSide,
             depthTest: false,
@@ -1469,9 +1484,11 @@ export function VintageCabinGaussianScene({
           scene.add(candlePoints);
         }
 
-        // 3C. Foreground Hot Cocoa Rising Steam Ribbon + Clickable Mug 3D Collider
+        // 3C. Foreground Hot Cocoa Rising Steam Ribbon (generously wider than the mug rim!) + Clickable Mug Collider
         const cocoaZ = anchors?.cocoaSteam3D.depthMeters ?? 2.07;
-        const steamRect = anchors?.cocoaSteam3D.rect ?? [0.108, 0.688, 0.155, 0.788];
+        const steamRect: [number, number, number, number] = isMobileProfile
+          ? [0.035, 0.575, 0.295, 0.795]
+          : [0.062, 0.562, 0.180, 0.790];
         const steamGeo = track(
           buildSharpRectPlaneGeometry(steamRect, Math.max(1.1, cocoaZ - 0.03), fPx, wPx, hPx)
         );
@@ -1480,7 +1497,7 @@ export function VintageCabinGaussianScene({
             vertexShader: SIMPLE_UV_VERT,
             fragmentShader: STEAM_FRAG,
             uniforms: {
-              uTime: { value: 0 },
+              uSteamPhase: { value: 0 },
               uSteamBoost: { value: 0.0 },
             },
             transparent: true,
@@ -1496,8 +1513,12 @@ export function VintageCabinGaussianScene({
           const cp = anchors.cocoaSteam3D.pos;
           registerLivingCollider(
             'hot-cocoa',
-            [cp[0], cp[1] - (isMobileProfile ? 0.045 : 0.04), cp[2] + 0.06],
-            isMobileProfile ? [0.22, 0.24, 0.20] : [0.20, 0.22, 0.18],
+            [
+              cp[0] + (isMobileProfile ? 0.0 : 0.035),
+              cp[1] - (isMobileProfile ? 0.045 : 0.04),
+              cp[2] + 0.06,
+            ],
+            isMobileProfile ? [0.24, 0.26, 0.22] : [0.24, 0.25, 0.20],
             false
           );
         }
@@ -1671,6 +1692,14 @@ export function VintageCabinGaussianScene({
           lampDimMesh.position.set(lp[0] + 0.08, lp[1] - 0.06, lp[2] + 0.04);
           lampDimMesh.renderOrder = 3;
           scene.add(lampDimMesh);
+
+          // Clickable brass study desk lamp switch (foreground priority over snowy-window behind it!)
+          registerLivingCollider(
+            'desk-lamp',
+            [lp[0], lp[1] + 0.01, lp[2] + 0.12],
+            isMobileProfile ? [0.36, 0.48, 0.30] : [0.32, 0.42, 0.28],
+            false
+          );
         }
 
         // 3F. Ultra-Sparse Floating Warm Dust Motes in Hearth & Lamp Light Shafts
@@ -2035,6 +2064,7 @@ export function VintageCabinGaussianScene({
 
     let lastTime = performance.now();
     let elapsed = 0;
+    let steamPhase = 0;
     let fpsFrames = 0;
     let fpsLast = performance.now();
     let currentFps = 60;
@@ -2071,7 +2101,10 @@ export function VintageCabinGaussianScene({
       },
       getInteractiveScreenPositions: () => ({ ...screenPositionsCache }),
       getStockingAngles: () => livingCtrl.getDebugState().stockingAnglesDeg,
-      getLivingState: () => livingCtrl.getDebugState(),
+      getLivingState: () => ({
+        ...livingCtrl.getDebugState(),
+        deskLampOn: ambienceRef.current.deskLampOn,
+      }),
       triggerObject: (id: CabinInteractiveTarget | CabinLivingTargetId) => {
         triggerSceneTarget(id);
       },
@@ -2370,10 +2403,9 @@ export function VintageCabinGaussianScene({
       if (outdoorMat) {
         outdoorMat.uniforms.uAuroraMix.value = auroraMixCur;
         outdoorMat.uniforms.uTime.value = elapsed;
-        outdoorMat.uniforms.uWindowBoost.value = ls.windowGust;
       }
       if (lampGlowMat) {
-        lampGlowMat.uniforms.uOpacity.value = 0.14 * deskLampCur;
+        lampGlowMat.uniforms.uOpacity.value = 0.17 * deskLampCur;
       }
       if (lampDimMat) {
         lampDimMat.uniforms.uDimStrength.value = 1 - deskLampCur;
@@ -2406,8 +2438,12 @@ export function VintageCabinGaussianScene({
       for (let ci = 0; ci < candleHaloMats.length; ci++) {
         candleHaloMats[ci].uniforms.uOpacity.value = 0.25 * ls.candleBoosts.getComponent(ci);
       }
+      if (!prefersReducedMotion) {
+        // Monotonic phase integration keeps steam curl slow & buttery-smooth with zero speed jump!
+        steamPhase += dt * (0.74 + 0.14 * ls.cocoaBoost);
+      }
       if (steamMat) {
-        steamMat.uniforms.uTime.value = elapsed;
+        steamMat.uniforms.uSteamPhase.value = steamPhase;
         steamMat.uniforms.uSteamBoost.value = ls.cocoaBoost;
       }
 

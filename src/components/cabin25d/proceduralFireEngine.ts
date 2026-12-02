@@ -208,11 +208,12 @@ export function createProceduralFireEngine(
     surge0to1 = 0
   ): number => {
     const surge = Math.max(0, Math.min(1, surge0to1));
-    const effectiveIntensity = Math.min(100, intensity0to100 + surge * 30);
+    const effectiveIntensity = Math.min(100, intensity0to100 + surge * 28);
     const level = Math.max(0, Math.min(1, effectiveIntensity / 100));
     const flamePower = Math.pow(level, 0.82);
     if (!reducedMotion) {
-      simTime += dt * (0.95 + level * 0.48 + surge * 0.24);
+      // Calm, organic wood-fire pace even during warm hearth surge (never frantic!)
+      simTime += dt * (0.82 + level * 0.32 + surge * 0.04);
     }
 
     ctx.clearRect(0, 0, canvasW, canvasH);
@@ -365,14 +366,14 @@ export function createProceduralFireEngine(
       const activeCount = Math.min(maxSparks, baseCount + bonusCount);
       for (let i = 0; i < activeCount; i++) {
         const sp = sparks[i];
-        sp.age += dt * (1.0 + surge * 0.22);
+        sp.age += dt * (0.86 + surge * 0.05);
         if (sp.age >= sp.life) spawnSpark(sp, false);
         const progress = sp.age / sp.life;
-        const curl = Math.sin(simTime * 4.4 + sp.phase + progress * 6.2) * (17 + surge * 6);
-        sp.x += (sp.vx + curl) * dt;
-        sp.y += sp.vy * (0.78 + level * 0.45 + surge * 0.24) * dt;
+        const curl = Math.sin(simTime * 3.4 + sp.phase + progress * 5.4) * (15 + surge * 4);
+        sp.x += (sp.vx * 0.85 + curl) * dt;
+        sp.y += sp.vy * (0.68 + level * 0.34 + surge * 0.06) * dt;
         const fade = Math.sin(progress * Math.PI);
-        const twinkle = 0.65 + 0.35 * Math.sin(simTime * 19 + sp.phase);
+        const twinkle = 0.68 + 0.32 * Math.sin(simTime * 14 + sp.phase);
         const alpha = fade * twinkle * (0.48 + level * 0.44 + surge * 0.16);
         if (alpha <= 0.02) continue;
         ctx.fillStyle = `rgba(255, 214, 128, ${Math.min(1, alpha).toFixed(3)})`;
