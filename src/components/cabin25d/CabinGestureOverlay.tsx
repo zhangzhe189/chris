@@ -768,9 +768,9 @@ export function CabinGestureOverlay({
           }}
         >
           <div
-            className="relative overflow-hidden px-3.5 py-1.5 rounded-[2px] border backdrop-blur-md shadow-[0_10px_30px_rgba(0,0,0,0.55)] flex items-center gap-2 whitespace-nowrap"
+            className="relative overflow-hidden px-3.5 py-1.5 rounded-[2px] border sm:backdrop-blur-md shadow-[0_10px_30px_rgba(0,0,0,0.55)] flex items-center gap-2 whitespace-nowrap"
             style={{
-              background: 'rgba(18, 12, 8, 0.84)',
+              background: 'rgba(18, 12, 8, 0.90)',
               borderColor: fistClosing
                 ? 'rgba(229, 195, 128, 0.62)'
                 : 'rgba(216, 183, 123, 0.28)',
@@ -826,9 +826,9 @@ export function CabinGestureOverlay({
         }}
       >
         <div
-          className="overflow-hidden rounded-[3px] border backdrop-blur-xl shadow-[0_18px_48px_rgba(0,0,0,0.58)] transition-all duration-300 w-[124px] sm:w-[208px]"
+          className="overflow-hidden rounded-[3px] border sm:backdrop-blur-xl shadow-[0_18px_48px_rgba(0,0,0,0.58)] transition-all duration-300 w-[124px] sm:w-[208px]"
           style={{
-            background: 'rgba(20, 14, 10, 0.78)',
+            background: 'rgba(20, 14, 10, 0.88)',
             borderColor: 'rgba(216, 183, 123, 0.30)',
           }}
         >

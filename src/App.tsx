@@ -285,6 +285,7 @@ export function App() {
   const { audioMetricsRef, autoplayBlocked, unlockAudio } = useAudioEngine({
     isPlaying,
     audioUrl: resolvedAudioUrl,
+    enableSpectrum: appearance.capabilities.sceneType !== 'vintage-cabin',
   });
 
   // Sync document title and body void background smoothly with active Appearance

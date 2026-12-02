@@ -78,6 +78,8 @@ export interface UseAudioEngineOptions {
   isPlaying: boolean;
   /** Resolved URL for active built-in MP3 or user-uploaded audio, or `null` for built-in music box */
   audioUrl: string | null;
+  /** Disable continuous FFT spectrum RAF loop in themes (e.g. Vintage Noel) that do not use audio reactivity */
+  enableSpectrum?: boolean;
 }
 
 export interface UseAudioEngineResult {
@@ -89,6 +91,7 @@ export interface UseAudioEngineResult {
 export function useAudioEngine({
   isPlaying,
   audioUrl,
+  enableSpectrum = true,
 }: UseAudioEngineOptions): UseAudioEngineResult {
   const audioMetricsRef = useRef<AudioMetrics>({
     averageFrequency: 0,
@@ -345,40 +348,50 @@ export function useAudioEngine({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isPlaying, audioUrl]);
 
-  // Continuous spectrum analysis loop written directly to ref (zero React re-renders)
+  // On-demand spectrum analysis loop (disabled completely when theme doesn't read audioMetrics or paused/hidden!)
   useEffect(() => {
-    const bins = new Uint8Array(128);
+    if (!enableSpectrum || !isPlaying) {
+      audioMetricsRef.current.averageFrequency = 0;
+      audioMetricsRef.current.bassEnergy = 0;
+      audioMetricsRef.current.level = 0;
+      return;
+    }
 
-    const tick = () => {
-      const analyser = analyserRef.current;
-      if (analyser && isPlayingRef.current) {
-        analyser.getByteFrequencyData(bins);
-        let sum = 0;
-        let bassSum = 0;
-        const bassCount = 24;
-        for (let i = 0; i < bins.length; i++) {
-          sum += bins[i];
-          if (i < bassCount) bassSum += bins[i];
+    const bins = new Uint8Array(128);
+    let lastSampleAt = 0;
+
+    const tick = (now: number) => {
+      if (!document.hidden && now - lastSampleAt >= 32) {
+        lastSampleAt = now;
+        const analyser = analyserRef.current;
+        if (analyser && isPlayingRef.current) {
+          analyser.getByteFrequencyData(bins);
+          let sum = 0;
+          let bassSum = 0;
+          const bassCount = 24;
+          for (let i = 0; i < bins.length; i++) {
+            sum += bins[i];
+            if (i < bassCount) bassSum += bins[i];
+          }
+          const avg = sum / bins.length;
+          // Amplify subtle music-box signal gracefully while keeping recorded MP3 balanced
+          const boost = audioUrlRef.current ? 1.2 : 2.1;
+          audioMetricsRef.current.averageFrequency = Math.min(255, avg * boost);
+          audioMetricsRef.current.bassEnergy = Math.min(1, (bassSum / bassCount / 255) * boost);
+          audioMetricsRef.current.level = Math.min(1, (avg / 255) * boost);
         }
-        const avg = sum / bins.length;
-        // Amplify subtle music-box signal gracefully while keeping recorded MP3 balanced
-        const boost = audioUrlRef.current ? 1.2 : 2.1;
-        audioMetricsRef.current.averageFrequency = Math.min(255, avg * boost);
-        audioMetricsRef.current.bassEnergy = Math.min(1, (bassSum / bassCount / 255) * boost);
-        audioMetricsRef.current.level = Math.min(1, (avg / 255) * boost);
-      } else {
-        audioMetricsRef.current.averageFrequency *= 0.9;
-        audioMetricsRef.current.bassEnergy *= 0.9;
-        audioMetricsRef.current.level *= 0.9;
       }
       rafRef.current = requestAnimationFrame(tick);
     };
 
     rafRef.current = requestAnimationFrame(tick);
     return () => {
-      if (rafRef.current !== null) cancelAnimationFrame(rafRef.current);
+      if (rafRef.current !== null) {
+        cancelAnimationFrame(rafRef.current);
+        rafRef.current = null;
+      }
     };
-  }, []);
+  }, [enableSpectrum, isPlaying]);
 
   // Cleanup on unmount
   useEffect(() => {

@@ -741,11 +741,11 @@ export function HudOverlay({
          ===================================================================== */}
       {activePanel === 'appearance' && (
         <aside
-          className="fixed z-40 pointer-events-auto backdrop-blur-2xl shadow-[0_28px_70px_rgba(0,0,0,0.62)] overflow-y-auto custom-scrollbar
+          className={`fixed z-40 pointer-events-auto ${isVintageCabin ? 'sm:backdrop-blur-2xl' : 'backdrop-blur-2xl'} shadow-[0_28px_70px_rgba(0,0,0,0.62)] overflow-y-auto custom-scrollbar
             bottom-0 inset-x-0 max-h-[76dvh] rounded-t-xl border-t px-5 pt-5 pb-[max(1.4rem,env(safe-area-inset-bottom))] animate-editorial-sheet
-            sm:bottom-auto sm:left-auto sm:top-16 sm:right-8 md:right-11 sm:w-[376px] sm:max-h-[76dvh] sm:rounded-[3px] sm:border sm:p-6 sm:animate-editorial-panel"
+            sm:bottom-auto sm:left-auto sm:top-16 sm:right-8 md:right-11 sm:w-[376px] sm:max-h-[76dvh] sm:rounded-[3px] sm:border sm:p-6 sm:animate-editorial-panel`}
           style={{
-            background: ui.glassBg,
+            background: isVintageCabin ? 'rgba(20, 14, 10, 0.90)' : ui.glassBg,
             borderColor: ui.glassBorder,
           }}
         >
@@ -879,11 +879,11 @@ export function HudOverlay({
          ===================================================================== */}
       {activePanel === 'settings' && (
         <aside
-          className="fixed z-40 pointer-events-auto backdrop-blur-2xl shadow-[0_28px_70px_rgba(0,0,0,0.62)] overflow-y-auto custom-scrollbar
+          className={`fixed z-40 pointer-events-auto ${isVintageCabin ? 'sm:backdrop-blur-2xl' : 'backdrop-blur-2xl'} shadow-[0_28px_70px_rgba(0,0,0,0.62)] overflow-y-auto custom-scrollbar
             bottom-0 inset-x-0 max-h-[78dvh] rounded-t-xl border-t px-5 pt-5 pb-[max(1.4rem,env(safe-area-inset-bottom))] animate-editorial-sheet
-            sm:bottom-auto sm:left-auto sm:top-16 sm:right-8 md:right-11 sm:w-[356px] sm:max-h-[76dvh] sm:rounded-[3px] sm:border sm:p-6 sm:animate-editorial-panel"
+            sm:bottom-auto sm:left-auto sm:top-16 sm:right-8 md:right-11 sm:w-[356px] sm:max-h-[76dvh] sm:rounded-[3px] sm:border sm:p-6 sm:animate-editorial-panel`}
           style={{
-            background: ui.glassBg,
+            background: isVintageCabin ? 'rgba(20, 14, 10, 0.90)' : ui.glassBg,
             borderColor: ui.glassBorder,
           }}
         >
@@ -1557,11 +1557,11 @@ export function HudOverlay({
          ===================================================================== */}
       {activePanel === 'album' && (
         <aside
-          className="fixed z-40 pointer-events-auto backdrop-blur-2xl shadow-[0_28px_70px_rgba(0,0,0,0.62)] overflow-y-auto custom-scrollbar
+          className={`fixed z-40 pointer-events-auto ${isVintageCabin ? 'sm:backdrop-blur-2xl' : 'backdrop-blur-2xl'} shadow-[0_28px_70px_rgba(0,0,0,0.62)] overflow-y-auto custom-scrollbar
             bottom-0 inset-x-0 max-h-[72dvh] rounded-t-xl border-t px-5 pt-5 pb-[max(1.4rem,env(safe-area-inset-bottom))] animate-editorial-sheet
-            sm:bottom-24 sm:left-1/2 sm:-translate-x-1/2 sm:w-[400px] sm:max-w-[calc(100vw-2rem)] sm:rounded-[3px] sm:border sm:p-5 sm:animate-editorial-panel"
+            sm:bottom-24 sm:left-1/2 sm:-translate-x-1/2 sm:w-[400px] sm:max-w-[calc(100vw-2rem)] sm:rounded-[3px] sm:border sm:p-5 sm:animate-editorial-panel`}
           style={{
-            background: ui.glassBg,
+            background: isVintageCabin ? 'rgba(20, 14, 10, 0.90)' : ui.glassBg,
             borderColor: ui.glassBorder,
           }}
         >
@@ -1706,9 +1706,9 @@ export function HudOverlay({
           <button
             type="button"
             onClick={onUnlockAudio}
-            className="pointer-events-auto px-4 py-1.5 rounded-[2px] border backdrop-blur-xl flex items-center gap-2 text-[10.5px] tracking-[0.14em] transition-colors duration-200 hover:bg-white/[0.06] cursor-pointer animate-editorial-panel"
+            className={`pointer-events-auto px-4 py-1.5 rounded-[2px] border ${isVintageCabin ? 'sm:backdrop-blur-xl' : 'backdrop-blur-xl'} flex items-center gap-2 text-[10.5px] tracking-[0.14em] transition-colors duration-200 hover:bg-white/[0.06] cursor-pointer animate-editorial-panel`}
             style={{
-              background: ui.glassBg,
+              background: isVintageCabin ? 'rgba(20, 14, 10, 0.88)' : ui.glassBg,
               borderColor: ui.glassBorder,
               color: ui.ivory,
             }}
@@ -1799,9 +1799,9 @@ export function HudOverlay({
         {/* On-Demand: Vintage Cabin Editorial Viewpoint & Hotspot Switcher */}
         {isVintageCabin && exploreBarOpen && !focusedPhoto && (
           <div
-            className="pointer-events-auto flex flex-wrap items-center justify-center gap-1 sm:gap-2 px-2.5 sm:px-3.5 py-1.5 rounded-[2px] border backdrop-blur-2xl shadow-2xl animate-editorial-panel"
+            className="pointer-events-auto flex flex-wrap items-center justify-center gap-1 sm:gap-2 px-2.5 sm:px-3.5 py-1.5 rounded-[2px] border sm:backdrop-blur-2xl shadow-2xl animate-editorial-panel"
             style={{
-              background: ui.glassBg,
+              background: 'rgba(20, 14, 10, 0.88)',
               borderColor: ui.glassBorder,
             }}
             role="tablist"

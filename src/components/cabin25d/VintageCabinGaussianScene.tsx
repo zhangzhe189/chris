@@ -9,7 +9,7 @@ import type {
   GalleryPhoto,
 } from '../../types';
 import { useFireAmbienceAudio } from '../../hooks/useFireAmbienceAudio';
-import { createProceduralFireEngine } from './proceduralFireEngine';
+import { createGpuFireMaterial, type GpuFireController } from './gpuFireMaterial';
 import {
   CABIN_ARMCHAIR_OCCLUDER,
   CABIN_INTERACTIVE_ANCHORS,
@@ -756,6 +756,14 @@ export function VintageCabinGaussianScene({
     const initH = Math.max(1, container.clientHeight || window.innerHeight);
     const isMobileProfile = initW < 768 || initW / Math.max(1, initH) < 0.88;
     const variant: 'desktop' | 'mobile' = isMobileProfile ? 'mobile' : 'desktop';
+    // Detect real mobile/tablet hardware even when user requests the full desktop site on a phone!
+    const isMobileHardware =
+      isMobileProfile ||
+      (typeof navigator !== 'undefined' &&
+        (/Android|iPhone|iPad|iPod|Mobile|HarmonyOS|OpenHarmony/i.test(navigator.userAgent) ||
+          (navigator.platform === 'MacIntel' && (navigator.maxTouchPoints ?? 0) > 1))) ||
+      (typeof window !== 'undefined' &&
+        Boolean(window.matchMedia?.('(pointer: coarse)').matches));
     setProfileVariant(variant);
 
     const activeDefaultMeta = isMobileProfile ? DEFAULT_META_MOBILE : DEFAULT_META_DESKTOP;
@@ -766,7 +774,7 @@ export function VintageCabinGaussianScene({
       renderer = new THREE.WebGLRenderer({
         antialias: false,
         alpha: false,
-        powerPreference: 'high-performance',
+        powerPreference: isMobileHardware ? 'default' : 'high-performance',
       });
     } catch {
       onFallbackRef.current?.();
@@ -776,11 +784,15 @@ export function VintageCabinGaussianScene({
     renderer.toneMapping = THREE.NoToneMapping;
     renderer.setClearColor(0x0b0806, 1);
 
-    const getDpr = () =>
-      Math.min(
-        isMobileProfile ? 1.35 : isLiteRef.current ? 1.2 : 1.5,
-        Math.max(1, window.devicePixelRatio || 1)
-      );
+    const getDpr = () => {
+      const raw = Math.max(1, window.devicePixelRatio || 1);
+      if (isLiteRef.current) return Math.min(1.15, raw);
+      if (isMobileHardware) {
+        // Cap real phone/tablet GPU fill rate cleanly even when viewing the full desktop 1.11M scene
+        return Math.min(isMobileProfile ? 1.25 : 1.2, raw);
+      }
+      return Math.min(1.5, raw);
+    };
 
     let artAspect = activeDefaultMeta.inputSize[0] / activeDefaultMeta.inputSize[1];
     const scene = new THREE.Scene();
@@ -811,9 +823,40 @@ export function VintageCabinGaussianScene({
       return res;
     };
 
-    const spark = new SparkRenderer({ renderer });
+    const sparkMaxStdDev = isMobileHardware ? Math.sqrt(5.6) : Math.sqrt(7.2);
+    const sparkMinAlpha = isMobileHardware ? 3 / 255 : 1 / 255;
+    const sparkMaxPixelRadius = isMobileHardware ? 192 : 384;
+    const sparkClipXY = isMobileHardware ? 1.15 : 1.3;
+    const sparkSortDistance = isMobileHardware ? 0.09 : 0.06;
+
+    const spark = new SparkRenderer({
+      renderer,
+      maxStdDev: sparkMaxStdDev,
+      minAlpha: sparkMinAlpha,
+      maxPixelRadius: sparkMaxPixelRadius,
+      clipXY: sparkClipXY,
+      view: {
+        sortRadial: true,
+        // Idle camera breathing moves ~1.6cm; raising sortDistance past idle sway eliminates
+        // continuous background WASM depth re-sorting & GPU readbacks while preserving sharp orbit sorting!
+        sortDistance: sparkSortDistance,
+      },
+    });
     spark.renderOrder = 2;
     scene.add(spark);
+
+    // Non-invasive sort counter for thermal/performance verification
+    let sparkSortCount = 0;
+    const defaultViewAny = spark.defaultView as unknown as {
+      driveSort?: (...args: unknown[]) => unknown;
+    };
+    if (typeof defaultViewAny?.driveSort === 'function') {
+      const origDriveSort = defaultViewAny.driveSort.bind(defaultViewAny);
+      defaultViewAny.driveSort = (...args: unknown[]) => {
+        sparkSortCount += 1;
+        return origDriveSort(...args);
+      };
+    }
 
     const texLoader = new THREE.TextureLoader();
     const loadTex = (url: string) =>
@@ -824,7 +867,7 @@ export function VintageCabinGaussianScene({
             t.colorSpace = THREE.SRGBColorSpace;
             t.minFilter = THREE.LinearMipmapLinearFilter;
             t.magFilter = THREE.LinearFilter;
-            t.anisotropy = Math.min(4, renderer.capabilities.getMaxAnisotropy());
+            t.anisotropy = Math.min(isMobileHardware ? 2 : 4, renderer.capabilities.getMaxAnisotropy());
             t.wrapS = THREE.ClampToEdgeWrapping;
             t.wrapT = THREE.ClampToEdgeWrapping;
             resolve(track(t));
@@ -834,13 +877,8 @@ export function VintageCabinGaussianScene({
         );
       });
 
-    // Original procedural wood-burning fireplace engine synced to desktop or mobile firebox geometry
-    const procFire = createProceduralFireEngine(isLiteRef.current, variant);
-    const fireCanvasTex = track(new THREE.CanvasTexture(procFire.canvas));
-    fireCanvasTex.colorSpace = THREE.SRGBColorSpace;
-    fireCanvasTex.minFilter = THREE.LinearFilter;
-    fireCanvasTex.magFilter = THREE.LinearFilter;
-    fireCanvasTex.generateMipmaps = false;
+    // Pure GPU Fragment Shader fireplace controller (created once firebox anchors load; 0 CPU pixel loops!)
+    let gpuFire: GpuFireController | null = null;
 
     // Unified Living Scene Feedback Controller (Stockings, Teddy Bear, Tree Lights, Star Ritual, Fireplace, Window, Candles, Hot Cocoa)
     const livingCtrl: CabinLivingFeedbackController = createCabinLivingFeedbackController(
@@ -856,9 +894,18 @@ export function VintageCabinGaussianScene({
     let fireEnergyCur = 0.62;
     let treeTopY = isMobileProfile ? 1.55 : 1.18;
     let treeBotY = isMobileProfile ? -0.68 : -0.78;
+    // Activity timestamp drives ProMotion-style adaptive frame pacing on mobile (60fps active -> 30fps calm -> 15fps modal)
+    let lastActivityAt = performance.now();
+    const markActive = (boostMs = 0) => {
+      const stamp = performance.now() + boostMs;
+      if (stamp > lastActivityAt) {
+        lastActivityAt = stamp;
+      }
+    };
 
     const triggerSceneTarget = (id: CabinInteractiveTarget | CabinLivingTargetId) => {
       if (interactionLockedRef.current || disposed) return;
+      markActive(400);
 
       // 1. Living / Ambient Scene Feedback Objects (respond in-place without opening a modal!)
       if (isLivingTarget(id)) {
@@ -928,7 +975,7 @@ export function VintageCabinGaussianScene({
     let sceneDepthZ0 = activeDefaultMeta.zQuantilesMeters.p50;
     let isLoaded = false;
 
-    // Dynamic shader material refs updated per frame
+    // Dynamic shader material & mesh refs updated per frame (meshes with opacity <= 0.003 are culled via visible=false)
     let outdoorMat: THREE.ShaderMaterial | null = null;
     let sootMat: THREE.ShaderMaterial | null = null;
     let fairyMat: THREE.ShaderMaterial | null = null;
@@ -937,12 +984,16 @@ export function VintageCabinGaussianScene({
     let snowMat: THREE.ShaderMaterial | null = null;
     let dustMat: THREE.ShaderMaterial | null = null;
     let lampGlowMat: THREE.ShaderMaterial | null = null;
+    let lampGlowMeshRef: THREE.Mesh | null = null;
     let lampDimMat: THREE.ShaderMaterial | null = null;
+    let lampDimMeshRef: THREE.Mesh | null = null;
     let treeCanopyGlowMat: THREE.ShaderMaterial | null = null;
+    let treeCanopyGlowMeshRef: THREE.Mesh | null = null;
     let starTopHaloMat: THREE.ShaderMaterial | null = null;
-    const bounceMats: Array<{ mat: THREE.ShaderMaterial; baseOpacity: number }> = [];
-    const roomWarmMats: Array<{ mat: THREE.ShaderMaterial; peakOpacity: number }> = [];
-    const candleHaloMats: THREE.ShaderMaterial[] = [];
+    let starTopHaloMeshRef: THREE.Mesh | null = null;
+    const bounceMats: Array<{ mat: THREE.ShaderMaterial; mesh: THREE.Mesh; baseOpacity: number }> = [];
+    const roomWarmMats: Array<{ mat: THREE.ShaderMaterial; mesh: THREE.Mesh; peakOpacity: number }> = [];
+    const candleHaloMats: Array<{ mat: THREE.ShaderMaterial; mesh: THREE.Mesh }> = [];
 
     // 3D Snow particle buffers (pre-allocated base + temporary gust bonus flakes, zero runtime GC!)
     const SNOW_COUNT_BASE = isMobileProfile || isLiteRef.current ? 110 : 210;
@@ -1123,6 +1174,7 @@ export function VintageCabinGaussianScene({
         1
       );
       auraMesh.renderOrder = 3;
+      auraMesh.visible = false;
       scene.add(auraMesh);
       hoverAuraMap.set(anchor.id, { mat: auraMat, mesh: auraMesh, currentOpacity: 0 });
     }
@@ -1304,18 +1356,13 @@ export function VintageCabinGaussianScene({
         snowPoints.renderOrder = 1;
         scene.add(snowPoints);
 
-        // Original Phase 2 Procedural Wood-Fire CanvasTexture recessed cleanly inside firebox cavity!
+        // Pure GPU Fragment Shader Wood-Fire recessed cleanly inside firebox cavity (0 CPU pixel loops!)
         const firePlaneDepth = anchors?.firebox.planeDepthMeters ?? 4.78;
         const fireGeo = track(buildSharpRectPlaneGeometry(fireCropRect, firePlaneDepth, fPx, wPx, hPx));
-        const fireMat = track(
-          new THREE.MeshBasicMaterial({
-            map: fireCanvasTex,
-            transparent: true,
-            depthTest: false,
-            depthWrite: false,
-          })
+        gpuFire = track(
+          createGpuFireMaterial(variant, fireCropRect, anchors?.firebox.boundsRect)
         );
-        const fireMesh = new THREE.Mesh(fireGeo, fireMat);
+        const fireMesh = new THREE.Mesh(fireGeo, gpuFire.material);
         fireMesh.renderOrder = 1;
         scene.add(fireMesh);
 
@@ -1398,6 +1445,7 @@ export function VintageCabinGaussianScene({
           const auraScale = isBackgroundSurface ? 0.55 : Math.max(Math.min(size3[0], size3[1]) * 1.6, 0.34);
           auraMesh.scale.set(auraScale, auraScale, 1);
           auraMesh.renderOrder = 3;
+          auraMesh.visible = false;
           scene.add(auraMesh);
           livingHoverAuraMap.set(id, { mat: auraMat, mesh: auraMesh, currentOpacity: 0 });
         };
@@ -1489,6 +1537,8 @@ export function VintageCabinGaussianScene({
           const canopyMesh = new THREE.Mesh(canopyGeo, treeCanopyGlowMat);
           canopyMesh.position.set(treeCx, treeCy, treeCz + 0.08);
           canopyMesh.renderOrder = 3;
+          canopyMesh.visible = false;
+          treeCanopyGlowMeshRef = canopyMesh;
           scene.add(canopyMesh);
 
           // Tree topper star ceremonial golden halo (ignites on clicking tree-star!)
@@ -1511,6 +1561,8 @@ export function VintageCabinGaussianScene({
           const starHaloMesh = new THREE.Mesh(starHaloGeo, starTopHaloMat);
           starHaloMesh.position.set(starPos[0], starPos[1], starPos[2] + 0.14);
           starHaloMesh.renderOrder = 3;
+          starHaloMesh.visible = false;
+          starTopHaloMeshRef = starHaloMesh;
           scene.add(starHaloMesh);
 
           // Register Christmas Tree Lights 3D collider cleanly across middle canopy (leaving star & gifts free!)
@@ -1561,8 +1613,9 @@ export function VintageCabinGaussianScene({
             const hMesh = new THREE.Mesh(hGeo, hMat);
             hMesh.position.set(c.pos[0], c.pos[1], c.pos[2] + 0.06);
             hMesh.renderOrder = 3;
+            hMesh.visible = false;
             scene.add(hMesh);
-            candleHaloMats.push(hMat);
+            candleHaloMats.push({ mat: hMat, mesh: hMesh });
 
             const isNearVotive = c.id === 'side-table-votive';
             const cColliderSize: [number, number, number] = isMobileProfile
@@ -1724,7 +1777,7 @@ export function VintageCabinGaussianScene({
             q.position.set(...pos);
             q.renderOrder = 3;
             scene.add(q);
-            bounceMats.push({ mat: m, baseOpacity });
+            bounceMats.push({ mat: m, mesh: q, baseOpacity });
           };
           const addRoomWarmWash = (
             pos: [number, number, number],
@@ -1751,8 +1804,9 @@ export function VintageCabinGaussianScene({
             const q = new THREE.Mesh(g, m);
             q.position.set(...pos);
             q.renderOrder = 3;
+            q.visible = false;
             scene.add(q);
-            roomWarmMats.push({ mat: m, peakOpacity });
+            roomWarmMats.push({ mat: m, mesh: q, peakOpacity });
           };
           const hb = anchors.hearthBounce3D;
           addBounceQuad(hb.stoneLeft, 0.85, 1.15, new THREE.Color(1.0, 0.44, 0.12), 0.11);
@@ -1798,6 +1852,8 @@ export function VintageCabinGaussianScene({
           const lampGlowMesh = new THREE.Mesh(lampGlowGeo, lampGlowMat);
           lampGlowMesh.position.set(lp[0], lp[1], lp[2] + 0.05);
           lampGlowMesh.renderOrder = 3;
+          lampGlowMesh.visible = deskLampCur > 0.01;
+          lampGlowMeshRef = lampGlowMesh;
           scene.add(lampGlowMesh);
 
           const lampDimGeo = track(new THREE.PlaneGeometry(1.75, 1.65));
@@ -1814,6 +1870,8 @@ export function VintageCabinGaussianScene({
           const lampDimMesh = new THREE.Mesh(lampDimGeo, lampDimMat);
           lampDimMesh.position.set(lp[0] + 0.08, lp[1] - 0.06, lp[2] + 0.04);
           lampDimMesh.renderOrder = 3;
+          lampDimMesh.visible = 1 - deskLampCur > 0.005;
+          lampDimMeshRef = lampDimMesh;
           scene.add(lampDimMesh);
 
           // Clickable brass study desk lamp switch (foreground priority over snowy-window behind it!)
@@ -1867,11 +1925,13 @@ export function VintageCabinGaussianScene({
         dustPoints.renderOrder = 3;
         scene.add(dustPoints);
 
-        // Prime initial procedural fire frame immediately
-        procFire.update(0.016, ambienceRef.current.fireIntensity, prefersReducedMotion);
-        fireCanvasTex.needsUpdate = true;
+        // Prime initial GPU fire uniforms immediately (zero CPU pixel work!)
+        if (gpuFire) {
+          fireEnergyCur = gpuFire.update(0.016, ambienceRef.current.fireIntensity, prefersReducedMotion);
+        }
 
         isLoaded = true;
+        lastActivityAt = performance.now() + 900; // keep initial 2.3s postcard reveal silky 60fps!
         setReady(true);
         // Wait 2 live WebGL frames so the real 3DGS cabin is fully painted before developing the postcard away
         readyFrameRaf1 = window.requestAnimationFrame(() => {
@@ -1899,6 +1959,7 @@ export function VintageCabinGaussianScene({
 
     const onResize = () => {
       if (!container || disposed) return;
+      markActive();
       const w = Math.max(1, container.clientWidth || window.innerWidth);
       const h = Math.max(1, container.clientHeight || window.innerHeight);
       const dpr = getDpr();
@@ -1985,6 +2046,7 @@ export function VintageCabinGaussianScene({
 
     const onPointerDown = (e: PointerEvent) => {
       if (interactionLockedRef.current || e.pointerType === 'touch') return;
+      markActive();
       isPointerDown = true;
       pointerDragged = false;
       downX = e.clientX;
@@ -1997,6 +2059,7 @@ export function VintageCabinGaussianScene({
 
     const onPointerMove = (e: PointerEvent) => {
       if (e.pointerType === 'touch') return;
+      markActive();
       if (interactionLockedRef.current) {
         isDragging = false;
         isPointerDown = false;
@@ -2066,6 +2129,7 @@ export function VintageCabinGaussianScene({
 
     const onTouchStart = (e: TouchEvent) => {
       if (interactionLockedRef.current) return;
+      markActive();
       if (e.touches.length === 1) {
         const t = e.touches[0];
         touchStartX = t.clientX;
@@ -2085,6 +2149,7 @@ export function VintageCabinGaussianScene({
 
     const onTouchMove = (e: TouchEvent) => {
       if (interactionLockedRef.current) return;
+      markActive();
       if (e.touches.length === 1 && !touchPinching) {
         const t = e.touches[0];
         if (Math.hypot(t.clientX - touchStartX, t.clientY - touchStartY) > 10) {
@@ -2151,6 +2216,7 @@ export function VintageCabinGaussianScene({
 
     const onWheel = (e: WheelEvent) => {
       if (interactionLockedRef.current) return;
+      markActive();
       e.preventDefault();
       const step = -Math.sign(e.deltaY) * 0.045 * sceneDepthZ0;
       freeTarget.dolly = THREE.MathUtils.clamp(
@@ -2162,6 +2228,7 @@ export function VintageCabinGaussianScene({
 
     const onDoubleClick = () => {
       if (interactionLockedRef.current) return;
+      markActive();
       resetFreeControls();
     };
     const onPointerLeave = () => {
@@ -2203,9 +2270,28 @@ export function VintageCabinGaussianScene({
     let fpsLast = performance.now();
     let currentFps = 60;
     let avgFrameMs = 16.6;
-    let fireTickAccum = 0;
+    let fireBounceAccum = 0;
 
-    // Decoupled MediaPipe hand-gesture bridge state (consumed inside existing 60fps tick, zero extra loops!)
+    // Adaptive frame pacing & idle-culling telemetry
+    let renderedFrames = 0;
+    let skippedFrames = 0;
+    let raycastSkips = 0;
+    let lastTargetFps = isMobileHardware ? 60 : 0;
+    let livingActivePrev = false;
+    let prevLocked = interactionLockedRef.current;
+    let prevAmbienceRef = ambienceRef.current;
+    let prevShowHotspots = showHotspotsRef.current;
+    let focusDollyTargetCur = 0;
+
+    // Camera-pose cache for skipping redundant 20x armchair occlusion raycasts when camera is nearly still
+    const lastProjCamPos = new THREE.Vector3(Infinity, Infinity, Infinity);
+    const lastProjCamQuat = new THREE.Quaternion();
+    let lastProjVw = -1;
+    let lastProjVh = -1;
+    let lastProjStateSig = '';
+    const anchorVisCache = new Map<string, { sx: number; sy: number; visible: boolean }>();
+
+    // Decoupled MediaPipe hand-gesture bridge state (consumed inside existing tick, zero extra loops!)
     let gestureWasActive = false;
     let gestureHoverOwned = false;
     let lastGestureTimestamp = 0;
@@ -2218,6 +2304,24 @@ export function VintageCabinGaussianScene({
       getReady: () => !disposed && isLoaded,
       getFps: () => currentFps,
       getFrameTimeMs: () => Number(avgFrameMs.toFixed(2)),
+      getPerfStats: () => ({
+        isMobileHardware,
+        variant,
+        dpr: Number(renderer.getPixelRatio().toFixed(2)),
+        targetFps: lastTargetFps,
+        renderedFrames,
+        skippedFrames,
+        sortCount: sparkSortCount,
+        raycastSkips,
+        fireEngine: 'gpu-shader' as const,
+        sparkConfig: {
+          maxStdDev: Number(sparkMaxStdDev.toFixed(3)),
+          minAlpha: Number(sparkMinAlpha.toFixed(5)),
+          maxPixelRadius: sparkMaxPixelRadius,
+          clipXY: sparkClipXY,
+          sortDistance: sparkSortDistance,
+        },
+      }),
       getMeta: () => sceneMeta,
       getCamera: () => ({
         x: Number(camera.position.x.toFixed(3)),
@@ -2233,10 +2337,12 @@ export function VintageCabinGaussianScene({
       }),
       getHoveredTarget: () => hoveredTargetCur,
       setPointerNormalized: (nx: number, ny: number) => {
+        markActive();
         pointerTarget.nx = Math.max(-1, Math.min(1, nx));
         pointerTarget.ny = Math.max(-1, Math.min(1, ny));
       },
       setOrbit: (yawDeg: number, pitchDeg = 0, truckX = 0, truckY = 0, dolly = 0) => {
+        markActive();
         freeTarget.yaw = THREE.MathUtils.degToRad(yawDeg);
         freeTarget.pitch = THREE.MathUtils.degToRad(pitchDeg);
         freeTarget.truckX = truckX;
@@ -2244,6 +2350,7 @@ export function VintageCabinGaussianScene({
         freeTarget.dolly = dolly;
       },
       resetView: () => {
+        markActive();
         resetFreeControls();
         pointerTarget.nx = 0;
         pointerTarget.ny = 0;
@@ -2275,9 +2382,77 @@ export function VintageCabinGaussianScene({
         return;
       }
 
+      const amb = ambienceRef.current;
+      const locked = interactionLockedRef.current;
+      const nextPreset = viewPresetRef.current;
+
+      // Wake full frame rate instantaneously on any UI/preset/modal/ambience state transition
+      if (
+        locked !== prevLocked ||
+        amb !== prevAmbienceRef ||
+        showHotspotsRef.current !== prevShowHotspots ||
+        nextPreset !== activePreset ||
+        resetNonceRef.current !== lastResetNonce
+      ) {
+        prevLocked = locked;
+        prevAmbienceRef = amb;
+        prevShowHotspots = showHotspotsRef.current;
+        markActive();
+      }
+
+      const gfPeek = gestureInputRef.current?.current;
+      const gestureTrackedNow = Boolean(gfPeek && gfPeek.enabled && gfPeek.isPresent && !locked);
+      if (gestureTrackedNow) {
+        markActive();
+      }
+
+      const cameraSettling =
+        transProgress < 1.0 ||
+        Math.abs(freeTarget.yaw - freeCurrent.yaw) > 0.002 ||
+        Math.abs(freeTarget.pitch - freeCurrent.pitch) > 0.002 ||
+        Math.abs(freeTarget.truckX - freeCurrent.truckX) > 0.002 ||
+        Math.abs(freeTarget.truckY - freeCurrent.truckY) > 0.002 ||
+        Math.abs(freeTarget.dolly - freeCurrent.dolly) > 0.002 ||
+        focusOffsetCur.distanceToSquared(focusOffsetTarget) > 0.0001 ||
+        Math.abs(focusDollyCur - focusDollyTargetCur) > 0.002;
+
+      const targetAuroraCheck = amb.windowBackdrop === 'aurora-night' ? 1 : 0;
+      const targetLampCheck = amb.deskLampOn ? 1 : 0;
+      const shaderSettling =
+        Math.abs(auroraMixCur - targetAuroraCheck) > 0.004 ||
+        Math.abs(deskLampCur - targetLampCheck) > 0.004;
+
+      const recentlyActive =
+        now - lastActivityAt < 1400 || cameraSettling || livingActivePrev || shaderSettling;
+
+      // ProMotion-style adaptive frame pacing:
+      // - Mobile active interaction/animation: 60fps cap (prevents 120Hz phones burning 2x GPU power!)
+      // - Mobile calm idle viewing: 30fps (cinematic cozy fire/snow with ~50–75% lower GPU thermal load)
+      // - Modal open & settled: 15fps on mobile / 24fps on desktop (background stays softly alive while cooling down)
+      const targetFps = !isLoaded
+        ? 30
+        : locked
+          ? cameraSettling
+            ? 45
+            : isMobileHardware
+              ? 15
+              : 24
+          : isMobileHardware
+            ? recentlyActive
+              ? 60
+              : 30
+            : 0;
+      lastTargetFps = targetFps;
+
       const rawDtMs = now - lastTime;
-      const dt = Math.min(0.05, Math.max(0.001, rawDtMs / 1000));
+      if (targetFps > 0 && rawDtMs < 1000 / targetFps - 1.5) {
+        skippedFrames += 1;
+        return;
+      }
+
+      const dt = Math.min(0.08, Math.max(0.001, rawDtMs / 1000));
       lastTime = now;
+      renderedFrames += 1;
       if (!prefersReducedMotion) {
         elapsed += dt;
       }
@@ -2291,10 +2466,7 @@ export function VintageCabinGaussianScene({
         fpsLast = now;
       }
 
-      const amb = ambienceRef.current;
-      const locked = interactionLockedRef.current;
       const activeObjId = activeTargetRef.current;
-      const nextPreset = viewPresetRef.current;
       if (nextPreset !== activePreset || resetNonceRef.current !== lastResetNonce) {
         activePreset = nextPreset;
         lastResetNonce = resetNonceRef.current;
@@ -2458,6 +2630,7 @@ export function VintageCabinGaussianScene({
       const focusDamp = 1 - Math.exp(-dt * 4.2);
       focusOffsetCur.lerp(focusOffsetTarget, focusDamp);
       const focusDollyTarget = activeAnchor && locked ? Math.abs(activeAnchor.focusLookOffset[2]) * z0 * 0.55 : 0;
+      focusDollyTargetCur = focusDollyTarget;
       focusDollyCur += (focusDollyTarget - focusDollyCur) * focusDamp;
 
       const breathX = allowMotion ? Math.sin(elapsed * 0.42) * 0.004 * z0 : 0;
@@ -2499,127 +2672,192 @@ export function VintageCabinGaussianScene({
         camera.updateProjectionMatrix();
       }
 
-      // Project 3D object anchors to live screen coordinates (zero React re-renders per frame!)
+      // Project 3D object anchors to live screen coordinates (skip redundant 20x raycasts when camera & UI are steady!)
       if (isLoaded) {
         const vw = Math.max(1, container.clientWidth || window.innerWidth);
         const vh = Math.max(1, container.clientHeight || window.innerHeight);
         const showAllPins = showHotspotsRef.current && !locked;
+        const projStateSig = `${showAllPins ? 1 : 0}|${locked ? 1 : 0}|${hoveredTargetCur ?? ''}|${ceremonialTargetId ?? ''}|${activeObjId ?? ''}`;
+        const camMovedForProj =
+          lastProjCamPos.distanceToSquared(camera.position) > 0.000009 ||
+          Math.abs(lastProjCamQuat.dot(camera.quaternion)) < 0.999998 ||
+          vw !== lastProjVw ||
+          vh !== lastProjVh;
+        const stateChangedForProj = projStateSig !== lastProjStateSig;
 
+        if (camMovedForProj || stateChangedForProj) {
+          lastProjCamPos.copy(camera.position);
+          lastProjCamQuat.copy(camera.quaternion);
+          lastProjVw = vw;
+          lastProjVh = vh;
+          lastProjStateSig = projStateSig;
+
+          for (let i = 0; i < CABIN_INTERACTIVE_ANCHORS.length; i++) {
+            const anchor = CABIN_INTERACTIVE_ANCHORS[i];
+            let cached = anchorVisCache.get(anchor.id);
+            if (camMovedForProj || !cached) {
+              const [ax, ay, az] = activeAnchorPosMap.get(anchor.id) ?? anchor.pos3;
+              projVec.set(ax, ay, az);
+              const distToCam = projVec.distanceTo(camera.position);
+              occRayDir.copy(projVec).sub(camera.position).normalize();
+              raycaster.set(camera.position, occRayDir);
+              raycaster.far = Math.max(0.1, distToCam - 0.16);
+              const occHit = raycaster.intersectObject(armchairOccMesh, false);
+              raycaster.far = Infinity;
+              const occluded = occHit.length > 0;
+
+              projVec.project(camera);
+              const inFrustum =
+                projVec.z >= -1 &&
+                projVec.z <= 1 &&
+                Math.abs(projVec.x) <= 0.96 &&
+                Math.abs(projVec.y) <= 0.94;
+              const visible = inFrustum && !occluded;
+              const sx = (projVec.x * 0.5 + 0.5) * vw;
+              const sy = (-projVec.y * 0.5 + 0.5) * vh;
+
+              screenPositionsCache[anchor.id] = {
+                x: Math.round(sx),
+                y: Math.round(sy),
+                visible,
+                occluded,
+              };
+              cached = { sx, sy, visible };
+              anchorVisCache.set(anchor.id, cached);
+            }
+
+            const isHovered = !locked && !ceremonialTargetId && hoveredTargetCur === anchor.id;
+            const pinEl = pinRefs.current[i];
+            if (pinEl) {
+              const pinVisible =
+                cached.visible && !locked && !ceremonialTargetId && (isHovered || showAllPins);
+              if (pinVisible || stateChangedForProj) {
+                pinEl.style.transform = `translate3d(${cached.sx.toFixed(1)}px, ${cached.sy.toFixed(1)}px, 0) translate(-50%, -50%)`;
+              }
+              pinEl.style.opacity = pinVisible ? '1' : '0';
+              pinEl.style.pointerEvents = pinVisible && showAllPins ? 'auto' : 'none';
+              pinEl.dataset.hovered = isHovered ? 'true' : 'false';
+            }
+          }
+
+          let hoveredLivingPos: { x: number; y: number } | null = null;
+          livingAnchorPosMap.forEach((pos3, livingId) => {
+            let cached = anchorVisCache.get(livingId);
+            if (camMovedForProj || !cached) {
+              projVec.set(pos3[0], pos3[1], pos3[2]);
+              const distToCam = projVec.distanceTo(camera.position);
+              occRayDir.copy(projVec).sub(camera.position).normalize();
+              raycaster.set(camera.position, occRayDir);
+              raycaster.far = Math.max(0.1, distToCam - 0.16);
+              const occHit = raycaster.intersectObject(armchairOccMesh, false);
+              raycaster.far = Infinity;
+              const occluded = occHit.length > 0;
+
+              projVec.project(camera);
+              const inFrustum =
+                projVec.z >= -1 &&
+                projVec.z <= 1 &&
+                Math.abs(projVec.x) <= 0.98 &&
+                Math.abs(projVec.y) <= 0.96;
+              const visible = inFrustum && !occluded;
+              const sx = (projVec.x * 0.5 + 0.5) * vw;
+              const sy = (-projVec.y * 0.5 + 0.5) * vh;
+
+              screenPositionsCache[livingId] = {
+                x: Math.round(sx),
+                y: Math.round(sy),
+                visible,
+                occluded,
+              };
+              cached = { sx, sy, visible };
+              anchorVisCache.set(livingId, cached);
+            }
+
+            if (!locked && !ceremonialTargetId && hoveredTargetCur === livingId && cached.visible) {
+              hoveredLivingPos = { x: cached.sx, y: cached.sy };
+            }
+          });
+
+          const lhEl = livingHoverRef.current;
+          if (lhEl) {
+            if (hoveredLivingPos) {
+              const hp = hoveredLivingPos as { x: number; y: number };
+              const clampedX = Math.max(88, Math.min(vw - 88, hp.x));
+              const clampedY = Math.max(64, Math.min(vh - 96, hp.y - 18));
+              lhEl.style.transform = `translate3d(${clampedX.toFixed(1)}px, ${clampedY.toFixed(1)}px, 0) translate(-50%, -100%)`;
+              lhEl.style.opacity = '1';
+            } else {
+              lhEl.style.opacity = '0';
+            }
+          }
+        } else {
+          raycastSkips += 1;
+        }
+
+        // Update hover/active auras & aggressively cull zero-opacity meshes from WebGL draw list!
         for (let i = 0; i < CABIN_INTERACTIVE_ANCHORS.length; i++) {
           const anchor = CABIN_INTERACTIVE_ANCHORS[i];
-          const [ax, ay, az] = activeAnchorPosMap.get(anchor.id) ?? anchor.pos3;
-          projVec.set(ax, ay, az);
-          const distToCam = projVec.distanceTo(camera.position);
-          occRayDir.copy(projVec).sub(camera.position).normalize();
-          raycaster.set(camera.position, occRayDir);
-          raycaster.far = Math.max(0.1, distToCam - 0.16);
-          const occHit = raycaster.intersectObject(armchairOccMesh, false);
-          raycaster.far = Infinity;
-          const occluded = occHit.length > 0;
-
-          projVec.project(camera);
-          const inFrustum =
-            projVec.z >= -1 &&
-            projVec.z <= 1 &&
-            Math.abs(projVec.x) <= 0.96 &&
-            Math.abs(projVec.y) <= 0.94;
-          const visible = inFrustum && !occluded;
-          const sx = (projVec.x * 0.5 + 0.5) * vw;
-          const sy = (-projVec.y * 0.5 + 0.5) * vh;
-
-          screenPositionsCache[anchor.id] = {
-            x: Math.round(sx),
-            y: Math.round(sy),
-            visible,
-            occluded,
-          };
-
+          const auraEntry = hoverAuraMap.get(anchor.id);
+          if (!auraEntry) continue;
+          const visible = anchorVisCache.get(anchor.id)?.visible ?? false;
           const isCeremonialThis = ceremonialTargetId === anchor.id;
           const isHovered = !locked && !ceremonialTargetId && hoveredTargetCur === anchor.id;
           const isActive = activeObjId === anchor.id;
-          const auraEntry = hoverAuraMap.get(anchor.id);
-          if (auraEntry) {
-            const targetAuraOp = !visible
-              ? 0
-              : isActive
-                ? 0.42 + 0.06 * Math.sin(elapsed * 3.8)
-                : isCeremonialThis
-                  ? 0.09
-                  : isHovered
-                    ? 0.28 + 0.06 * Math.sin(elapsed * 3.2)
-                    : showAllPins
-                      ? 0.08 + 0.025 * Math.sin(elapsed * 2.2 + i)
-                      : 0;
-            auraEntry.currentOpacity += (targetAuraOp - auraEntry.currentOpacity) * Math.min(1, dt * 8.5);
+          const targetAuraOp = !visible
+            ? 0
+            : isActive
+              ? 0.42 + 0.06 * Math.sin(elapsed * 3.8)
+              : isCeremonialThis
+                ? 0.09
+                : isHovered
+                  ? 0.28 + 0.06 * Math.sin(elapsed * 3.2)
+                  : showAllPins
+                    ? 0.08 + 0.025 * Math.sin(elapsed * 2.2 + i)
+                    : 0;
+          if (targetAuraOp === 0 && auraEntry.currentOpacity <= 0.003) {
+            if (auraEntry.mesh.visible) {
+              auraEntry.currentOpacity = 0;
+              auraEntry.mat.uniforms.uOpacity.value = 0;
+              auraEntry.mesh.visible = false;
+            }
+            continue;
+          }
+          auraEntry.currentOpacity += (targetAuraOp - auraEntry.currentOpacity) * Math.min(1, dt * 8.5);
+          if (auraEntry.currentOpacity <= 0.003 && targetAuraOp === 0) {
+            auraEntry.currentOpacity = 0;
+            auraEntry.mat.uniforms.uOpacity.value = 0;
+            auraEntry.mesh.visible = false;
+          } else {
+            auraEntry.mesh.visible = true;
             auraEntry.mat.uniforms.uOpacity.value = auraEntry.currentOpacity;
             auraEntry.mesh.lookAt(camera.position);
           }
-
-          const pinEl = pinRefs.current[i];
-          if (pinEl) {
-            const pinVisible = visible && !locked && !ceremonialTargetId && (isHovered || showAllPins);
-            pinEl.style.transform = `translate3d(${sx.toFixed(1)}px, ${sy.toFixed(1)}px, 0) translate(-50%, -50%)`;
-            pinEl.style.opacity = pinVisible ? '1' : '0';
-            pinEl.style.pointerEvents = pinVisible && showAllPins ? 'auto' : 'none';
-            pinEl.dataset.hovered = isHovered ? 'true' : 'false';
-          }
         }
 
-        // Project living ambient scene objects (teddy bear, tree lights, fireplace, window, candles, cocoa)
-        let hoveredLivingPos: { x: number; y: number } | null = null;
-        livingAnchorPosMap.forEach((pos3, livingId) => {
-          projVec.set(pos3[0], pos3[1], pos3[2]);
-          const distToCam = projVec.distanceTo(camera.position);
-          occRayDir.copy(projVec).sub(camera.position).normalize();
-          raycaster.set(camera.position, occRayDir);
-          raycaster.far = Math.max(0.1, distToCam - 0.16);
-          const occHit = raycaster.intersectObject(armchairOccMesh, false);
-          raycaster.far = Infinity;
-          const occluded = occHit.length > 0;
-
-          projVec.project(camera);
-          const inFrustum =
-            projVec.z >= -1 &&
-            projVec.z <= 1 &&
-            Math.abs(projVec.x) <= 0.98 &&
-            Math.abs(projVec.y) <= 0.96;
-          const visible = inFrustum && !occluded;
-          const sx = (projVec.x * 0.5 + 0.5) * vw;
-          const sy = (-projVec.y * 0.5 + 0.5) * vh;
-
-          screenPositionsCache[livingId] = {
-            x: Math.round(sx),
-            y: Math.round(sy),
-            visible,
-            occluded,
-          };
-
+        livingHoverAuraMap.forEach((auraEntry, livingId) => {
+          const visible = anchorVisCache.get(livingId)?.visible ?? false;
           const isHoveredLiving =
             !locked && !ceremonialTargetId && hoveredTargetCur === livingId && visible;
-          if (isHoveredLiving) {
-            hoveredLivingPos = { x: sx, y: sy };
+          const targetOp = isHoveredLiving ? 0.16 + 0.04 * Math.sin(elapsed * 3.0) : 0;
+          if (targetOp === 0 && auraEntry.currentOpacity <= 0.003) {
+            if (auraEntry.mesh.visible) {
+              auraEntry.currentOpacity = 0;
+              auraEntry.mat.uniforms.uOpacity.value = 0;
+              auraEntry.mesh.visible = false;
+            }
+            return;
           }
-          const auraEntry = livingHoverAuraMap.get(livingId);
-          if (auraEntry) {
-            const targetOp = isHoveredLiving ? 0.16 + 0.04 * Math.sin(elapsed * 3.0) : 0;
-            auraEntry.currentOpacity += (targetOp - auraEntry.currentOpacity) * Math.min(1, dt * 8.5);
+          auraEntry.currentOpacity += (targetOp - auraEntry.currentOpacity) * Math.min(1, dt * 8.5);
+          if (auraEntry.currentOpacity <= 0.003 && targetOp === 0) {
+            auraEntry.currentOpacity = 0;
+            auraEntry.mat.uniforms.uOpacity.value = 0;
+            auraEntry.mesh.visible = false;
+          } else {
+            auraEntry.mesh.visible = true;
             auraEntry.mat.uniforms.uOpacity.value = auraEntry.currentOpacity;
             auraEntry.mesh.lookAt(camera.position);
           }
         });
-
-        const lhEl = livingHoverRef.current;
-        if (lhEl) {
-          if (hoveredLivingPos) {
-            const hp = hoveredLivingPos as { x: number; y: number };
-            const clampedX = Math.max(88, Math.min(vw - 88, hp.x));
-            const clampedY = Math.max(64, Math.min(vh - 96, hp.y - 18));
-            lhEl.style.transform = `translate3d(${clampedX.toFixed(1)}px, ${clampedY.toFixed(1)}px, 0) translate(-50%, -100%)`;
-            lhEl.style.opacity = '1';
-          } else {
-            lhEl.style.opacity = '0';
-          }
-        }
       }
 
       if (locked && pendingHandoffTimer !== null) {
@@ -2630,29 +2868,43 @@ export function VintageCabinGaussianScene({
 
       // Advance Unified Living Scene Feedback Controller (Stockings, Teddy Bear, Tree, Star, Fire, Window, Candles, Cocoa)
       const ls = livingCtrl.update(dt, fireEnergyCur, prefersReducedMotion);
+      livingActivePrev =
+        ls.splatDirty ||
+        ls.teddyActive ||
+        ls.anyStockingActive ||
+        ls.starCascadeActive > 0.005 ||
+        ls.starTopGlow > 0.005 ||
+        ls.fireSurge > 0.005 ||
+        ls.windowGust > 0.005 ||
+        ls.cocoaBoost > 0.005 ||
+        ls.candleBoosts.lengthSq() > 0.0001;
       if (isLoaded && splatMesh && ls.splatDirty) {
         splatMesh.updateVersion();
       }
 
-      // Advance Original Phase 2 Procedural Wood Fire (~24-30Hz update keeps CPU overhead negligible!)
-      fireTickAccum += dt;
-      if (isLoaded && fireTickAccum >= 0.032) {
-        fireEnergyCur = procFire.update(
-          fireTickAccum,
+      // Pure GPU Fragment Shader Wood Fire (0 CPU pixel loops, 0 CanvasTexture uploads!)
+      if (isLoaded && gpuFire) {
+        fireEnergyCur = gpuFire.update(
+          dt,
           amb.fireIntensity,
           prefersReducedMotion,
           ls.fireSurge
         );
-        fireCanvasTex.needsUpdate = true;
-        fireTickAccum = 0;
-
-        if (sootMat) sootMat.uniforms.uFireGlow.value = fireEnergyCur * (1.0 + ls.fireSurge * 0.42);
-        for (const b of bounceMats) {
-          b.mat.uniforms.uOpacity.value = b.baseOpacity * fireEnergyCur * (1.0 + ls.fireSurge * 0.78);
+        fireBounceAccum += dt;
+        if (fireBounceAccum >= 0.04) {
+          fireBounceAccum = 0;
+          if (sootMat) sootMat.uniforms.uFireGlow.value = fireEnergyCur * (1.0 + ls.fireSurge * 0.42);
+          for (const b of bounceMats) {
+            const op = b.baseOpacity * fireEnergyCur * (1.0 + ls.fireSurge * 0.78);
+            b.mat.uniforms.uOpacity.value = op;
+            b.mesh.visible = op > 0.003;
+          }
         }
       }
       for (const rw of roomWarmMats) {
-        rw.mat.uniforms.uOpacity.value = rw.peakOpacity * ls.fireSurge * (0.85 + 0.15 * fireEnergyCur);
+        const op = rw.peakOpacity * ls.fireSurge * (0.85 + 0.15 * fireEnergyCur);
+        rw.mat.uniforms.uOpacity.value = op;
+        rw.mesh.visible = op > 0.003;
       }
 
       // Smooth ambience + living feedback shader updates
@@ -2666,10 +2918,14 @@ export function VintageCabinGaussianScene({
         outdoorMat.uniforms.uTime.value = elapsed;
       }
       if (lampGlowMat) {
-        lampGlowMat.uniforms.uOpacity.value = 0.17 * deskLampCur;
+        const op = 0.17 * deskLampCur;
+        lampGlowMat.uniforms.uOpacity.value = op;
+        if (lampGlowMeshRef) lampGlowMeshRef.visible = op > 0.003;
       }
       if (lampDimMat) {
-        lampDimMat.uniforms.uDimStrength.value = 1 - deskLampCur;
+        const dim = 1 - deskLampCur;
+        lampDimMat.uniforms.uDimStrength.value = dim;
+        if (lampDimMeshRef) lampDimMeshRef.visible = dim > 0.005;
       }
       if (fairyMat) {
         fairyMat.uniforms.uTime.value = elapsed;
@@ -2685,10 +2941,14 @@ export function VintageCabinGaussianScene({
         );
       }
       if (treeCanopyGlowMat) {
-        treeCanopyGlowMat.uniforms.uOpacity.value = 0.115 * ls.starCascadeActive;
+        const op = 0.115 * ls.starCascadeActive;
+        treeCanopyGlowMat.uniforms.uOpacity.value = op;
+        if (treeCanopyGlowMeshRef) treeCanopyGlowMeshRef.visible = op > 0.003;
       }
       if (starTopHaloMat) {
-        starTopHaloMat.uniforms.uOpacity.value = 0.52 * ls.starTopGlow;
+        const op = 0.52 * ls.starTopGlow;
+        starTopHaloMat.uniforms.uOpacity.value = op;
+        if (starTopHaloMeshRef) starTopHaloMeshRef.visible = op > 0.003;
       }
       if (candleMat) {
         candleMat.uniforms.uTime.value = elapsed;
@@ -2696,7 +2956,9 @@ export function VintageCabinGaussianScene({
         candleMat.uniforms.uCandleBoost.value.copy(ls.candleBoosts);
       }
       for (let ci = 0; ci < candleHaloMats.length; ci++) {
-        candleHaloMats[ci].uniforms.uOpacity.value = 0.25 * ls.candleBoosts.getComponent(ci);
+        const op = 0.25 * ls.candleBoosts.getComponent(ci);
+        candleHaloMats[ci].mat.uniforms.uOpacity.value = op;
+        candleHaloMats[ci].mesh.visible = op > 0.003;
       }
       if (!prefersReducedMotion) {
         // Monotonic phase integration keeps steam curl slow & buttery-smooth with zero speed jump!
@@ -2869,7 +3131,7 @@ export function VintageCabinGaussianScene({
 
               {/* Delicate Editorial Label (shown cleanly ONLY when hovered so scene stays serene!) */}
               <span
-                className="mt-1.5 px-2.5 py-1 rounded-[2px] border backdrop-blur-md whitespace-nowrap transition-all duration-250 shadow-[0_6px_20px_rgba(0,0,0,0.45)]"
+                className="mt-1.5 px-2.5 py-1 rounded-[2px] border sm:backdrop-blur-md whitespace-nowrap transition-all duration-250 shadow-[0_6px_20px_rgba(0,0,0,0.45)]"
                 style={{
                   opacity: isHovered ? 1 : 0,
                   transform: isHovered ? 'translateY(0px)' : 'translateY(4px)',
@@ -2895,7 +3157,7 @@ export function VintageCabinGaussianScene({
         >
           {hoveredTarget && isLivingTarget(hoveredTarget) && !interactionLocked && (
             <span
-              className="inline-flex items-center px-2.5 py-1 rounded-[2px] border backdrop-blur-md whitespace-nowrap shadow-[0_6px_20px_rgba(0,0,0,0.45)]"
+              className="inline-flex items-center px-2.5 py-1 rounded-[2px] border sm:backdrop-blur-md whitespace-nowrap shadow-[0_6px_20px_rgba(0,0,0,0.45)]"
               style={{
                 backgroundColor: 'rgba(22, 14, 10, 0.82)',
                 borderColor: 'rgba(216, 183, 123, 0.44)',
