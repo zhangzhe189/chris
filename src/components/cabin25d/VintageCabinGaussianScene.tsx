@@ -13,7 +13,18 @@ import {
   CABIN_ARMCHAIR_OCCLUDER,
   CABIN_INTERACTIVE_ANCHORS,
   getAnchorById,
+  type StockingId,
 } from './cabinInteractiveData';
+import {
+  candleIdToIndex,
+  createCabinLivingFeedbackController,
+  isCandleTarget,
+  isLivingTarget,
+  isStockingTarget,
+  LIVING_TARGET_LABELS,
+  type CabinLivingFeedbackController,
+  type CabinLivingTargetId,
+} from './cabinLivingFeedback';
 
 interface AnchorBulb3D {
   pos: [number, number, number];
@@ -194,6 +205,7 @@ const OUTDOOR_DOME_FRAG = /* glsl */ `
   uniform float uTime;
   uniform vec4 uDomeSector; // (azStart, azSpan, elStart, elSpan)
   uniform vec4 uWindowMask; // (azLeft0, azLeft1, elBot0, elBot1)
+  uniform float uWindowBoost; // ephemeral shimmer boost when user clicks the snowy window
   varying vec3 vLocalDir;
 
   float hash21(vec2 p) {
@@ -236,12 +248,13 @@ const OUTDOOR_DOME_FRAG = /* glsl */ `
       col = mix(col, vec3(0.042, 0.058, 0.088), tSnow);
     }
 
-    // Subtle animated aurora shimmer veil ONLY in Aurora Night mode
-    if (uAuroraMix > 0.01) {
-      float wave = sin(u * 7.5 + uTime * 0.25 + sin(v * 4.5 - uTime * 0.16)) * 0.5 + 0.5;
+    // Subtle animated aurora shimmer veil ONLY in Aurora Night mode (+ gentle ephemeral winter-window sparkle boost)
+    if (uAuroraMix > 0.01 || uWindowBoost > 0.005) {
+      float wave = sin(u * 7.5 + uTime * (0.25 + 0.45 * uWindowBoost) + sin(v * 4.5 - uTime * 0.16)) * 0.5 + 0.5;
       float ribbon = smoothstep(0.26, 0.92, wave) * smoothstep(0.42, 0.85, v) * smoothstep(1.15, 0.72, vRaw);
       vec3 veil = mix(vec3(0.03, 0.16, 0.14), vec3(0.05, 0.11, 0.22), u);
-      col += veil * ribbon * uAuroraMix * 0.12;
+      col += veil * ribbon * (uAuroraMix * 0.12 + uWindowBoost * 0.16);
+      col *= (1.0 + uWindowBoost * 0.16);
     }
 
     // Gentle whisper of interior brass lamp warmth kissing lower-left glass pane without blurring snow detail
@@ -294,7 +307,7 @@ const SOOT_FIREBRICK_FRAG = /* glsl */ `
   }
 `;
 
-// 3D Tree Fairy Lights & Depth-Anchored Candles
+// 3D Tree Fairy Lights (supports toggleable champagne boost, asynchronous organic twinkle & top-to-bottom star cascade)
 const FAIRY_LIGHTS_VERT = /* glsl */ `
   attribute float aSize;
   attribute float aPhase;
@@ -303,19 +316,77 @@ const FAIRY_LIGHTS_VERT = /* glsl */ `
   uniform float uTwinkle;
   uniform float uBrightness;
   uniform float uPixelRatio;
+  uniform float uTreeBoost;
+  uniform float uCascadeY;
+  uniform float uCascadeActive;
   varying float vAlpha;
   varying float vWarmth;
   void main() {
     float slowWave = sin(uTime * (0.95 + aWeight * 0.75) + aPhase) * 0.5 + 0.5;
     float microWave = sin(uTime * 2.1 + aPhase * 2.3) * 0.5 + 0.5;
-    float twinkleMod = mix(1.0, 0.42 + 0.58 * (slowWave * 0.72 + microWave * 0.28), uTwinkle);
-    vAlpha = clamp(twinkleMod * uBrightness * (0.45 + 0.55 * aWeight), 0.0, 1.25);
-    vWarmth = aWeight;
+    float baseTwinkle = mix(1.0, 0.42 + 0.58 * (slowWave * 0.72 + microWave * 0.28), uTwinkle);
+
+    // Asynchronous organic champagne shimmer when user clicks tree lights (never harsh stage strobe!)
+    float asyncA = sin(uTime * (2.3 + aWeight * 1.9) + aPhase * 1.37) * 0.5 + 0.5;
+    float asyncB = cos(uTime * (3.7 - aWeight * 1.1) + aPhase * 2.71) * 0.5 + 0.5;
+    float asyncSparkle = 0.62 + 0.38 * (asyncA * 0.65 + asyncB * 0.35);
+    float twinkleMod = mix(baseTwinkle, asyncSparkle * 1.18, uTreeBoost);
+
+    // Top-to-bottom ceremonial illumination wave triggered by clicking the tree topper star
+    float cascadeBand = exp(-pow((position.y - uCascadeY) / 0.28, 2.0)) * uCascadeActive;
+    float cascadeTrail = smoothstep(uCascadeY - 0.14, uCascadeY + 0.26, position.y) * uCascadeActive * 0.34;
+    float ritualBoost = cascadeBand * 0.85 + cascadeTrail;
+
+    float brightScale = uBrightness * (1.0 + 0.36 * uTreeBoost) + ritualBoost * 0.68;
+    vAlpha = clamp(twinkleMod * brightScale * (0.45 + 0.55 * aWeight), 0.0, 1.32);
+    vWarmth = clamp(aWeight + 0.16 * uTreeBoost + 0.28 * cascadeBand, 0.0, 1.0);
 
     vec4 mvPos = modelViewMatrix * vec4(position, 1.0);
     gl_Position = projectionMatrix * mvPos;
     float distScale = 3.8 / max(0.7, -mvPos.z);
-    gl_PointSize = clamp(aSize * distScale * uPixelRatio * (0.86 + 0.26 * twinkleMod), 2.0, 26.0);
+    float sizeMod = (0.86 + 0.26 * twinkleMod) * (1.0 + 0.12 * uTreeBoost + 0.28 * cascadeBand);
+    gl_PointSize = clamp(aSize * distScale * uPixelRatio * sizeMod, 2.0, 28.0);
+  }
+`;
+
+// Independent Depth-Anchored Swaying Candle Flames (each of the 4 candles responds independently!)
+const CANDLE_FLAME_VERT = /* glsl */ `
+  attribute float aSize;
+  attribute float aPhase;
+  attribute float aWeight;
+  attribute float aCandleIdx;
+  uniform float uTime;
+  uniform float uTwinkle;
+  uniform float uBrightness;
+  uniform float uPixelRatio;
+  uniform vec4 uCandleBoost;
+  varying float vAlpha;
+  varying float vWarmth;
+  void main() {
+    float boost =
+      aCandleIdx < 0.5 ? uCandleBoost.x :
+      aCandleIdx < 1.5 ? uCandleBoost.y :
+      aCandleIdx < 2.5 ? uCandleBoost.z : uCandleBoost.w;
+
+    float calmWave = sin(uTime * (2.6 + aWeight * 0.8) + aPhase) * 0.5 + 0.5;
+    float danceWave = sin(uTime * 11.2 + aPhase * 2.1) * 0.5 + 0.5;
+    float flicker = mix(
+      mix(1.0, 0.68 + 0.32 * calmWave, uTwinkle),
+      0.78 + 0.42 * danceWave,
+      boost
+    );
+
+    vAlpha = clamp(flicker * uBrightness * (1.0 + 0.48 * boost), 0.0, 1.45);
+    vWarmth = clamp(0.72 + 0.26 * boost, 0.0, 1.0);
+
+    vec3 pos = position;
+    pos.x += sin(uTime * 9.8 + aPhase) * 0.008 * boost;
+    pos.y += (0.009 + 0.006 * cos(uTime * 13.4 + aPhase)) * boost;
+
+    vec4 mvPos = modelViewMatrix * vec4(pos, 1.0);
+    gl_Position = projectionMatrix * mvPos;
+    float distScale = 3.8 / max(0.7, -mvPos.z);
+    gl_PointSize = clamp(aSize * distScale * uPixelRatio * (0.92 + 0.14 * calmWave + 0.36 * boost), 3.0, 32.0);
   }
 `;
 
@@ -397,20 +468,29 @@ const SOFT_PARTICLE_FRAG = /* glsl */ `
   }
 `;
 
-// Foreground Hot Cocoa Curling Steam
+// Foreground Hot Cocoa Curling Steam (+ cozy swirling steam & warm vapor scatter on mug click)
 const STEAM_FRAG = /* glsl */ `
   uniform float uTime;
+  uniform float uSteamBoost;
   varying vec2 vUv;
   void main() {
-    float sway = sin(vUv.y * 5.2 - uTime * 1.15) * 0.16 * vUv.y;
-    float dx = abs((vUv.x - 0.5) - sway);
-    float wisp1 = exp(-pow(dx / (0.14 + 0.18 * vUv.y), 2.0));
-    float wisp2 = exp(-pow((dx - 0.09 * sin(vUv.y * 3.8 - uTime * 0.85)) / (0.12 + 0.16 * vUv.y), 2.0));
-    float verticalEnv = smoothstep(0.0, 0.22, vUv.y) * smoothstep(1.0, 0.28, vUv.y);
-    float pulse = 0.65 + 0.35 * sin(vUv.y * 7.0 - uTime * 1.65);
-    float alpha = (wisp1 * 0.55 + wisp2 * 0.45) * verticalEnv * pulse * 0.14;
+    float speed = 1.15 + 0.52 * uSteamBoost;
+    float swirlAmp = (0.16 + 0.08 * uSteamBoost) * vUv.y;
+    float sway = sin(vUv.y * (5.2 + 1.3 * uSteamBoost) - uTime * speed) * swirlAmp;
+    float rotCurl = cos(vUv.y * 8.4 - uTime * (1.85 + 0.65 * uSteamBoost)) * 0.055 * uSteamBoost * vUv.y;
+    float dx = abs((vUv.x - 0.5) - sway - rotCurl);
+
+    float wisp1 = exp(-pow(dx / (0.14 + (0.18 + 0.05 * uSteamBoost) * vUv.y), 2.0));
+    float wisp2 = exp(-pow((dx - 0.09 * sin(vUv.y * 3.8 - uTime * (0.85 + 0.35 * uSteamBoost))) / (0.12 + 0.16 * vUv.y), 2.0));
+    float wisp3 = exp(-pow(abs((vUv.x - 0.5) + sway * 0.62 - rotCurl * 1.15) / (0.16 + 0.22 * vUv.y), 2.0)) * uSteamBoost;
+    float mist = exp(-pow((vUv.x - 0.5) / 0.34, 2.0)) * smoothstep(0.0, 0.34, vUv.y) * smoothstep(0.96, 0.24, vUv.y) * 0.30 * uSteamBoost;
+
+    float topReach = mix(0.28, 0.14, uSteamBoost);
+    float verticalEnv = smoothstep(0.0, 0.20, vUv.y) * smoothstep(1.0, topReach, vUv.y);
+    float pulse = 0.65 + 0.35 * sin(vUv.y * 7.0 - uTime * (1.65 + 0.55 * uSteamBoost));
+    float alpha = (wisp1 * 0.55 + wisp2 * 0.45 + wisp3 * 0.36 + mist) * verticalEnv * pulse * (0.14 + 0.16 * uSteamBoost);
     if (alpha < 0.004) discard;
-    gl_FragColor = vec4(vec3(0.96, 0.89, 0.79), alpha);
+    gl_FragColor = vec4(vec3(0.97, 0.90, 0.80), alpha);
     #include <colorspace_fragment>
   }
 `;
@@ -521,9 +601,12 @@ export function VintageCabinGaussianScene({
 }: VintageCabinGaussianSceneProps) {
   const mountRef = useRef<HTMLDivElement | null>(null);
   const pinRefs = useRef<Array<HTMLButtonElement | null>>([]);
+  const livingHoverRef = useRef<HTMLDivElement | null>(null);
   const [ready, setReady] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
-  const [hoveredTarget, setHoveredTarget] = useState<CabinInteractiveTarget | null>(null);
+  const [hoveredTarget, setHoveredTarget] = useState<
+    CabinInteractiveTarget | CabinLivingTargetId | null
+  >(null);
   const [profileVariant, setProfileVariant] = useState<'desktop' | 'mobile'>(() => {
     if (typeof window === 'undefined') return 'desktop';
     return window.innerWidth < 768 || window.innerWidth / Math.max(1, window.innerHeight) < 0.88
@@ -541,6 +624,13 @@ export function VintageCabinGaussianScene({
   showHotspotsRef.current = showHotspots;
   const onTriggerRef = useRef(onTriggerInteractiveTarget);
   onTriggerRef.current = onTriggerInteractiveTarget;
+  const triggerTargetRef = useRef<(id: CabinInteractiveTarget | CabinLivingTargetId) => void>(
+    (id) => {
+      if (!isLivingTarget(id)) {
+        onTriggerRef.current?.(id);
+      }
+    }
+  );
   const activeTargetRef = useRef<CabinInteractiveTarget | null>(activeInteractionTarget);
   activeTargetRef.current = activeInteractionTarget;
   const interactionLockedRef = useRef(interactionLocked);
@@ -658,6 +748,81 @@ export function VintageCabinGaussianScene({
     fireCanvasTex.magFilter = THREE.LinearFilter;
     fireCanvasTex.generateMipmaps = false;
 
+    // Unified Living Scene Feedback Controller (Stockings, Teddy Bear, Tree Lights, Star Ritual, Fireplace, Window, Candles, Hot Cocoa)
+    const livingCtrl: CabinLivingFeedbackController = createCabinLivingFeedbackController(
+      variant,
+      getDpr()
+    );
+    for (const d of livingCtrl.disposables) track(d);
+
+    const STOCKING_SWING_HANDOFF_MS = 1120;
+    const STAR_RITUAL_HANDOFF_MS = 1480;
+    let pendingHandoffTimer: number | null = null;
+    let ceremonialTargetId: StockingId | 'tree-star' | null = null;
+    let fireEnergyCur = 0.62;
+    let treeTopY = isMobileProfile ? 1.55 : 1.18;
+    let treeBotY = isMobileProfile ? -0.68 : -0.78;
+
+    const triggerSceneTarget = (id: CabinInteractiveTarget | CabinLivingTargetId) => {
+      if (interactionLockedRef.current || disposed) return;
+
+      // 1. Living / Ambient Scene Feedback Objects (respond in-place without opening a modal!)
+      if (isLivingTarget(id)) {
+        if (id === 'teddy-bear') {
+          livingCtrl.triggerTeddyBear(prefersReducedMotion);
+        } else if (id === 'tree-lights') {
+          livingCtrl.toggleTreeLights(prefersReducedMotion);
+        } else if (id === 'fireplace-hearth') {
+          livingCtrl.triggerFireplace(prefersReducedMotion);
+        } else if (id === 'snowy-window') {
+          livingCtrl.triggerWindow(prefersReducedMotion);
+        } else if (id === 'hot-cocoa') {
+          livingCtrl.triggerHotCocoa(prefersReducedMotion);
+        } else if (isCandleTarget(id)) {
+          livingCtrl.triggerCandle(candleIdToIndex(id), prefersReducedMotion);
+        }
+        return;
+      }
+
+      // 2. Stockings: natural GPU 3DGS damped swing first, then hand off to StockingCardModal
+      if (isStockingTarget(id) && !prefersReducedMotion) {
+        livingCtrl.triggerStocking(id, false);
+        ceremonialTargetId = id;
+        if (pendingHandoffTimer !== null) {
+          window.clearTimeout(pendingHandoffTimer);
+        }
+        pendingHandoffTimer = window.setTimeout(() => {
+          pendingHandoffTimer = null;
+          ceremonialTargetId = null;
+          if (!disposed && !interactionLockedRef.current) {
+            onTriggerRef.current?.(id);
+          }
+        }, STOCKING_SWING_HANDOFF_MS);
+        return;
+      }
+
+      // 3. Tree Topper Star: ceremonial top-to-bottom全树依次点亮 wave, then hand off to ChristmasWishesModal
+      if (id === 'tree-star' && !prefersReducedMotion) {
+        livingCtrl.triggerStarCascade(false);
+        ceremonialTargetId = 'tree-star';
+        if (pendingHandoffTimer !== null) {
+          window.clearTimeout(pendingHandoffTimer);
+        }
+        pendingHandoffTimer = window.setTimeout(() => {
+          pendingHandoffTimer = null;
+          ceremonialTargetId = null;
+          if (!disposed && !interactionLockedRef.current) {
+            onTriggerRef.current?.('tree-star');
+          }
+        }, STAR_RITUAL_HANDOFF_MS);
+        return;
+      }
+
+      // 4. All other existing Phase 2 content objects (gifts, desk letter, photo frame) pass straight through!
+      onTriggerRef.current?.(id);
+    };
+    triggerTargetRef.current = triggerSceneTarget;
+
     let splatMesh: SplatMesh | null = null;
     let sceneMeta: GaussianSceneMeta = activeDefaultMeta;
     let sceneDepthZ0 = activeDefaultMeta.zQuantilesMeters.p50;
@@ -673,16 +838,24 @@ export function VintageCabinGaussianScene({
     let dustMat: THREE.ShaderMaterial | null = null;
     let lampGlowMat: THREE.ShaderMaterial | null = null;
     let lampDimMat: THREE.ShaderMaterial | null = null;
+    let treeCanopyGlowMat: THREE.ShaderMaterial | null = null;
+    let starTopHaloMat: THREE.ShaderMaterial | null = null;
     const bounceMats: Array<{ mat: THREE.ShaderMaterial; baseOpacity: number }> = [];
+    const roomWarmMats: Array<{ mat: THREE.ShaderMaterial; peakOpacity: number }> = [];
+    const candleHaloMats: THREE.ShaderMaterial[] = [];
 
-    // 3D Snow particle buffers (strictly behind 3DGS wooden window mullions!)
-    const SNOW_COUNT = isMobileProfile || isLiteRef.current ? 110 : 210;
+    // 3D Snow particle buffers (pre-allocated base + temporary gust bonus flakes, zero runtime GC!)
+    const SNOW_COUNT_BASE = isMobileProfile || isLiteRef.current ? 110 : 210;
+    const SNOW_COUNT_BONUS = isMobileProfile || isLiteRef.current ? 55 : 110;
+    const SNOW_COUNT = SNOW_COUNT_BASE + SNOW_COUNT_BONUS;
     const snowPos = new Float32Array(SNOW_COUNT * 3);
     const snowSizes = new Float32Array(SNOW_COUNT);
+    const snowBaseAlphas = new Float32Array(SNOW_COUNT);
     const snowAlphas = new Float32Array(SNOW_COUNT);
     const snowVel = new Float32Array(SNOW_COUNT * 3);
     const snowPhase = new Float32Array(SNOW_COUNT);
     let snowPosAttr: THREE.BufferAttribute | null = null;
+    let snowAlphaAttr: THREE.BufferAttribute | null = null;
     let snowDepthMin = isMobileProfile ? 6.5 : 5.4;
     let snowDepthMax = isMobileProfile ? 10.5 : 8.4;
     let snowRect: [number, number, number, number] = isMobileProfile
@@ -708,7 +881,9 @@ export function VintageCabinGaussianScene({
       snowPos[i * 3 + 2] = wz;
       const nearFactor = 1 - (zDepth - snowDepthMin) / Math.max(0.5, snowDepthMax - snowDepthMin);
       snowSizes[i] = 3.0 + nearFactor * 4.6 + Math.random() * 1.5;
-      snowAlphas[i] = 0.42 + nearFactor * 0.50;
+      const baseA = 0.42 + nearFactor * 0.50;
+      snowBaseAlphas[i] = baseA;
+      snowAlphas[i] = i < SNOW_COUNT_BASE ? baseA : 0;
       snowVel[i * 3] = -0.11 - Math.random() * 0.12;
       snowVel[i * 3 + 1] = -(0.36 + nearFactor * 0.38 + Math.random() * 0.18);
       snowVel[i * 3 + 2] = 0;
@@ -775,6 +950,13 @@ export function VintageCabinGaussianScene({
     for (const a of CABIN_INTERACTIVE_ANCHORS) {
       activeAnchorPosMap.set(a.id, a.pos3);
     }
+    const livingAnchorPosMap = new Map<CabinLivingTargetId, [number, number, number]>();
+    const livingColliderMeshes: THREE.Mesh[] = [];
+    const livingHoverAuraMap = new Map<
+      CabinLivingTargetId,
+      { mat: THREE.ShaderMaterial; mesh: THREE.Mesh; currentOpacity: number }
+    >();
+    const raycastTargets: THREE.Object3D[] = [];
 
     // Proxy colliders & hover aura refs populated below and synced to loaded desktop/mobile meta
     const proxyMat = track(
@@ -927,6 +1109,7 @@ export function VintageCabinGaussianScene({
                   ? new THREE.Vector4(-0.14, 0.02, -0.08, 0.01)
                   : new THREE.Vector4(-0.20, -0.04, -0.24, -0.10),
               },
+              uWindowBoost: { value: 0.0 },
             },
             side: THREE.BackSide,
             depthTest: false,
@@ -976,9 +1159,10 @@ export function VintageCabinGaussianScene({
         }
         const snowGeo = track(new THREE.BufferGeometry());
         snowPosAttr = new THREE.BufferAttribute(snowPos, 3);
+        snowAlphaAttr = new THREE.BufferAttribute(snowAlphas, 1);
         snowGeo.setAttribute('position', snowPosAttr);
         snowGeo.setAttribute('aSize', new THREE.BufferAttribute(snowSizes, 1));
-        snowGeo.setAttribute('aAlpha', new THREE.BufferAttribute(snowAlphas, 1));
+        snowGeo.setAttribute('aAlpha', snowAlphaAttr);
         snowMat = track(
           new THREE.ShaderMaterial({
             vertexShader: SOFT_PARTICLE_VERT,
@@ -1015,10 +1199,19 @@ export function VintageCabinGaussianScene({
         scene.add(fireMesh);
 
         // ---------------------------------------------------------------------
-        // PASS 2 (renderOrder 2): Apple SHARP 3DGS SplatMesh (with carved window & firebox)
+        // PASS 1b (renderOrder 1): Recessed shadow backings for swinging stockings & waving bear (hidden when idle!)
+        // ---------------------------------------------------------------------
+        scene.add(livingCtrl.stockingBackingMesh);
+        scene.add(livingCtrl.bearBackingMesh);
+
+        // ---------------------------------------------------------------------
+        // PASS 2 (renderOrder 2): Apple SHARP 3DGS SplatMesh (with carved window, firebox & unified living worldModifier)
         // ---------------------------------------------------------------------
         const assetUrl = meta.assetPath || './scenes/vintage25d/gaussian/cabin_v4_sharp.spz';
-        const mesh = new SplatMesh({ url: assetUrl });
+        const mesh = new SplatMesh({
+          url: assetUrl,
+          worldModifier: livingCtrl.worldModifier,
+        });
         mesh.quaternion.set(1, 0, 0, 0);
         scene.add(mesh);
         splatMesh = mesh;
@@ -1028,13 +1221,67 @@ export function VintageCabinGaussianScene({
         // ---------------------------------------------------------------------
         // PASS 3 (renderOrder 3): Exact 3D-Anchored Living Atmosphere Details
         // ---------------------------------------------------------------------
-        // 3A. 118 Authentic V4 Tree Fairy Lights locked onto exact Apple SHARP 3D spruce branches!
+        scene.add(livingCtrl.bearSparklesPoints);
+
+        // Helper to register a 3D proxy collider + subtle hover aura for a living scene object
+        const registerLivingCollider = (
+          id: CabinLivingTargetId,
+          pos3: [number, number, number],
+          size3: [number, number, number],
+          isBackgroundSurface = false
+        ) => {
+          const boxMesh = new THREE.Mesh(track(new THREE.BoxGeometry(1, 1, 1)), proxyMat);
+          boxMesh.position.set(...pos3);
+          boxMesh.scale.set(...size3);
+          boxMesh.userData = { targetId: id, isLiving: true, isBackgroundSurface };
+          scene.add(boxMesh);
+          livingColliderMeshes.push(boxMesh);
+          raycastTargets.push(boxMesh);
+          livingAnchorPosMap.set(id, pos3);
+
+          const metaLabel = LIVING_TARGET_LABELS[id];
+          const auraGeo = track(new THREE.PlaneGeometry(1, 1));
+          const auraMat = track(
+            new THREE.ShaderMaterial({
+              vertexShader: SIMPLE_UV_VERT,
+              fragmentShader: RADIAL_GLOW_FRAG,
+              uniforms: {
+                uColor: { value: new THREE.Color(...metaLabel.auraColor) },
+                uOpacity: { value: 0.0 },
+              },
+              transparent: true,
+              depthTest: false,
+              depthWrite: false,
+              blending: THREE.AdditiveBlending,
+            })
+          );
+          const auraMesh = new THREE.Mesh(auraGeo, auraMat);
+          auraMesh.position.set(pos3[0], pos3[1], pos3[2] + 0.14);
+          const auraScale = isBackgroundSurface ? 0.55 : Math.max(Math.min(size3[0], size3[1]) * 1.6, 0.34);
+          auraMesh.scale.set(auraScale, auraScale, 1);
+          auraMesh.renderOrder = 3;
+          scene.add(auraMesh);
+          livingHoverAuraMap.set(id, { mat: auraMat, mesh: auraMesh, currentOpacity: 0 });
+        };
+
+        // Register Teddy Bear 3D collider directly over the real 3DGS bear
+        registerLivingCollider(
+          'teddy-bear',
+          livingCtrl.bearProfile.colliderPos,
+          livingCtrl.bearProfile.colliderSize,
+          false
+        );
+
+        // 3A. Authentic V4 Tree Fairy Lights locked onto exact Apple SHARP 3D spruce branches!
         if (anchors?.treeBulbs3D && anchors.treeBulbs3D.length > 0) {
           const nB = anchors.treeBulbs3D.length;
           const bPos = new Float32Array(nB * 3);
           const bSize = new Float32Array(nB);
           const bPhase = new Float32Array(nB);
           const bWeight = new Float32Array(nB);
+          let minX = Infinity, maxX = -Infinity;
+          let minY = Infinity, maxY = -Infinity;
+          let sumZ = 0;
           for (let i = 0; i < nB; i++) {
             const b = anchors.treeBulbs3D[i];
             bPos[i * 3] = b.pos[0];
@@ -1043,7 +1290,18 @@ export function VintageCabinGaussianScene({
             bSize[i] = 8.4 + b.r * 1600;
             bPhase[i] = i * 2.39996 + b.pos[0] * 11.3;
             bWeight[i] = b.w;
+            if (b.pos[0] < minX) minX = b.pos[0];
+            if (b.pos[0] > maxX) maxX = b.pos[0];
+            if (b.pos[1] < minY) minY = b.pos[1];
+            if (b.pos[1] > maxY) maxY = b.pos[1];
+            sumZ += b.pos[2];
           }
+          treeTopY = maxY + 0.18;
+          treeBotY = minY - 0.10;
+          const treeCx = (minX + maxX) * 0.5;
+          const treeCy = (minY + maxY) * 0.52;
+          const treeCz = sumZ / nB;
+
           const fairyGeo = track(new THREE.BufferGeometry());
           fairyGeo.setAttribute('position', new THREE.BufferAttribute(bPos, 3));
           fairyGeo.setAttribute('aSize', new THREE.BufferAttribute(bSize, 1));
@@ -1058,6 +1316,9 @@ export function VintageCabinGaussianScene({
                 uTwinkle: { value: ambienceRef.current.treeLightsMode === 'twinkle' ? 1 : 0 },
                 uBrightness: { value: (ambienceRef.current.treeLightBrightness / 100) * 0.78 },
                 uPixelRatio: { value: getDpr() },
+                uTreeBoost: { value: 0.0 },
+                uCascadeY: { value: treeTopY + 0.5 },
+                uCascadeActive: { value: 0.0 },
               },
               transparent: true,
               depthTest: false,
@@ -1068,15 +1329,71 @@ export function VintageCabinGaussianScene({
           const fairyPoints = new THREE.Points(fairyGeo, fairyMat);
           fairyPoints.renderOrder = 3;
           scene.add(fairyPoints);
+
+          // Soft champagne canopy glow (only blooms when tree lights are boosted or during star ritual!)
+          const canopyGeo = track(
+            new THREE.PlaneGeometry((maxX - minX) * 1.25, (maxY - minY) * 1.15)
+          );
+          treeCanopyGlowMat = track(
+            new THREE.ShaderMaterial({
+              vertexShader: SIMPLE_UV_VERT,
+              fragmentShader: RADIAL_GLOW_FRAG,
+              uniforms: {
+                uColor: { value: new THREE.Color(1.0, 0.80, 0.42) },
+                uOpacity: { value: 0.0 },
+              },
+              transparent: true,
+              depthTest: false,
+              depthWrite: false,
+              blending: THREE.AdditiveBlending,
+            })
+          );
+          const canopyMesh = new THREE.Mesh(canopyGeo, treeCanopyGlowMat);
+          canopyMesh.position.set(treeCx, treeCy, treeCz + 0.08);
+          canopyMesh.renderOrder = 3;
+          scene.add(canopyMesh);
+
+          // Tree topper star ceremonial golden halo (ignites on clicking tree-star!)
+          const starPos = activeAnchorPosMap.get('tree-star') ?? [treeCx, treeTopY, treeCz];
+          const starHaloGeo = track(new THREE.PlaneGeometry(0.76, 0.76));
+          starTopHaloMat = track(
+            new THREE.ShaderMaterial({
+              vertexShader: SIMPLE_UV_VERT,
+              fragmentShader: RADIAL_GLOW_FRAG,
+              uniforms: {
+                uColor: { value: new THREE.Color(1.0, 0.89, 0.58) },
+                uOpacity: { value: 0.0 },
+              },
+              transparent: true,
+              depthTest: false,
+              depthWrite: false,
+              blending: THREE.AdditiveBlending,
+            })
+          );
+          const starHaloMesh = new THREE.Mesh(starHaloGeo, starTopHaloMat);
+          starHaloMesh.position.set(starPos[0], starPos[1], starPos[2] + 0.14);
+          starHaloMesh.renderOrder = 3;
+          scene.add(starHaloMesh);
+
+          // Register Christmas Tree Lights 3D collider cleanly across middle canopy (leaving star & gifts free!)
+          const canopyW = Math.max(0.65, (maxX - minX) * 0.78);
+          const canopyH = Math.max(0.75, (maxY - minY) * 0.68);
+          registerLivingCollider(
+            'tree-lights',
+            [treeCx, minY + (maxY - minY) * 0.54, treeCz - 0.05],
+            [canopyW, canopyH, 0.34],
+            true
+          );
         }
 
-        // 3B. 4 Depth-Anchored Swaying Candle Flames (foreground votive + 3 bookcase candles)
+        // 3B. 4 Independent Depth-Anchored Swaying Candle Flames + Per-Candle Warm Halos & Colliders
         if (anchors?.candles3D && anchors.candles3D.length > 0) {
-          const nC = anchors.candles3D.length;
+          const nC = Math.min(4, anchors.candles3D.length);
           const cPos = new Float32Array(nC * 3);
           const cSize = new Float32Array(nC);
           const cPhase = new Float32Array(nC);
           const cWeight = new Float32Array(nC);
+          const cIdx = new Float32Array(nC);
           for (let i = 0; i < nC; i++) {
             const c = anchors.candles3D[i];
             cPos[i * 3] = c.pos[0];
@@ -1085,21 +1402,61 @@ export function VintageCabinGaussianScene({
             cSize[i] = c.id === 'side-table-votive' ? 17 : 14;
             cPhase[i] = i * 3.1 + 0.4;
             cWeight[i] = 0.86;
+            cIdx[i] = i;
+
+            // Per-candle localized warm wall/table halo (invisible at rest, blooms on clicking this candle!)
+            const hGeo = track(new THREE.PlaneGeometry(0.42, 0.42));
+            const hMat = track(
+              new THREE.ShaderMaterial({
+                vertexShader: SIMPLE_UV_VERT,
+                fragmentShader: RADIAL_GLOW_FRAG,
+                uniforms: {
+                  uColor: { value: new THREE.Color(1.0, 0.72, 0.30) },
+                  uOpacity: { value: 0.0 },
+                },
+                transparent: true,
+                depthTest: false,
+                depthWrite: false,
+                blending: THREE.AdditiveBlending,
+              })
+            );
+            const hMesh = new THREE.Mesh(hGeo, hMat);
+            hMesh.position.set(c.pos[0], c.pos[1], c.pos[2] + 0.06);
+            hMesh.renderOrder = 3;
+            scene.add(hMesh);
+            candleHaloMats.push(hMat);
+
+            const isNearVotive = c.id === 'side-table-votive';
+            const cColliderSize: [number, number, number] = isMobileProfile
+              ? isNearVotive
+                ? [0.16, 0.18, 0.16]
+                : [0.24, 0.30, 0.22]
+              : isNearVotive
+                ? [0.14, 0.18, 0.14]
+                : [0.22, 0.28, 0.20];
+            registerLivingCollider(
+              `candle-${i}` as CabinLivingTargetId,
+              [c.pos[0], c.pos[1] - 0.02, c.pos[2] + 0.03],
+              cColliderSize,
+              false
+            );
           }
           const candleGeo = track(new THREE.BufferGeometry());
           candleGeo.setAttribute('position', new THREE.BufferAttribute(cPos, 3));
           candleGeo.setAttribute('aSize', new THREE.BufferAttribute(cSize, 1));
           candleGeo.setAttribute('aPhase', new THREE.BufferAttribute(cPhase, 1));
           candleGeo.setAttribute('aWeight', new THREE.BufferAttribute(cWeight, 1));
+          candleGeo.setAttribute('aCandleIdx', new THREE.BufferAttribute(cIdx, 1));
           candleMat = track(
             new THREE.ShaderMaterial({
-              vertexShader: FAIRY_LIGHTS_VERT,
+              vertexShader: CANDLE_FLAME_VERT,
               fragmentShader: FAIRY_LIGHTS_FRAG,
               uniforms: {
                 uTime: { value: 0 },
                 uTwinkle: { value: 0.44 },
                 uBrightness: { value: 0.74 },
                 uPixelRatio: { value: getDpr() },
+                uCandleBoost: { value: new THREE.Vector4(0, 0, 0, 0) },
               },
               transparent: true,
               depthTest: false,
@@ -1112,7 +1469,7 @@ export function VintageCabinGaussianScene({
           scene.add(candlePoints);
         }
 
-        // 3C. Foreground Hot Cocoa Rising Steam Ribbon locked to exact 3D mug rim!
+        // 3C. Foreground Hot Cocoa Rising Steam Ribbon + Clickable Mug 3D Collider
         const cocoaZ = anchors?.cocoaSteam3D.depthMeters ?? 2.07;
         const steamRect = anchors?.cocoaSteam3D.rect ?? [0.108, 0.688, 0.155, 0.788];
         const steamGeo = track(
@@ -1122,7 +1479,10 @@ export function VintageCabinGaussianScene({
           new THREE.ShaderMaterial({
             vertexShader: SIMPLE_UV_VERT,
             fragmentShader: STEAM_FRAG,
-            uniforms: { uTime: { value: 0 } },
+            uniforms: {
+              uTime: { value: 0 },
+              uSteamBoost: { value: 0.0 },
+            },
             transparent: true,
             depthTest: false,
             depthWrite: false,
@@ -1132,7 +1492,67 @@ export function VintageCabinGaussianScene({
         steamMesh.renderOrder = 3;
         scene.add(steamMesh);
 
-        // 3D. Live Fire-Coupled Warm Light Bounce Sprites (fireplace stone, hearth rug, armchair leather)
+        if (anchors?.cocoaSteam3D.pos) {
+          const cp = anchors.cocoaSteam3D.pos;
+          registerLivingCollider(
+            'hot-cocoa',
+            [cp[0], cp[1] - (isMobileProfile ? 0.045 : 0.04), cp[2] + 0.06],
+            isMobileProfile ? [0.22, 0.24, 0.20] : [0.20, 0.22, 0.18],
+            false
+          );
+        }
+
+        // Register Fireplace Hearth & Snowy Window 3D colliders cleanly in world space
+        {
+          const fbBounds = anchors?.firebox.boundsRect ?? [0.218, 0.516, 0.324, 0.732];
+          // Center cleanly inside the visible open flames (clear of the foreground armchair armrest)
+          const fbCx = isMobileProfile
+            ? fbBounds[0] * 0.42 + fbBounds[2] * 0.58
+            : fbBounds[0] * 0.24 + fbBounds[2] * 0.76;
+          const fbCy = (fbBounds[1] + fbBounds[3]) * 0.51;
+          const fbDepth = firePlaneDepth - 0.14;
+          const fbCenter = projectSharpRayToThreeJS(fbCx, fbCy, fbDepth, fPx, wPx, hPx);
+          const fbTL = projectSharpRayToThreeJS(fbBounds[0], fbBounds[1], fbDepth, fPx, wPx, hPx);
+          const fbBR = projectSharpRayToThreeJS(fbBounds[2], fbBounds[3], fbDepth, fPx, wPx, hPx);
+          registerLivingCollider(
+            'fireplace-hearth',
+            fbCenter,
+            [
+              Math.max(0.42, Math.abs(fbBR[0] - fbTL[0]) * 0.85),
+              Math.max(0.45, Math.abs(fbTL[1] - fbBR[1]) * 0.88),
+              0.38,
+            ],
+            true
+          );
+
+          const winU0 = isMobileProfile ? 0.76 : 0.75;
+          const winU1 = isMobileProfile ? 0.96 : 0.99;
+          const winV0 = isMobileProfile ? 0.10 : 0.04;
+          const winV1 = isMobileProfile ? 0.44 : 0.50;
+          const winDepth = (anchors?.window.mullionDepthMeters ?? 4.21) + 0.08;
+          const winCenter = projectSharpRayToThreeJS(
+            (winU0 + winU1) * 0.5,
+            (winV0 + winV1) * 0.5,
+            winDepth,
+            fPx,
+            wPx,
+            hPx
+          );
+          const winTL = projectSharpRayToThreeJS(winU0, winV0, winDepth, fPx, wPx, hPx);
+          const winBR = projectSharpRayToThreeJS(winU1, winV1, winDepth, fPx, wPx, hPx);
+          registerLivingCollider(
+            'snowy-window',
+            winCenter,
+            [
+              Math.max(0.55, Math.abs(winBR[0] - winTL[0]) * 0.92),
+              Math.max(0.75, Math.abs(winTL[1] - winBR[1]) * 0.90),
+              0.30,
+            ],
+            true
+          );
+        }
+
+        // 3D. Live Fire-Coupled Warm Light Bounce Sprites + Ephemeral Room-Wide Hearth Surge Washes
         if (anchors?.hearthBounce3D) {
           const addBounceQuad = (
             pos: [number, number, number],
@@ -1162,11 +1582,55 @@ export function VintageCabinGaussianScene({
             scene.add(q);
             bounceMats.push({ mat: m, baseOpacity });
           };
+          const addRoomWarmWash = (
+            pos: [number, number, number],
+            w: number,
+            h: number,
+            col: THREE.Color,
+            peakOpacity: number
+          ) => {
+            const g = track(new THREE.PlaneGeometry(w, h));
+            const m = track(
+              new THREE.ShaderMaterial({
+                vertexShader: SIMPLE_UV_VERT,
+                fragmentShader: RADIAL_GLOW_FRAG,
+                uniforms: {
+                  uColor: { value: col },
+                  uOpacity: { value: 0.0 },
+                },
+                transparent: true,
+                depthTest: false,
+                depthWrite: false,
+                blending: THREE.AdditiveBlending,
+              })
+            );
+            const q = new THREE.Mesh(g, m);
+            q.position.set(...pos);
+            q.renderOrder = 3;
+            scene.add(q);
+            roomWarmMats.push({ mat: m, peakOpacity });
+          };
           const hb = anchors.hearthBounce3D;
           addBounceQuad(hb.stoneLeft, 0.85, 1.15, new THREE.Color(1.0, 0.44, 0.12), 0.11);
           addBounceQuad(hb.stoneRight, 0.95, 1.25, new THREE.Color(1.0, 0.46, 0.13), 0.12);
           addBounceQuad(hb.hearthRug, 1.45, 0.78, new THREE.Color(1.0, 0.42, 0.11), 0.11);
           addBounceQuad(hb.chairRim, 0.72, 0.95, new THREE.Color(1.0, 0.48, 0.15), 0.09);
+
+          // Broad soft room-wide warmth washes (opacity 0 at rest; warmly illuminate stone, armchair, rug & gifts on fireplace click!)
+          addRoomWarmWash(
+            [hb.hearthRug[0] + (isMobileProfile ? 0.25 : 0.55), hb.hearthRug[1] + 0.12, hb.hearthRug[2] + 0.25],
+            isMobileProfile ? 2.1 : 3.2,
+            isMobileProfile ? 1.4 : 1.75,
+            new THREE.Color(1.0, 0.48, 0.16),
+            0.15
+          );
+          addRoomWarmWash(
+            [hb.stoneRight[0] - 0.12, hb.stoneRight[1] + 0.22, hb.stoneRight[2] + 0.45],
+            isMobileProfile ? 1.85 : 2.6,
+            isMobileProfile ? 1.95 : 2.3,
+            new THREE.Color(1.0, 0.52, 0.18),
+            0.13
+          );
         }
 
         // 3E. Study Desk Brass Lamp Warm Pool & Off-State Localized Dimming
@@ -1285,20 +1749,24 @@ export function VintageCabinGaussianScene({
       if (candleMat) candleMat.uniforms.uPixelRatio.value = dpr;
       if (snowMat) snowMat.uniforms.uPixelRatio.value = dpr;
       if (dustMat) dustMat.uniforms.uPixelRatio.value = dpr;
+      livingCtrl.setPixelRatio(dpr);
     };
 
-    const raycastTargets: THREE.Object3D[] = [armchairOccMesh, ...colliderMeshes];
+    raycastTargets.push(armchairOccMesh, ...colliderMeshes);
     const raycaster = new THREE.Raycaster();
     const pointerNdc = new THREE.Vector2();
     const occRayDir = new THREE.Vector3();
     const projVec = new THREE.Vector3();
-    let hoveredTargetCur: CabinInteractiveTarget | null = null;
+    let hoveredTargetCur: CabinInteractiveTarget | CabinLivingTargetId | null = null;
     const screenPositionsCache: Record<
       string,
       { x: number; y: number; visible: boolean; occluded: boolean }
     > = {};
 
-    const pickInteractiveTarget = (clientX: number, clientY: number): CabinInteractiveTarget | null => {
+    const pickInteractiveTarget = (
+      clientX: number,
+      clientY: number
+    ): CabinInteractiveTarget | CabinLivingTargetId | null => {
       if (!isLoaded || interactionLockedRef.current) return null;
       const rect = renderer.domElement.getBoundingClientRect();
       if (rect.width <= 0 || rect.height <= 0) return null;
@@ -1307,12 +1775,41 @@ export function VintageCabinGaussianScene({
       raycaster.setFromCamera(pointerNdc, camera);
       const hits = raycaster.intersectObjects(raycastTargets, false);
       if (hits.length === 0) return null;
-      const nearest = hits[0].object;
-      if (nearest.userData?.occluder) return null;
-      return (nearest.userData?.targetId as CabinInteractiveTarget | undefined) ?? null;
+
+      // Respect foreground leather armchair occlusion while still allowing closer foreground objects (cocoa/votive)
+      let occluderDist = Infinity;
+      let bestForeground: { id: CabinInteractiveTarget | CabinLivingTargetId; dist: number } | null = null;
+      let bestBackground: { id: CabinInteractiveTarget | CabinLivingTargetId; dist: number } | null = null;
+
+      for (let i = 0; i < hits.length; i++) {
+        const hit = hits[i];
+        const ud = hit.object.userData;
+        if (ud?.occluder) {
+          occluderDist = Math.min(occluderDist, hit.distance);
+          continue;
+        }
+        if (hit.distance > occluderDist) continue;
+        const tid = ud?.targetId as CabinInteractiveTarget | CabinLivingTargetId | undefined;
+        if (!tid) continue;
+        if (ud?.isBackgroundSurface) {
+          if (!bestBackground || hit.distance < bestBackground.dist) {
+            bestBackground = { id: tid, dist: hit.distance };
+          }
+        } else {
+          if (!bestForeground || hit.distance < bestForeground.dist) {
+            bestForeground = { id: tid, dist: hit.distance };
+          }
+        }
+      }
+
+      // Specific foreground objects (gifts, stockings, teddy bear, desk letter, topper star, candles, cocoa)
+      // ALWAYS take priority over broad background surfaces (tree canopy, fireplace arch, snowy window)!
+      if (bestForeground) return bestForeground.id;
+      if (bestBackground) return bestBackground.id;
+      return null;
     };
 
-    const setHoveredTargetState = (next: CabinInteractiveTarget | null) => {
+    const setHoveredTargetState = (next: CabinInteractiveTarget | CabinLivingTargetId | null) => {
       if (hoveredTargetCur !== next) {
         hoveredTargetCur = next;
         setHoveredTarget(next);
@@ -1387,7 +1884,7 @@ export function VintageCabinGaussianScene({
       if (wasClick) {
         const hitId = pickInteractiveTarget(e.clientX, e.clientY);
         if (hitId) {
-          onTriggerRef.current?.(hitId);
+          triggerSceneTarget(hitId);
         }
       }
     };
@@ -1467,7 +1964,7 @@ export function VintageCabinGaussianScene({
           if (hitId) {
             // Suppress synthetic mobile ghost click so it doesn't hit the newly opened modal backdrop
             if (e.cancelable) e.preventDefault();
-            onTriggerRef.current?.(hitId);
+            triggerSceneTarget(hitId);
           } else {
             const nowTs = performance.now();
             if (
@@ -1573,8 +2070,10 @@ export function VintageCabinGaussianScene({
         pointerTarget.ny = 0;
       },
       getInteractiveScreenPositions: () => ({ ...screenPositionsCache }),
-      triggerObject: (id: CabinInteractiveTarget) => {
-        onTriggerRef.current?.(id);
+      getStockingAngles: () => livingCtrl.getDebugState().stockingAnglesDeg,
+      getLivingState: () => livingCtrl.getDebugState(),
+      triggerObject: (id: CabinInteractiveTarget | CabinLivingTargetId) => {
+        triggerSceneTarget(id);
       },
     };
     (window as unknown as Record<string, unknown>).__vintageGaussianDebug = debugHandle;
@@ -1741,7 +2240,8 @@ export function VintageCabinGaussianScene({
             occluded,
           };
 
-          const isHovered = !locked && hoveredTargetCur === anchor.id;
+          const isCeremonialThis = ceremonialTargetId === anchor.id;
+          const isHovered = !locked && !ceremonialTargetId && hoveredTargetCur === anchor.id;
           const isActive = activeObjId === anchor.id;
           const auraEntry = hoverAuraMap.get(anchor.id);
           if (auraEntry) {
@@ -1749,11 +2249,13 @@ export function VintageCabinGaussianScene({
               ? 0
               : isActive
                 ? 0.42 + 0.06 * Math.sin(elapsed * 3.8)
-                : isHovered
-                  ? 0.28 + 0.06 * Math.sin(elapsed * 3.2)
-                  : showAllPins
-                    ? 0.08 + 0.025 * Math.sin(elapsed * 2.2 + i)
-                    : 0;
+                : isCeremonialThis
+                  ? 0.09
+                  : isHovered
+                    ? 0.28 + 0.06 * Math.sin(elapsed * 3.2)
+                    : showAllPins
+                      ? 0.08 + 0.025 * Math.sin(elapsed * 2.2 + i)
+                      : 0;
             auraEntry.currentOpacity += (targetAuraOp - auraEntry.currentOpacity) * Math.min(1, dt * 8.5);
             auraEntry.mat.uniforms.uOpacity.value = auraEntry.currentOpacity;
             auraEntry.mesh.lookAt(camera.position);
@@ -1761,30 +2263,105 @@ export function VintageCabinGaussianScene({
 
           const pinEl = pinRefs.current[i];
           if (pinEl) {
-            const pinVisible = visible && !locked && (isHovered || showAllPins);
+            const pinVisible = visible && !locked && !ceremonialTargetId && (isHovered || showAllPins);
             pinEl.style.transform = `translate3d(${sx.toFixed(1)}px, ${sy.toFixed(1)}px, 0) translate(-50%, -50%)`;
             pinEl.style.opacity = pinVisible ? '1' : '0';
             pinEl.style.pointerEvents = pinVisible && showAllPins ? 'auto' : 'none';
             pinEl.dataset.hovered = isHovered ? 'true' : 'false';
           }
         }
+
+        // Project living ambient scene objects (teddy bear, tree lights, fireplace, window, candles, cocoa)
+        let hoveredLivingPos: { x: number; y: number } | null = null;
+        livingAnchorPosMap.forEach((pos3, livingId) => {
+          projVec.set(pos3[0], pos3[1], pos3[2]);
+          const distToCam = projVec.distanceTo(camera.position);
+          occRayDir.copy(projVec).sub(camera.position).normalize();
+          raycaster.set(camera.position, occRayDir);
+          raycaster.far = Math.max(0.1, distToCam - 0.16);
+          const occHit = raycaster.intersectObject(armchairOccMesh, false);
+          raycaster.far = Infinity;
+          const occluded = occHit.length > 0;
+
+          projVec.project(camera);
+          const inFrustum =
+            projVec.z >= -1 &&
+            projVec.z <= 1 &&
+            Math.abs(projVec.x) <= 0.98 &&
+            Math.abs(projVec.y) <= 0.96;
+          const visible = inFrustum && !occluded;
+          const sx = (projVec.x * 0.5 + 0.5) * vw;
+          const sy = (-projVec.y * 0.5 + 0.5) * vh;
+
+          screenPositionsCache[livingId] = {
+            x: Math.round(sx),
+            y: Math.round(sy),
+            visible,
+            occluded,
+          };
+
+          const isHoveredLiving =
+            !locked && !ceremonialTargetId && hoveredTargetCur === livingId && visible;
+          if (isHoveredLiving) {
+            hoveredLivingPos = { x: sx, y: sy };
+          }
+          const auraEntry = livingHoverAuraMap.get(livingId);
+          if (auraEntry) {
+            const targetOp = isHoveredLiving ? 0.16 + 0.04 * Math.sin(elapsed * 3.0) : 0;
+            auraEntry.currentOpacity += (targetOp - auraEntry.currentOpacity) * Math.min(1, dt * 8.5);
+            auraEntry.mat.uniforms.uOpacity.value = auraEntry.currentOpacity;
+            auraEntry.mesh.lookAt(camera.position);
+          }
+        });
+
+        const lhEl = livingHoverRef.current;
+        if (lhEl) {
+          if (hoveredLivingPos) {
+            const hp = hoveredLivingPos as { x: number; y: number };
+            const clampedX = Math.max(88, Math.min(vw - 88, hp.x));
+            const clampedY = Math.max(64, Math.min(vh - 96, hp.y - 18));
+            lhEl.style.transform = `translate3d(${clampedX.toFixed(1)}px, ${clampedY.toFixed(1)}px, 0) translate(-50%, -100%)`;
+            lhEl.style.opacity = '1';
+          } else {
+            lhEl.style.opacity = '0';
+          }
+        }
+      }
+
+      if (locked && pendingHandoffTimer !== null) {
+        window.clearTimeout(pendingHandoffTimer);
+        pendingHandoffTimer = null;
+        ceremonialTargetId = null;
+      }
+
+      // Advance Unified Living Scene Feedback Controller (Stockings, Teddy Bear, Tree, Star, Fire, Window, Candles, Cocoa)
+      const ls = livingCtrl.update(dt, fireEnergyCur, prefersReducedMotion);
+      if (isLoaded && splatMesh && ls.splatDirty) {
+        splatMesh.updateVersion();
       }
 
       // Advance Original Phase 2 Procedural Wood Fire (~24-30Hz update keeps CPU overhead negligible!)
       fireTickAccum += dt;
-      let fireEnergy = 0.62;
       if (isLoaded && fireTickAccum >= 0.032) {
-        fireEnergy = procFire.update(fireTickAccum, amb.fireIntensity, prefersReducedMotion);
+        fireEnergyCur = procFire.update(
+          fireTickAccum,
+          amb.fireIntensity,
+          prefersReducedMotion,
+          ls.fireSurge
+        );
         fireCanvasTex.needsUpdate = true;
         fireTickAccum = 0;
 
-        if (sootMat) sootMat.uniforms.uFireGlow.value = fireEnergy;
+        if (sootMat) sootMat.uniforms.uFireGlow.value = fireEnergyCur * (1.0 + ls.fireSurge * 0.42);
         for (const b of bounceMats) {
-          b.mat.uniforms.uOpacity.value = b.baseOpacity * fireEnergy;
+          b.mat.uniforms.uOpacity.value = b.baseOpacity * fireEnergyCur * (1.0 + ls.fireSurge * 0.78);
         }
       }
+      for (const rw of roomWarmMats) {
+        rw.mat.uniforms.uOpacity.value = rw.peakOpacity * ls.fireSurge * (0.85 + 0.15 * fireEnergyCur);
+      }
 
-      // Smooth ambience shader updates
+      // Smooth ambience + living feedback shader updates
       const targetAurora = amb.windowBackdrop === 'aurora-night' ? 1 : 0;
       auroraMixCur += (targetAurora - auroraMixCur) * Math.min(1, dt * 2.6);
       const targetLamp = amb.deskLampOn ? 1 : 0;
@@ -1793,6 +2370,7 @@ export function VintageCabinGaussianScene({
       if (outdoorMat) {
         outdoorMat.uniforms.uAuroraMix.value = auroraMixCur;
         outdoorMat.uniforms.uTime.value = elapsed;
+        outdoorMat.uniforms.uWindowBoost.value = ls.windowGust;
       }
       if (lampGlowMat) {
         lampGlowMat.uniforms.uOpacity.value = 0.14 * deskLampCur;
@@ -1805,33 +2383,73 @@ export function VintageCabinGaussianScene({
         fairyMat.uniforms.uTwinkle.value =
           amb.treeLightsMode === 'twinkle' && !prefersReducedMotion ? 1 : 0;
         fairyMat.uniforms.uBrightness.value = (amb.treeLightBrightness / 100) * 0.78;
+        fairyMat.uniforms.uTreeBoost.value = ls.treeLightBoost;
+        fairyMat.uniforms.uCascadeActive.value = ls.starCascadeActive;
+        fairyMat.uniforms.uCascadeY.value = THREE.MathUtils.lerp(
+          treeTopY + 0.15,
+          treeBotY - 0.15,
+          ls.starCascadeProgress
+        );
+      }
+      if (treeCanopyGlowMat) {
+        treeCanopyGlowMat.uniforms.uOpacity.value =
+          0.095 * ls.treeLightBoost + 0.115 * ls.starCascadeActive;
+      }
+      if (starTopHaloMat) {
+        starTopHaloMat.uniforms.uOpacity.value = 0.52 * ls.starTopGlow;
       }
       if (candleMat) {
         candleMat.uniforms.uTime.value = elapsed;
         candleMat.uniforms.uTwinkle.value = prefersReducedMotion ? 0 : 0.44;
+        candleMat.uniforms.uCandleBoost.value.copy(ls.candleBoosts);
+      }
+      for (let ci = 0; ci < candleHaloMats.length; ci++) {
+        candleHaloMats[ci].uniforms.uOpacity.value = 0.25 * ls.candleBoosts.getComponent(ci);
       }
       if (steamMat) {
         steamMat.uniforms.uTime.value = elapsed;
+        steamMat.uniforms.uSteamBoost.value = ls.cocoaBoost;
       }
 
-      // Advance 3D Outdoor Falling Snow behind 3DGS wooden mullions
+      // Advance 3D Outdoor Falling Snow behind 3DGS wooden mullions (+ temporary winter gust on window click!)
       const snowNorm = amb.snowIntensity / 100;
+      const effectiveSnowVis = Math.min(1.0, snowNorm + ls.windowGust * 0.35);
       if (snowMat && snowPosAttr) {
-        snowMat.uniforms.uOpacity.value = snowNorm * 0.92;
-        if (snowNorm > 0.01 && !prefersReducedMotion) {
+        snowMat.uniforms.uOpacity.value = effectiveSnowVis * (0.92 + 0.14 * ls.windowGust);
+        if (effectiveSnowVis > 0.01 && !prefersReducedMotion) {
           const fPx = sceneMeta.focalLengthPx || 1092.633;
           const [wPx, hPx] = sceneMeta.inputSize || [1376, 768];
-          const speedScale = 0.55 + snowNorm * 0.95;
-          for (let i = 0; i < SNOW_COUNT; i++) {
+          const speedScale = (0.55 + snowNorm * 0.95) * (1.0 + 0.62 * ls.windowGust);
+          const windX = -0.32 * ls.windowGust;
+          const activeSnowCount = ls.windowGust > 0.005 ? SNOW_COUNT : SNOW_COUNT_BASE;
+          for (let i = 0; i < activeSnowCount; i++) {
             const idx = i * 3;
             snowPos[idx] +=
-              (snowVel[idx] + Math.sin(elapsed * 1.15 + snowPhase[i]) * 0.09) * dt * speedScale;
+              (snowVel[idx] + windX + Math.sin(elapsed * 1.15 + snowPhase[i]) * (0.09 + 0.06 * ls.windowGust)) *
+              dt *
+              speedScale;
             snowPos[idx + 1] += snowVel[idx + 1] * dt * speedScale;
             if (snowPos[idx + 1] < -0.65) {
               resetSnowFlake(i, false, fPx, wPx, hPx);
             }
           }
           snowPosAttr.needsUpdate = true;
+        }
+        if (snowAlphaAttr) {
+          if (ls.windowGust > 0.002) {
+            for (let i = 0; i < SNOW_COUNT; i++) {
+              snowAlphas[i] =
+                i < SNOW_COUNT_BASE
+                  ? snowBaseAlphas[i] * (1.0 + 0.22 * ls.windowGust)
+                  : snowBaseAlphas[i] * ls.windowGust;
+            }
+            snowAlphaAttr.needsUpdate = true;
+          } else if (snowAlphas[SNOW_COUNT_BASE] > 0) {
+            for (let i = 0; i < SNOW_COUNT; i++) {
+              snowAlphas[i] = i < SNOW_COUNT_BASE ? snowBaseAlphas[i] : 0;
+            }
+            snowAlphaAttr.needsUpdate = true;
+          }
         }
       }
 
@@ -1853,6 +2471,10 @@ export function VintageCabinGaussianScene({
 
     return () => {
       disposed = true;
+      if (pendingHandoffTimer !== null) {
+        window.clearTimeout(pendingHandoffTimer);
+        pendingHandoffTimer = null;
+      }
       window.cancelAnimationFrame(rafId);
       window.removeEventListener('resize', onResize);
       dom.removeEventListener('pointerdown', onPointerDown);
@@ -1913,7 +2535,7 @@ export function VintageCabinGaussianScene({
               onClick={(e) => {
                 e.stopPropagation();
                 if (!interactionLocked) {
-                  onTriggerInteractiveTarget?.(anchor.id);
+                  triggerTargetRef.current(anchor.id);
                 }
               }}
               aria-label={`${anchor.labelZh} (${anchor.labelEn})`}
@@ -1965,6 +2587,31 @@ export function VintageCabinGaussianScene({
             </button>
           );
         })}
+
+        {/* Restrained Single-Line Whisper Cue shown ONLY when hovering a living ambient scene object */}
+        <div
+          ref={livingHoverRef}
+          className="pointer-events-none absolute left-0 top-0 transition-opacity duration-200"
+          style={{ opacity: 0 }}
+        >
+          {hoveredTarget && isLivingTarget(hoveredTarget) && !interactionLocked && (
+            <span
+              className="inline-flex items-center px-2.5 py-1 rounded-[2px] border backdrop-blur-md whitespace-nowrap shadow-[0_6px_20px_rgba(0,0,0,0.45)]"
+              style={{
+                backgroundColor: 'rgba(22, 14, 10, 0.82)',
+                borderColor: 'rgba(216, 183, 123, 0.44)',
+                color: '#F4EBDC',
+              }}
+            >
+              <span className="font-cinzel text-[8px] uppercase tracking-[0.2em] text-[#D8B77B] mr-1.5">
+                {LIVING_TARGET_LABELS[hoveredTarget].labelEn}
+              </span>
+              <span className="text-[11px] tracking-[0.12em]">
+                {LIVING_TARGET_LABELS[hoveredTarget].labelZh}
+              </span>
+            </span>
+          )}
+        </div>
       </div>
 
       {!ready && !loadError && (

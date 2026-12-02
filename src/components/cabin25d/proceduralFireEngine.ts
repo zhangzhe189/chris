@@ -69,7 +69,12 @@ function createRadialSprite(size: number, stops: [number, string][]): HTMLCanvas
 
 export interface ProceduralFireInstance {
   canvas: HTMLCanvasElement;
-  update: (dt: number, intensity0to100: number, reducedMotion: boolean) => number;
+  update: (
+    dt: number,
+    intensity0to100: number,
+    reducedMotion: boolean,
+    surge0to1?: number
+  ) => number;
 }
 
 export function createProceduralFireEngine(
@@ -168,7 +173,8 @@ export function createProceduralFireEngine(
     return (sparkSeed & 0xffff) / 65535;
   };
 
-  const maxSparks = isLite ? 5 : 11;
+  const baseMaxSparks = isLite || variant === 'mobile' ? 6 : 11;
+  const maxSparks = isLite || variant === 'mobile' ? 12 : 22;
   const sparks = Array.from({ length: maxSparks }, () => ({
     x: 0,
     y: 0,
@@ -195,11 +201,18 @@ export function createProceduralFireEngine(
   let simTime = 16.8;
   let smoothedEnergy = 0.62;
 
-  const update = (dt: number, intensity0to100: number, reducedMotion: boolean): number => {
-    const level = Math.max(0, Math.min(1, intensity0to100 / 100));
+  const update = (
+    dt: number,
+    intensity0to100: number,
+    reducedMotion: boolean,
+    surge0to1 = 0
+  ): number => {
+    const surge = Math.max(0, Math.min(1, surge0to1));
+    const effectiveIntensity = Math.min(100, intensity0to100 + surge * 30);
+    const level = Math.max(0, Math.min(1, effectiveIntensity / 100));
     const flamePower = Math.pow(level, 0.82);
     if (!reducedMotion) {
-      simTime += dt * (0.95 + level * 0.48);
+      simTime += dt * (0.95 + level * 0.48 + surge * 0.24);
     }
 
     ctx.clearRect(0, 0, canvasW, canvasH);
@@ -345,24 +358,26 @@ export function createProceduralFireEngine(
       ctx.globalAlpha = 1.0;
     }
 
-    if (!reducedMotion && level > 0.12) {
+    if (!reducedMotion && (level > 0.12 || surge > 0.05)) {
       ctx.globalCompositeOperation = 'lighter';
-      const activeCount = Math.max(2, Math.round(maxSparks * level));
+      const baseCount = Math.max(2, Math.round(baseMaxSparks * level));
+      const bonusCount = Math.round((maxSparks - baseMaxSparks) * surge);
+      const activeCount = Math.min(maxSparks, baseCount + bonusCount);
       for (let i = 0; i < activeCount; i++) {
         const sp = sparks[i];
-        sp.age += dt;
+        sp.age += dt * (1.0 + surge * 0.22);
         if (sp.age >= sp.life) spawnSpark(sp, false);
         const progress = sp.age / sp.life;
-        const curl = Math.sin(simTime * 4.4 + sp.phase + progress * 6.2) * 17;
+        const curl = Math.sin(simTime * 4.4 + sp.phase + progress * 6.2) * (17 + surge * 6);
         sp.x += (sp.vx + curl) * dt;
-        sp.y += sp.vy * (0.78 + level * 0.45) * dt;
+        sp.y += sp.vy * (0.78 + level * 0.45 + surge * 0.24) * dt;
         const fade = Math.sin(progress * Math.PI);
         const twinkle = 0.65 + 0.35 * Math.sin(simTime * 19 + sp.phase);
-        const alpha = fade * twinkle * (0.48 + level * 0.44);
+        const alpha = fade * twinkle * (0.48 + level * 0.44 + surge * 0.16);
         if (alpha <= 0.02) continue;
-        ctx.fillStyle = `rgba(255, 214, 128, ${alpha.toFixed(3)})`;
+        ctx.fillStyle = `rgba(255, 214, 128, ${Math.min(1, alpha).toFixed(3)})`;
         ctx.beginPath();
-        ctx.arc(sp.x, sp.y, sp.size, 0, Math.PI * 2);
+        ctx.arc(sp.x, sp.y, sp.size * (1.0 + surge * 0.18), 0, Math.PI * 2);
         ctx.fill();
       }
     }

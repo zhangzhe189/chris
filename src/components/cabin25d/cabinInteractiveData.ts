@@ -209,8 +209,8 @@ export const CABIN_INTERACTIVE_ANCHORS: CabinInteractiveAnchorDef[] = [
  * Prevents raycast clicks from passing through the armchair to stockings/gifts hidden behind it during wide orbit.
  */
 export const CABIN_ARMCHAIR_OCCLUDER = {
-  pos3: [-1.1578, -0.3364, -2.5188] as [number, number, number],
-  size3: [0.82, 0.78, 0.65] as [number, number, number],
+  pos3: [-1.25, -0.45, -2.52] as [number, number, number],
+  size3: [0.72, 0.60, 0.54] as [number, number, number],
 };
 
 /**
