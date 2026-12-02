@@ -322,3 +322,24 @@
 .animate-vintage-mote {
   animation: vintage-mote-rise 2.4s cubic-bezier(0.22, 1, 0.36, 1) infinite;
 }
+
+/* Subtle vintage postcard darkroom breathing while real 3D cabin resources stream in */
+@keyframes postcard-breath {
+  0%,
+  100% {
+    transform: scale(1);
+  }
+  50% {
+    transform: scale(1.012);
+  }
+}
+
+.animate-postcard-breath {
+  animation: postcard-breath 7.5s ease-in-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-postcard-breath {
+    animation: none;
+  }
+}

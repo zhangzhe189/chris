@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import type { RefObject } from 'react';
 import * as THREE from 'three';
-import { SparkRenderer, SplatMesh } from '@sparkjsdev/spark';
+import { SparkRenderer, SplatFileType, SplatMesh } from '@sparkjsdev/spark';
 import type {
   CabinAmbienceState,
   CabinInteractiveTarget,
@@ -28,6 +28,53 @@ import {
   type CabinLivingTargetId,
 } from './cabinLivingFeedback';
 import type { CabinGestureFrame } from './cabinGestureTypes';
+import type { CabinLoadState } from './VintageCabinPostcardLoader';
+
+async function fetchBinaryWithProgress(
+  url: string,
+  signal: AbortSignal,
+  fallbackTotalBytes: number,
+  onRatio: (ratio: number) => void
+): Promise<Uint8Array> {
+  const res = await fetch(url, { signal });
+  if (!res.ok) {
+    throw new Error(`HTTP ${res.status} loading ${url}`);
+  }
+  const lenHeader = res.headers.get('content-length');
+  const parsedLen = lenHeader ? Number(lenHeader) : 0;
+  const totalBytes = Number.isFinite(parsedLen) && parsedLen > 0 ? parsedLen : fallbackTotalBytes;
+
+  if (!res.body) {
+    const buf = await res.arrayBuffer();
+    onRatio(1);
+    return new Uint8Array(buf);
+  }
+
+  const reader = res.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let loadedBytes = 0;
+
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    if (value) {
+      chunks.push(value);
+      loadedBytes += value.byteLength;
+      if (totalBytes > 0) {
+        onRatio(Math.min(0.99, loadedBytes / totalBytes));
+      }
+    }
+  }
+
+  const merged = new Uint8Array(loadedBytes);
+  let offset = 0;
+  for (let i = 0; i < chunks.length; i++) {
+    merged.set(chunks[i], offset);
+    offset += chunks[i].byteLength;
+  }
+  onRatio(1);
+  return merged;
+}
 
 interface AnchorBulb3D {
   pos: [number, number, number];
@@ -571,6 +618,7 @@ interface VintageCabinGaussianSceneProps {
   activeInteractionTarget?: CabinInteractiveTarget | null;
   interactionLocked?: boolean;
   gestureFrameRef?: RefObject<CabinGestureFrame>;
+  onLoadProgress?: (state: CabinLoadState) => void;
   onFallbackTo25D?: () => void;
   isLite: boolean;
 }
@@ -602,6 +650,7 @@ export function VintageCabinGaussianScene({
   activeInteractionTarget = null,
   interactionLocked = false,
   gestureFrameRef,
+  onLoadProgress,
   onFallbackTo25D,
   isLite,
 }: VintageCabinGaussianSceneProps) {
@@ -645,6 +694,8 @@ export function VintageCabinGaussianScene({
   interactionLockedRef.current = interactionLocked;
   const gestureInputRef = useRef(gestureFrameRef);
   gestureInputRef.current = gestureFrameRef;
+  const onLoadProgressRef = useRef(onLoadProgress);
+  onLoadProgressRef.current = onLoadProgress;
   const onFallbackRef = useRef(onFallbackTo25D);
   onFallbackRef.current = onFallbackTo25D;
   const isLiteRef = useRef(isLite);
@@ -662,7 +713,40 @@ export function VintageCabinGaussianScene({
     if (!container) return;
 
     let disposed = false;
+    const loadAbort = new AbortController();
     let rafId = 0;
+    let readyFrameRaf1 = 0;
+    let readyFrameRaf2 = 0;
+    let reportedProgress = 0;
+    let lastProgressReportAt = 0;
+    const reportLoad = (
+      status: CabinLoadState['status'],
+      progress: number,
+      stageLabel: string,
+      force = false,
+      errorMessage?: string
+    ) => {
+      if (disposed) return;
+      const clamped = Math.max(0, Math.min(1, progress));
+      const nextProgress = status === 'loading' ? Math.max(reportedProgress, clamped) : clamped;
+      const now = performance.now();
+      if (
+        !force &&
+        status === 'loading' &&
+        nextProgress - reportedProgress < 0.01 &&
+        now - lastProgressReportAt < 40
+      ) {
+        return;
+      }
+      reportedProgress = nextProgress;
+      lastProgressReportAt = now;
+      onLoadProgressRef.current?.({
+        status,
+        progress: nextProgress,
+        stageLabel,
+        errorMessage,
+      });
+    };
     let paused = document.hidden;
     let prefersReducedMotion =
       typeof window !== 'undefined' &&
@@ -1049,12 +1133,34 @@ export function VintageCabinGaussianScene({
           ? './scenes/vintage25d/gaussian/gaussian_mobile_meta.json'
           : './scenes/vintage25d/gaussian/gaussian_meta.json';
 
+        reportLoad('loading', 0.02, '正在读取小屋空间配置', true);
+        let initStepsDone = 0;
+        const markInitStep = () => {
+          initStepsDone += 1;
+          reportLoad(
+            'loading',
+            0.02 + (initStepsDone / 3) * 0.09,
+            initStepsDone < 3 ? '正在加载冬夜窗景与光影' : '正在加载圣诞小屋 3D 空间',
+            true
+          );
+        };
+
         const [meta, moonTex, auroraTex] = await Promise.all([
-          fetch(metaUrl)
+          fetch(metaUrl, { signal: loadAbort.signal })
             .then((r) => (r.ok ? r.json() : activeDefaultMeta))
-            .catch(() => activeDefaultMeta) as Promise<GaussianSceneMeta>,
-          loadTex('./scenes/vintage25d/gaussian/outdoor_painterly_moonlit.webp'),
-          loadTex('./scenes/vintage25d/gaussian/outdoor_painterly_aurora.webp'),
+            .catch(() => activeDefaultMeta)
+            .then((m) => {
+              markInitStep();
+              return m as GaussianSceneMeta;
+            }),
+          loadTex('./scenes/vintage25d/gaussian/outdoor_painterly_moonlit.webp').then((t) => {
+            markInitStep();
+            return t;
+          }),
+          loadTex('./scenes/vintage25d/gaussian/outdoor_painterly_aurora.webp').then((t) => {
+            markInitStep();
+            return t;
+          }),
         ]);
 
         if (disposed) return;
@@ -1220,11 +1326,27 @@ export function VintageCabinGaussianScene({
         scene.add(livingCtrl.bearBackingMesh);
 
         // ---------------------------------------------------------------------
-        // PASS 2 (renderOrder 2): Apple SHARP 3DGS SplatMesh (with carved window, firebox & unified living worldModifier)
+        // PASS 2 (renderOrder 2): Apple SHARP 3DGS SplatMesh (streamed with real byte-level progress!)
         // ---------------------------------------------------------------------
         const assetUrl = meta.assetPath || './scenes/vintage25d/gaussian/cabin_v4_sharp.spz';
+        const fallbackSpzBytes = Math.round(
+          (meta.spzSizeMB ?? (isMobileProfile ? 10.69 : 14.89)) * 1024 * 1024
+        );
+        const spzBytes = await fetchBinaryWithProgress(
+          assetUrl,
+          loadAbort.signal,
+          fallbackSpzBytes,
+          (ratio) => {
+            reportLoad('loading', 0.11 + ratio * 0.77, '正在加载圣诞小屋 3D 空间');
+          }
+        );
+        if (disposed) return;
+
+        reportLoad('loading', 0.90, '正在点亮小屋暖光与雪景', true);
         const mesh = new SplatMesh({
-          url: assetUrl,
+          fileBytes: spzBytes,
+          fileType: SplatFileType.SPZ,
+          fileName: assetUrl.split('/').pop() || 'cabin_v4_sharp.spz',
           worldModifier: livingCtrl.worldModifier,
         });
         mesh.quaternion.set(1, 0, 0, 0);
@@ -1232,6 +1354,7 @@ export function VintageCabinGaussianScene({
         splatMesh = mesh;
         await mesh.initialized;
         if (disposed) return;
+        reportLoad('loading', 0.96, '小屋光影显影中…', true);
 
         // ---------------------------------------------------------------------
         // PASS 3 (renderOrder 3): Exact 3D-Anchored Living Atmosphere Details
@@ -1750,14 +1873,24 @@ export function VintageCabinGaussianScene({
 
         isLoaded = true;
         setReady(true);
+        // Wait 2 live WebGL frames so the real 3DGS cabin is fully painted before developing the postcard away
+        readyFrameRaf1 = window.requestAnimationFrame(() => {
+          if (disposed) return;
+          readyFrameRaf2 = window.requestAnimationFrame(() => {
+            if (disposed) return;
+            reportLoad('ready', 1, '圣诞小屋已就绪', true);
+          });
+        });
       } catch (err) {
-        if (!disposed) {
-          console.error('[VintageCabinGaussianScene] Failed to load integrated 3DGS scene:', err);
-          if (onFallbackRef.current) {
-            onFallbackRef.current();
-          } else {
-            setLoadError('无法加载 Apple SHARP 3DGS 场景');
-          }
+        if (disposed || loadAbort.signal.aborted) return;
+        console.error('[VintageCabinGaussianScene] Failed to load integrated 3DGS scene:', err);
+        if (onFallbackRef.current) {
+          reportLoad('loading', Math.max(reportedProgress, 0.25), '正在切换至轻量小屋画卷…', true);
+          onFallbackRef.current();
+        } else {
+          const msg = '无法加载 3D 圣诞小屋资源，请检查网络后重试';
+          setLoadError(msg);
+          reportLoad('error', reportedProgress, '场景加载失败', true, msg);
         }
       }
     };
@@ -2629,6 +2762,9 @@ export function VintageCabinGaussianScene({
 
     return () => {
       disposed = true;
+      loadAbort.abort();
+      if (readyFrameRaf1) window.cancelAnimationFrame(readyFrameRaf1);
+      if (readyFrameRaf2) window.cancelAnimationFrame(readyFrameRaf2);
       if (pendingHandoffTimer !== null) {
         window.clearTimeout(pendingHandoffTimer);
         pendingHandoffTimer = null;
@@ -2772,12 +2908,12 @@ export function VintageCabinGaussianScene({
         </div>
       </div>
 
-      {!ready && !loadError && (
+      {!ready && !loadError && !onLoadProgress && (
         <div className="pointer-events-none absolute inset-0 flex items-center justify-center font-editorial italic text-base tracking-[0.18em] text-[#f4ebdc]/75 animate-pulse">
           Entering Vintage Noel Cabin...
         </div>
       )}
-      {loadError && (
+      {loadError && !onLoadProgress && (
         <div className="pointer-events-none absolute inset-0 flex items-center justify-center text-sm tracking-wider text-amber-200/80">
           {loadError}
         </div>

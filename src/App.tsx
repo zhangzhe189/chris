@@ -32,6 +32,12 @@ import { HandTracker } from './components/HandTracker';
 import { CabinInteractionLayer } from './components/cabin25d/interactions/CabinInteractionLayer';
 import { CabinGestureOverlay } from './components/cabin25d/CabinGestureOverlay';
 import {
+  INITIAL_CABIN_LOAD_STATE,
+  preloadVintagePostcard,
+  VintageCabinPostcardLoader,
+  type CabinLoadState,
+} from './components/cabin25d/VintageCabinPostcardLoader';
+import {
   createEmptyCabinGestureFrame,
   type CabinGestureFrame,
 } from './components/cabin25d/cabinGestureTypes';
@@ -223,6 +229,8 @@ export function App() {
   const [cabinInteraction, setCabinInteraction] = useState<CabinInteractionState>(null);
   const [openedGiftIds, setOpenedGiftIds] = useState<string[]>([]);
   const [wishes, setWishes] = useState<ChristmasWish[]>(() => loadStoredWishes());
+  const [cabinLoadState, setCabinLoadState] = useState<CabinLoadState>(INITIAL_CABIN_LOAD_STATE);
+  const [cabinLoadSessionKey, setCabinLoadSessionKey] = useState(0);
 
   const [config, setConfig] = useState<SceneConfig>(() =>
     createSceneConfigFromAppearance(getAppearance(loadSavedAppearanceId()), isLite)
@@ -357,6 +365,12 @@ export function App() {
     }
   }, [appearance.capabilities.supportsHandTracking, handTrackingEnabled]);
 
+  // Quietly preload viewport-matching Vintage Noel postcard on idle so theme switches never flash blank
+  useEffect(() => {
+    const id = window.setTimeout(() => preloadVintagePostcard(), 600);
+    return () => window.clearTimeout(id);
+  }, []);
+
   // Automatically disengage & release camera when leaving Vintage Noel Gaussian cabin
   useEffect(() => {
     const canUseCabinGesture =
@@ -383,6 +397,10 @@ export function App() {
       setAppearanceId(next.id);
       saveAppearanceId(next.id);
       setCabinInteraction(null);
+      if (next.capabilities.sceneType === 'vintage-cabin') {
+        setCabinLoadState(INITIAL_CABIN_LOAD_STATE);
+        setCabinLoadSessionKey((k) => k + 1);
+      }
       // Switching into a non-Bloom world (e.g. Vintage Noel cabin) cleanly disengages Bloom & Polaroid focus
       if (!next.capabilities.supportsBloom) {
         setSceneState('QUIET');
@@ -431,6 +449,12 @@ export function App() {
     setCabinView(defaultView);
     setCabinResetViewNonce((n) => n + 1);
   }, [cabinEngine]);
+
+  const handleRetryCabinLoad = useCallback(() => {
+    setCabinEngine(detectCabinEngineMode());
+    setCabinLoadState(INITIAL_CABIN_LOAD_STATE);
+    setCabinLoadSessionKey((k) => k + 1);
+  }, []);
 
   const handleToggleCabinHotspots = useCallback(() => {
     setShowCabinHotspots((prev) => !prev);
@@ -651,6 +675,8 @@ export function App() {
   const effectiveHandTracking =
     appearance.capabilities.supportsHandTracking && handTrackingEnabled;
   const isVintageCabin = appearance.capabilities.sceneType === 'vintage-cabin';
+  const showVintagePostcardLoader =
+    isVintageCabin && (cabinEngine === 'gaussian' || cabinEngine === '2.5d');
   const activeCabinTarget: CabinInteractiveTarget | null = useMemo(() => {
     if (!cabinInteraction) return null;
     if (cabinInteraction.kind === 'gift') return cabinInteraction.id;
@@ -751,15 +777,27 @@ export function App() {
         />
       )}
 
+      {showVintagePostcardLoader && (
+        <VintageCabinPostcardLoader
+          key={cabinLoadSessionKey}
+          loadState={cabinLoadState}
+          onRetry={handleRetryCabinLoad}
+        />
+      )}
+
       <div className="w-full h-full">
         <Suspense
           fallback={
-            <div
-              className="absolute inset-0 flex items-center justify-center font-editorial italic text-xl tracking-[0.16em] animate-pulse"
-              style={{ color: appearance.ui.ivory }}
-            >
-              {isVintageCabin ? 'Entering Vintage Noel Cabin...' : 'Entering Christmas Wonderland...'}
-            </div>
+            showVintagePostcardLoader ? null : (
+              <div
+                className="absolute inset-0 flex items-center justify-center font-editorial italic text-xl tracking-[0.16em] animate-pulse"
+                style={{ color: appearance.ui.ivory }}
+              >
+                {isVintageCabin
+                  ? 'Entering Vintage Noel Cabin...'
+                  : 'Entering Christmas Wonderland...'}
+              </div>
+            )
           }
         >
           {isVintageCabin ? (
@@ -773,6 +811,7 @@ export function App() {
               />
             ) : cabinEngine === 'gaussian' ? (
               <VintageCabinGaussianScene
+                key={`gaussian-${cabinLoadSessionKey}`}
                 photos={galleryPhotos}
                 ambience={cabinAmbience}
                 onAmbiencePatch={handleCabinAmbiencePatch}
@@ -784,6 +823,7 @@ export function App() {
                 activeInteractionTarget={activeCabinTarget}
                 interactionLocked={cabinInteractionLocked}
                 gestureFrameRef={cabinGestureFrameRef}
+                onLoadProgress={setCabinLoadState}
                 onFallbackTo25D={() => setCabinEngine('2.5d')}
                 isLite={isLite}
               />
@@ -809,6 +849,7 @@ export function App() {
               />
             ) : (
               <VintageCabin25DScene
+                key={`25d-${cabinLoadSessionKey}`}
                 photos={galleryPhotos}
                 ambience={cabinAmbience}
                 onAmbiencePatch={handleCabinAmbiencePatch}
@@ -818,6 +859,7 @@ export function App() {
                 onTriggerInteractiveTarget={handleTriggerCabinTarget}
                 activeInteractionTarget={activeCabinTarget}
                 interactionLocked={cabinInteractionLocked}
+                onLoadProgress={setCabinLoadState}
                 isLite={isLite}
               />
             )

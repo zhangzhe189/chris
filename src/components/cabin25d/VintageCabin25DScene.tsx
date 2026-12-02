@@ -15,6 +15,7 @@ import { CabinTreeLightsCanvas } from './CabinTreeLightsCanvas';
 import { CabinWindowCanvas } from './CabinWindowCanvas';
 import { CABIN_INTERACTIVE_ANCHORS } from './cabinInteractiveData';
 import type { Cabin25DHotspotDef, Cabin25DHotspotId } from './types';
+import type { CabinLoadState } from './VintageCabinPostcardLoader';
 
 function detectDebugHotspots(): boolean {
   if (typeof window === 'undefined') return false;
@@ -38,6 +39,7 @@ interface VintageCabin25DSceneProps {
   onTriggerInteractiveTarget?: (target: CabinInteractiveTarget) => void;
   activeInteractionTarget?: CabinInteractiveTarget | null;
   interactionLocked?: boolean;
+  onLoadProgress?: (state: CabinLoadState) => void;
   isLite: boolean;
 }
 
@@ -63,6 +65,7 @@ export function VintageCabin25DScene({
   showHotspots = false,
   onTriggerInteractiveTarget,
   interactionLocked = false,
+  onLoadProgress,
   isLite,
 }: VintageCabin25DSceneProps) {
   const [viewport, setViewport] = useState<{ w: number; h: number }>(() => ({
@@ -122,6 +125,76 @@ export function VintageCabin25DScene({
     requestedVariant === 'mobile' && assets.hasDedicatedMobileArt ? 'mobile' : 'desktop';
   const layout = getCabin25DLayout(layoutVariant, artRevision);
   const baseSrc = isLite ? assets.baseLite : assets.baseFull;
+  const onLoadProgressRef = useRef(onLoadProgress);
+  onLoadProgressRef.current = onLoadProgress;
+
+  // Report true real-time layer loading progress to VintageCabinPostcardLoader (for ?lite, 2.5D, and Gaussian fallback)
+  useEffect(() => {
+    if (!onLoadProgressRef.current) return;
+    let cancelled = false;
+    let raf1 = 0;
+
+    const urls = [baseSrc, assets.mullionsOverlay, assets.outdoorMoonlit, assets.outdoorAurora].filter(
+      (u): u is string => Boolean(u)
+    );
+    const total = urls.length;
+    let settled = 0;
+    let baseFailed = false;
+
+    onLoadProgressRef.current({
+      status: 'loading',
+      progress: 0.08,
+      stageLabel: '正在加载圣诞小屋画卷',
+    });
+
+    const loadOne = (url: string, isBase: boolean) =>
+      new Promise<void>((resolve) => {
+        const img = new Image();
+        img.onload = () => {
+          if (cancelled) return resolve();
+          settled += 1;
+          onLoadProgressRef.current?.({
+            status: 'loading',
+            progress: Math.min(0.95, 0.08 + (settled / Math.max(1, total)) * 0.87),
+            stageLabel: settled < total ? '正在加载圣诞小屋画卷' : '小屋光影显影中…',
+          });
+          resolve();
+        };
+        img.onerror = () => {
+          if (cancelled) return resolve();
+          if (isBase) baseFailed = true;
+          settled += 1;
+          resolve();
+        };
+        img.src = url;
+      });
+
+    Promise.all(urls.map((u, i) => loadOne(u, i === 0))).then(() => {
+      if (cancelled) return;
+      if (baseFailed) {
+        onLoadProgressRef.current?.({
+          status: 'error',
+          progress: 0.25,
+          stageLabel: '场景加载失败',
+          errorMessage: '无法加载圣诞小屋画面资源，请检查网络后重试',
+        });
+        return;
+      }
+      raf1 = window.requestAnimationFrame(() => {
+        if (cancelled) return;
+        onLoadProgressRef.current?.({
+          status: 'ready',
+          progress: 1,
+          stageLabel: '圣诞小屋已就绪',
+        });
+      });
+    });
+
+    return () => {
+      cancelled = true;
+      if (raf1) window.cancelAnimationFrame(raf1);
+    };
+  }, [baseSrc, assets.mullionsOverlay, assets.outdoorMoonlit, assets.outdoorAurora]);
 
   const allowParallax =
     ambience.parallaxEnabled && !isLite && !prefersReducedMotion && !interactionLocked;
