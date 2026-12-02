@@ -99,10 +99,8 @@ function detectCabinEngineMode(): CabinEngineMode {
   if (engine === 'spatial' || params.get('cabinSpatial') === '1') {
     return 'spatial';
   }
-  // Default: Apple SHARP 3DGS on desktop; automatically fall back to lightweight 2.5D on mobile portrait or ?lite
-  const isMobilePortrait =
-    window.innerWidth < 768 || window.innerWidth / Math.max(1, window.innerHeight) < 0.88;
-  if (isMobilePortrait || params.has('lite')) {
+  // Default: Apple SHARP 3DGS on BOTH desktop (landscape) & mobile (portrait); fall back to 2.5D only on ?lite
+  if (params.has('lite')) {
     return '2.5d';
   }
   return 'gaussian';
@@ -195,7 +193,7 @@ function loadInitialCabinAmbience(): CabinAmbienceState {
 export function App() {
   const isLite = useMemo(() => detectLiteMode(), []);
   const isSoloDebug = useMemo(() => detectSoloDebugMode(), []);
-  const cabinEngine = useMemo(() => detectCabinEngineMode(), []);
+  const [cabinEngine, setCabinEngine] = useState<CabinEngineMode>(() => detectCabinEngineMode());
 
   // Appearance and SceneState are strictly independent
   const [appearanceId, setAppearanceId] = useState<AppearanceId>(() => loadSavedAppearanceId());
@@ -725,6 +723,7 @@ export function App() {
                 onTriggerInteractiveTarget={handleTriggerCabinTarget}
                 activeInteractionTarget={activeCabinTarget}
                 interactionLocked={cabinInteractionLocked}
+                onFallbackTo25D={() => setCabinEngine('2.5d')}
                 isLite={isLite}
               />
             ) : cabinEngine === 'spatial-v2' ? (

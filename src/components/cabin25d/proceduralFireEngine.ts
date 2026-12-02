@@ -72,14 +72,17 @@ export interface ProceduralFireInstance {
   update: (dt: number, intensity0to100: number, reducedMotion: boolean) => number;
 }
 
-export function createProceduralFireEngine(isLite: boolean): ProceduralFireInstance {
-  const features = V4_SCENE_FEATURES.desktop;
+export function createProceduralFireEngine(
+  isLite: boolean,
+  variant: 'desktop' | 'mobile' = 'desktop'
+): ProceduralFireInstance {
+  const features = V4_SCENE_FEATURES[variant];
   const { x0: boxX0, y0: boxY0, x1: boxX1, y1: boxY1 } = features.fireboxCrop;
   const boxW = boxX1 - boxX0;
   const boxH = boxY1 - boxY0;
 
-  const canvasW = isLite ? 180 : 300;
-  const canvasH = isLite ? 190 : 316;
+  const canvasW = isLite || variant === 'mobile' ? 192 : 300;
+  const canvasH = isLite || variant === 'mobile' ? 204 : 316;
   const canvas = document.createElement('canvas');
   canvas.width = canvasW;
   canvas.height = canvasH;
@@ -129,17 +132,20 @@ export function createProceduralFireEngine(isLite: boolean): ProceduralFireInsta
   });
 
   // Full smooth arched firebox cavity polygon (3DGS stone arch & leather armrest sit in front!)
-  const fullArchPoly: [number, number][] = [
-    [0.27, 0.517],
-    [0.296, 0.525],
-    [0.314, 0.548],
-    [0.322, 0.58],
-    [0.322, 0.722],
-    [0.27, 0.73],
-    [0.22, 0.726],
-    [0.22, 0.57],
-    [0.238, 0.532],
-  ];
+  const fullArchPoly: [number, number][] =
+    variant === 'mobile'
+      ? (features.fireboxCavity.map((p) => [p[0], p[1]]) as [number, number][])
+      : [
+          [0.27, 0.517],
+          [0.296, 0.525],
+          [0.314, 0.548],
+          [0.322, 0.58],
+          [0.322, 0.722],
+          [0.27, 0.73],
+          [0.22, 0.726],
+          [0.22, 0.57],
+          [0.238, 0.532],
+        ];
 
   const applyFireboxClip = (c: CanvasRenderingContext2D) => {
     c.beginPath();

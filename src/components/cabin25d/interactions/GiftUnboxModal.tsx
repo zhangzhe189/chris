@@ -201,12 +201,12 @@ export function GiftUnboxModal({
             opacity: isRevealed ? 1 : 0,
             transform: isRevealed ? 'translateY(0) scale(1)' : 'translateY(26px) scale(0.94)',
             pointerEvents: isRevealed ? 'auto' : 'none',
-            maxHeight: isRevealed ? '78dvh' : '0px',
+            maxHeight: isRevealed ? '88dvh' : '0px',
           }}
         >
           {/* Top Walnut Header Strip */}
           <div
-            className="flex items-center justify-between px-5 sm:px-7 py-3.5 border-b"
+            className="flex items-center justify-between px-4 sm:px-7 py-3 sm:py-3.5 border-b"
             style={{ borderColor: 'rgba(216, 183, 123, 0.18)' }}
           >
             <div className="flex items-center gap-2.5 min-w-0">
@@ -226,12 +226,12 @@ export function GiftUnboxModal({
           </div>
 
           {/* Body: Keepsake Polaroid + Cream Paper Blessing */}
-          <div className="p-4 sm:p-7 grid grid-cols-1 sm:grid-cols-[210px_1fr] gap-4 sm:gap-7 items-center">
+          <div className="p-3.5 sm:p-7 grid grid-cols-1 sm:grid-cols-[210px_1fr] gap-3.5 sm:gap-7 items-center">
             {/* Left: Tilted Keepsake Polaroid Photo */}
             {pairedPhoto && (
               <div className="flex justify-center">
                 <div
-                  className="vintage-paper-surface w-[152px] sm:w-[205px] p-2 sm:p-2.5 pb-5 sm:pb-6 rounded-[2px] shadow-[0_14px_34px_rgba(0,0,0,0.52)] border"
+                  className="vintage-paper-surface w-[132px] sm:w-[205px] p-2 sm:p-2.5 pb-4 sm:pb-6 rounded-[2px] shadow-[0_14px_34px_rgba(0,0,0,0.52)] border"
                   style={{
                     borderColor: 'rgba(138, 108, 76, 0.25)',
                     transform: 'rotate(-2deg)',
