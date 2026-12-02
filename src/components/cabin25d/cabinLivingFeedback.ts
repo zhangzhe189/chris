@@ -31,8 +31,8 @@ export const LIVING_TARGET_LABELS: Record<CabinLivingTargetId, LivingTargetLabel
   },
   'tree-lights': {
     labelEn: 'Tree Lights',
-    labelZh: '圣诞树暖灯',
-    hintZh: '轻触点亮更璀璨的灯带',
+    labelZh: '圣诞树灯开关',
+    hintZh: '轻触切换圣诞树灯带开关',
     auraColor: [1.0, 0.86, 0.52],
   },
   'fireplace-hearth': {
@@ -159,6 +159,31 @@ interface Bear3DSpec {
   colliderSize: [number, number, number];
 }
 
+export interface TreeCone3DSpec {
+  cx: number;
+  cz: number;
+  topY: number;
+  botY: number;
+  rTop: number;
+  rBot: number;
+  zMin: number;
+  zMax: number;
+  turns: number;
+}
+
+/**
+ * Shared exact 3.5-turn top-to-bottom front-facing helix coordinate [0..1] for any 3D point on the tree cone.
+ * Used identically by both the 3D fairy-bulb Points buffer and the GPU 3DGS worldModifier!
+ */
+export function computeTreeSpiralOrder(x: number, y: number, cone: TreeCone3DSpec): number {
+  const hNorm = Math.max(0, Math.min(1, (cone.topY - y) / Math.max(0.1, cone.topY - cone.botY)));
+  const rAtY = cone.rTop + (cone.rBot - cone.rTop) * hNorm;
+  const xNorm = Math.max(-1, Math.min(1, (x - cone.cx) / Math.max(0.08, rAtY)));
+  const uHoriz = xNorm * 0.5 + 0.5;
+  const k = Math.floor(hNorm * cone.turns - uHoriz * 0.55 + 0.5);
+  return Math.max(0, Math.min(1, (k + uHoriz) / (cone.turns + 0.45)));
+}
+
 interface SceneLivingProfile {
   origin: [number, number, number];
   tangent: [number, number, number];
@@ -183,6 +208,7 @@ interface SceneLivingProfile {
   };
   stockings: [StockingMantelSpec, StockingMantelSpec, StockingMantelSpec];
   bear: Bear3DSpec;
+  treeCone: TreeCone3DSpec;
 }
 
 export const SCENE_LIVING_PROFILES: Record<SceneVariant, SceneLivingProfile> = {
@@ -284,6 +310,17 @@ export const SCENE_LIVING_PROFILES: Record<SceneVariant, SceneLivingProfile> = {
       colliderPos: [-0.305, -0.665, -3.58],
       colliderSize: [0.35, 0.45, 0.32],
     },
+    treeCone: {
+      cx: 0.19,
+      cz: -3.96,
+      topY: 1.06,
+      botY: -0.58,
+      rTop: 0.16,
+      rBot: 0.90,
+      zMin: -4.48,
+      zMax: -3.48,
+      turns: 3.5,
+    },
   },
   mobile: {
     origin: [-0.8562, 0.5208, -3.9775],
@@ -383,6 +420,17 @@ export const SCENE_LIVING_PROFILES: Record<SceneVariant, SceneLivingProfile> = {
       colliderPos: [0.515, -0.69, -4.55],
       colliderSize: [0.38, 0.52, 0.34],
     },
+    treeCone: {
+      cx: 0.16,
+      cz: -4.74,
+      topY: 1.54,
+      botY: -0.46,
+      rTop: 0.14,
+      rBot: 0.72,
+      zMin: -5.20,
+      zMax: -4.35,
+      turns: 3.5,
+    },
   },
 };
 
@@ -394,6 +442,7 @@ function buildUnifiedWorldModifierGlsl(profile: SceneLivingProfile): string {
   const [nx, ny, nz] = profile.normal;
   const sc = profile.stockingCoarse;
   const b = profile.bear;
+  const tc = profile.treeCone;
 
   const evalStockingCall = (s: StockingMantelSpec, angleExpr: string) => `
     if (abs(${angleExpr}) > 0.00025) {
@@ -510,26 +559,7 @@ Gsplat applyTeddyBearPose(Gsplat g, vec4 pose) {
   float mWhole = max(mHead, mBody);
   if (mWhole < 0.002) return g;
 
-  // 1. Cohesive Shoulder-Coupled Paw Wave (strictly above front thigh to prevent any seam stretching!)
-  vec2 pd = vec2((g.center.x - ${f(b.pawCx)}) / ${f(b.pawRx)}, (g.center.y - ${f(b.pawCy)}) / ${f(b.pawRy)});
-  float aboveThigh = smoothstep(${f(b.pawCy - b.pawRy * 0.95)}, ${f(b.pawCy - b.pawRy * 0.25)}, g.center.y);
-  float mPaw = smoothstep(1.08, 0.42, dot(pd, pd)) *
-               aboveThigh *
-               smoothstep(${f(b.pawZMax + 0.025)}, ${f(b.pawZMax - 0.025)}, g.center.z) *
-               mWhole * (1.0 - mHead);
-  // Couple shoulder slightly with upper chest so the arm lifts naturally as a cohesive plush joint
-  float pawAng = pose.z * mPaw * ${f(b.pawSign)};
-  if (abs(pawAng) > 0.0002) {
-    vec3 pawPivot = vec3(${f(b.pawPivot[0])}, ${f(b.pawPivot[1])}, ${f(b.pawPivot[2])});
-    vec4 qPaw = lfQuatAxisAngle(vec3(0.0, 0.0, 1.0), pawAng);
-    vec4 qPawFwd = lfQuatAxisAngle(vec3(1.0, 0.0, 0.0), -0.14 * abs(pawAng));
-    vec4 qP = lfQuatMul(qPawFwd, qPaw);
-    g.center = pawPivot + lfQuatRot(qP, g.center - pawPivot);
-    g.center.z += 0.014 * abs(pose.z) * mPaw;
-    g.quaternion = lfQuatMul(qP, g.quaternion);
-  }
-
-  // 2. Cute Inquisitive Head Tilt + Affectionate Forward Nod around neck pivot
+  // 1. Cute Inquisitive Head Tilt + Affectionate Forward Nod around neck pivot (arm movement removed for 100% clean plush silhouette)
   float headAng = -pose.x * mHead * ${f(b.pawSign)};
   if (abs(headAng) > 0.0002) {
     vec3 neckPivot = vec3(${f(b.headCx)}, ${f(b.neckY)}, ${f(b.zCenter)});
@@ -540,7 +570,7 @@ Gsplat applyTeddyBearPose(Gsplat g, vec4 pose) {
     g.quaternion = lfQuatMul(qH, g.quaternion);
   }
 
-  // 3. Gentle Seated Body Sway anchored softly onto the rug base
+  // 2. Gentle Seated Body Sway anchored softly onto the rug base
   float seatPin = smoothstep(${f(b.baseY)}, ${f(b.baseY + 0.14)}, g.center.y);
   float swayAng = pose.y * mWhole * seatPin;
   if (abs(swayAng) > 0.0002) {
@@ -558,13 +588,61 @@ Gsplat applyTeddyBearPose(Gsplat g, vec4 pose) {
   return g;
 }
 
-Gsplat applyCabinLivingDeform(Gsplat g, vec3 stockingAngles, vec4 teddyPose) {
+Gsplat applyTreeLightsSplat(Gsplat g, vec4 treeState) {
+  // treeState = (dimMix [0=ON..1=OFF], spiralActive [0..1], spiralProgress [-0.1..1.15], 0)
+  if (g.center.y < ${f(tc.botY - 0.06)} || g.center.y > ${f(tc.topY + 0.08)}) return g;
+  if (g.center.z < ${f(tc.zMin)} || g.center.z > ${f(tc.zMax)}) return g;
+
+  float hNorm = clamp((${f(tc.topY)} - g.center.y) / ${f(Math.max(0.1, tc.topY - tc.botY))}, 0.0, 1.0);
+  float rAtY = mix(${f(tc.rTop)}, ${f(tc.rBot)}, hNorm);
+  float dx = g.center.x - ${f(tc.cx)};
+  float dz = g.center.z - ${f(tc.cz)};
+  float horizR = length(vec2(dx, dz * 0.82));
+  if (horizR > rAtY * 1.15) return g;
+
+  float coneMask =
+    smoothstep(rAtY * 1.16, rAtY * 0.86, horizR) *
+    smoothstep(${f(tc.botY - 0.06)}, ${f(tc.botY + 0.08)}, g.center.y) *
+    smoothstep(${f(tc.topY + 0.08)}, ${f(tc.topY - 0.04)}, g.center.y);
+  if (coneMask < 0.005) return g;
+
+  float luma = dot(g.rgba.rgb, vec3(0.299, 0.587, 0.114));
+  float warmGold = smoothstep(0.015, 0.22, g.rgba.r - g.rgba.b);
+  float isBulb = smoothstep(0.22, 0.56, luma) * warmGold;
+
+  float dimAmt = treeState.x;
+  float headBoost = 0.0;
+  if (treeState.y > 0.01) {
+    // Exact 3.5-turn top-to-bottom front-facing spiral helix matching live 3D fairy bulbs!
+    float xNorm = clamp(dx / max(0.08, rAtY), -1.0, 1.0);
+    float uHoriz = xNorm * 0.5 + 0.5;
+    float k = floor(hNorm * ${f(tc.turns)} - uHoriz * 0.55 + 0.5);
+    float spiralOrder = clamp((k + uHoriz) / ${f(tc.turns + 0.45)}, 0.0, 1.0);
+    float lit = smoothstep(spiralOrder - 0.075, spiralOrder + 0.035, treeState.z);
+    dimAmt = mix(dimAmt, 1.0 - lit, treeState.y);
+    headBoost = exp(-pow((spiralOrder - treeState.z) / 0.055, 2.0)) * treeState.y;
+  }
+
+  float effDim = dimAmt * coneMask;
+  if (effDim > 0.002) {
+    // Strongly extinguish baked warm golden fairy lights (-76%) while leaving dark pine & red ribbons natural (-22%)
+    float shade = 1.0 - effDim * (0.22 + 0.54 * isBulb);
+    g.rgba.rgb *= vec3(shade, shade * (1.0 - 0.05 * effDim * isBulb), shade * (1.0 + 0.06 * effDim * isBulb));
+  }
+  if (headBoost > 0.005) {
+    float hb = headBoost * coneMask * (0.20 + 0.36 * isBulb);
+    g.rgba.rgb = clamp(g.rgba.rgb + vec3(hb, hb * 0.78, hb * 0.36), 0.0, 1.0);
+  }
+  return g;
+}
+
+Gsplat applyCabinLivingDeform(Gsplat g, vec3 stockingAngles, vec4 teddyPose, vec4 treeState) {
   if (!isGsplatActive(g.flags)) return g;
 
-  // Fast global early-out when everything is at rest
   float stockEnergy = abs(stockingAngles.x) + abs(stockingAngles.y) + abs(stockingAngles.z);
-  float bearEnergy = abs(teddyPose.x) + abs(teddyPose.y) + abs(teddyPose.z) + abs(teddyPose.w);
-  if (stockEnergy + bearEnergy < 0.00025) return g;
+  float bearEnergy = abs(teddyPose.x) + abs(teddyPose.y) + abs(teddyPose.w);
+  float treeEnergy = treeState.x + treeState.y;
+  if (stockEnergy + bearEnergy + treeEnergy < 0.00025) return g;
 
   if (stockEnergy >= 0.00025) {
     if (g.center.y >= ${f(sc.yMin)} && g.center.y <= ${f(sc.yMax)}) {
@@ -582,7 +660,10 @@ ${evalStockingCall(profile.stockings[2], 'stockingAngles.z')}
   }
 
   if (bearEnergy >= 0.00025) {
-    return applyTeddyBearPose(g, teddyPose);
+    g = applyTeddyBearPose(g, teddyPose);
+  }
+  if (treeEnergy >= 0.00025) {
+    g = applyTreeLightsSplat(g, treeState);
   }
   return g;
 }
@@ -811,8 +892,12 @@ export interface LivingFeedbackFrameState {
   fireSurge: number;
   windowGust: number;
   cocoaBoost: number;
-  treeLightBoost: number;
-  treeLightToggled: boolean;
+  /** Smooth overall tree light power (0 = OFF, 1 = ON) */
+  treeOnLevel: number;
+  treeLightsOn: boolean;
+  /** Top-to-bottom 3.5-turn spiral ignition when switching tree lights ON */
+  treeSpiralActive: number;
+  treeSpiralProgress: number;
   starCascadeActive: number;
   starCascadeProgress: number;
   starTopGlow: number;
@@ -826,8 +911,10 @@ export interface CabinLivingFeedbackController {
   stockingBackingMesh: THREE.Mesh;
   bearBackingMesh: THREE.Mesh;
   bearSparklesPoints: THREE.Points;
+  treeSpiralHeadMesh: THREE.Mesh;
   disposables: Array<{ dispose: () => void }>;
   bearProfile: Bear3DSpec;
+  treeConeProfile: TreeCone3DSpec;
 
   triggerStocking: (id: StockingId, reducedMotion: boolean) => void;
   triggerTeddyBear: (reducedMotion: boolean) => void;
@@ -843,8 +930,9 @@ export interface CabinLivingFeedbackController {
   getDebugState: () => {
     stockingAnglesDeg: [number, number, number];
     teddyPoseDeg: { headTilt: number; bodySway: number; pawWave: number };
-    treeLightsBoosted: boolean;
-    treeBoostValue: number;
+    treeLightsOn: boolean;
+    treeOnLevel: number;
+    treeSpiralProgress: number;
     starCascadeProgress: number;
     fireSurge: number;
     windowGust: number;
@@ -864,8 +952,10 @@ export function createCabinLivingFeedbackController(
   // Shared live GPU uniforms for unified SplatMesh.worldModifier
   const stockingAnglesVec = new THREE.Vector3(0, 0, 0);
   const teddyPoseVec = new THREE.Vector4(0, 0, 0, 0);
+  const treeStateVec = new THREE.Vector4(0, 0, 1, 0); // (dimMix, spiralActive, spiralProgress, 0)
   const uStockingAngles = dyno.dynoVec3(stockingAnglesVec, 'uStockingAngles');
   const uTeddyPose = dyno.dynoVec4(teddyPoseVec, 'uTeddyPose');
+  const uTreeState = dyno.dynoVec4(treeStateVec, 'uTreeLightState');
   const glslHelpers = buildUnifiedWorldModifierGlsl(profile);
 
   const worldModifier = dyno.dynoBlock(
@@ -874,12 +964,17 @@ export function createCabinLivingFeedbackController(
     ({ gsplat }) => {
       if (!gsplat) throw new Error('[CabinLivingFeedback] Missing gsplat input');
       const op = dyno.dyno({
-        inTypes: { gsplat: dyno.Gsplat, stockingAngles: 'vec3', teddyPose: 'vec4' },
+        inTypes: { gsplat: dyno.Gsplat, stockingAngles: 'vec3', teddyPose: 'vec4', treeState: 'vec4' },
         outTypes: { gsplat: dyno.Gsplat },
-        inputs: { gsplat, stockingAngles: uStockingAngles, teddyPose: uTeddyPose },
+        inputs: {
+          gsplat,
+          stockingAngles: uStockingAngles,
+          teddyPose: uTeddyPose,
+          treeState: uTreeState,
+        },
         globals: () => [dyno.defineGsplat, glslHelpers],
         statements: ({ inputs, outputs }) => [
-          `${outputs.gsplat} = applyCabinLivingDeform(${inputs.gsplat}, ${inputs.stockingAngles}, ${inputs.teddyPose});`,
+          `${outputs.gsplat} = applyCabinLivingDeform(${inputs.gsplat}, ${inputs.stockingAngles}, ${inputs.teddyPose}, ${inputs.treeState});`,
         ],
       });
       return { gsplat: op.outputs.gsplat };
@@ -1004,6 +1099,36 @@ export function createCabinLivingFeedbackController(
   bearSparklesPoints.visible = false;
   disposables.push(spGeo, spMat);
 
+  // 4. Delicate 3D Spiral Ignition Leading Spark (winds down the tree cone when switching lights ON)
+  const spiralHeadGeo = new THREE.PlaneGeometry(0.24, 0.24);
+  const spiralHeadMat = new THREE.ShaderMaterial({
+    vertexShader: BACKING_VERT,
+    fragmentShader: /* glsl */ `
+      uniform float uOpacity;
+      varying vec2 vUv;
+      void main() {
+        vec2 p = (vUv - 0.5) * 2.0;
+        float r2 = dot(p, p);
+        if (r2 > 1.0) discard;
+        float core = exp(-r2 * 26.0) * 0.62;
+        float halo = exp(-r2 * 4.6) * 0.30;
+        float a = (core + halo) * uOpacity;
+        if (a < 0.004) discard;
+        vec3 col = mix(vec3(1.0, 0.74, 0.30), vec3(1.0, 0.94, 0.76), clamp(core * 1.5, 0.0, 1.0));
+        gl_FragColor = vec4(col * a, a);
+      }
+    `,
+    uniforms: { uOpacity: { value: 0.0 } },
+    transparent: true,
+    depthTest: false,
+    depthWrite: false,
+    blending: THREE.AdditiveBlending,
+  });
+  const treeSpiralHeadMesh = new THREE.Mesh(spiralHeadGeo, spiralHeadMat);
+  treeSpiralHeadMesh.renderOrder = 3;
+  treeSpiralHeadMesh.visible = false;
+  disposables.push(spiralHeadGeo, spiralHeadMat);
+
   // ---------------------------------------------------------------------------
   // Independent Physical & Temporal State
   // ---------------------------------------------------------------------------
@@ -1022,9 +1147,16 @@ export function createCabinLivingFeedbackController(
   let teddyTime = -1;
   let bearBackingAlpha = 0;
 
-  // Tree lights toggle (smooth 0 <-> 1)
-  let treeLightsToggled = false;
-  let treeBoostCur = 0;
+  // Tree lights real ON/OFF switch (ON by default; OFF = smooth 1.15s dim; ON = 2.15s top-to-bottom 3.5-turn spiral!)
+  const TREE_DIM_DURATION = 1.15;
+  const TREE_SPIRAL_DURATION = 2.15;
+  let treeLightsOn = true;
+  let treeOnLevel = 1.0;
+  let treeDimTime = -1;
+  let treeDimStartLevel = 1.0;
+  let treeSpiralTime = -1;
+  let treeSpiralActive = 0;
+  let treeSpiralProgress = 1.0;
 
   // Star top-to-bottom ceremonial cascade (1.65s)
   const STAR_CASCADE_DURATION = 1.65;
@@ -1055,8 +1187,10 @@ export function createCabinLivingFeedbackController(
     fireSurge: 0,
     windowGust: 0,
     cocoaBoost: 0,
-    treeLightBoost: 0,
-    treeLightToggled: false,
+    treeOnLevel: 1.0,
+    treeLightsOn: true,
+    treeSpiralActive: 0,
+    treeSpiralProgress: 1.0,
     starCascadeActive: 0,
     starCascadeProgress: 0,
     starTopGlow: 0,
@@ -1087,16 +1221,45 @@ export function createCabinLivingFeedbackController(
   };
 
   const toggleTreeLights = (reducedMotion: boolean): boolean => {
-    treeLightsToggled = !treeLightsToggled;
+    treeLightsOn = !treeLightsOn;
+    needsFinalSplatFlush = true;
     if (reducedMotion) {
-      treeBoostCur = treeLightsToggled ? 1 : 0;
-    } else {
-      playCozyAcousticCue('tree', treeLightsToggled ? 1.06 : 0.92);
+      treeDimTime = -1;
+      treeSpiralTime = -1;
+      treeSpiralActive = 0;
+      treeOnLevel = treeLightsOn ? 1.0 : 0.0;
+      treeSpiralProgress = treeLightsOn ? 1.0 : 0.0;
+      return treeLightsOn;
     }
-    return treeLightsToggled;
+    if (!treeLightsOn) {
+      // Smooth gradual dim to OFF
+      treeSpiralTime = -1;
+      treeSpiralActive = 0;
+      treeDimStartLevel = treeOnLevel;
+      treeDimTime = 0.001;
+      playCozyAcousticCue('tree', 0.86);
+    } else {
+      // Top-to-bottom 3.5-turn golden spiral ignition!
+      treeDimTime = -1;
+      treeOnLevel = 0.0;
+      treeSpiralTime = 0.001;
+      treeSpiralActive = 1.0;
+      treeSpiralProgress = -0.08;
+      playCozyAcousticCue('star');
+    }
+    return treeLightsOn;
   };
 
   const triggerStarCascade = (reducedMotion: boolean) => {
+    // If tree lights were turned off, wake them smoothly back on with the star ceremony
+    if (!treeLightsOn) {
+      treeLightsOn = true;
+      treeDimTime = -1;
+      treeSpiralTime = -1;
+      treeSpiralActive = 0;
+      treeOnLevel = 1.0;
+      needsFinalSplatFlush = true;
+    }
     if (reducedMotion) return;
     starCascadeTime = 0.001;
     playCozyAcousticCue('star');
@@ -1189,11 +1352,8 @@ export function createCabinLivingFeedbackController(
         // Smooth outer envelope ensures silky start & exact return to 0
         const env = Math.sin(Math.min(1, u / 0.16) * Math.PI * 0.5) * (1 - Math.pow(Math.max(0, (u - 0.72) / 0.28), 2));
 
-        // Gentle seated body sway (±4.2 deg) softly coupled with the greeting lean
-        const bodySway =
-          (Math.sin(t * 3.8) * Math.exp(-t * 1.0) * 0.068 +
-            Math.sin(Math.min(1, u) * Math.PI) * 0.022 * bear.pawSign) *
-          env;
+        // Gentle seated body sway (±4.0 deg) anchored cleanly onto the rug
+        const bodySway = Math.sin(t * 3.8) * Math.exp(-t * 1.0) * 0.068 * env;
 
         // Cute inquisitive head tilt: tilts warmly (~+10.5 deg), soft counter-dip, settles smoothly
         const headTilt =
@@ -1201,13 +1361,9 @@ export function createCabinLivingFeedbackController(
             Math.sin(Math.min(1, u) * Math.PI) * 0.055) *
           env;
 
-        // Restrained cohesive plush paw lift (~11-13 deg max, zero rubbery seam stretching!)
-        const waveEnv = evalTempEnvelope(t, 0.38, 1.48, 0.72);
-        const waveFlutter = 0.80 + 0.22 * Math.sin((t - 0.34) * 6.8);
-        const pawWave = 0.22 * waveEnv * waveFlutter;
-
         const warmGlow = evalTempEnvelope(t, 0.30, 1.50, 0.80);
-        teddyPoseVec.set(headTilt, bodySway, pawWave, warmGlow);
+        // Arm/paw wave intentionally disabled (0) for a 100% clean, natural plush silhouette
+        teddyPoseVec.set(headTilt, bodySway, 0, warmGlow);
 
         // Animate pre-allocated subtle warm champagne sparkles around head & paw
         bearSparklesPoints.visible = true;
@@ -1241,10 +1397,62 @@ export function createCabinLivingFeedbackController(
       bearBackingMat.uniforms.uActiveAlpha.value = bearBackingAlpha;
     }
 
-    // --- 3. Tree Lights Smooth Toggle ---
-    const targetTree = treeLightsToggled ? 1.0 : 0.0;
-    treeBoostCur += (targetTree - treeBoostCur) * Math.min(1, safeDt * 2.8);
-    if (Math.abs(targetTree - treeBoostCur) < 0.002) treeBoostCur = targetTree;
+    // --- 3. Tree Lights Switch (Smooth Dim OFF / Top-to-Bottom 3.5-Turn Spiral ON) ---
+    let treeTransitioning = false;
+    if (treeDimTime >= 0) {
+      treeDimTime += safeDt;
+      if (treeDimTime >= TREE_DIM_DURATION) {
+        treeDimTime = -1;
+        treeOnLevel = 0.0;
+      } else {
+        treeTransitioning = true;
+        const p = treeDimTime / TREE_DIM_DURATION;
+        const smooth = p * p * (3 - 2 * p);
+        treeOnLevel = treeDimStartLevel * (1.0 - smooth);
+      }
+      treeSpiralActive = 0.0;
+      treeSpiralHeadMesh.visible = false;
+    } else if (treeSpiralTime >= 0) {
+      treeSpiralTime += safeDt;
+      if (treeSpiralTime >= TREE_SPIRAL_DURATION) {
+        treeSpiralTime = -1;
+        treeSpiralActive = 0.0;
+        treeSpiralProgress = 1.0;
+        treeOnLevel = 1.0;
+        treeSpiralHeadMesh.visible = false;
+      } else {
+        treeTransitioning = true;
+        const p = treeSpiralTime / TREE_SPIRAL_DURATION;
+        // Slight ease-in-out sweep along 3.5 spiral wraps from top to bottom
+        const eased = p < 0.5 ? 2 * p * p : 1 - Math.pow(-2 * p + 2, 2) / 2;
+        treeSpiralProgress = -0.06 + eased * 1.18;
+        treeSpiralActive = evalTempEnvelope(treeSpiralTime, 0.14, TREE_SPIRAL_DURATION - 0.42, 0.28);
+        treeOnLevel = Math.min(1.0, eased * 1.05);
+
+        // Position delicate golden spiral-head sparkle orb along the exact 3.5-turn conical front helix!
+        const tc = profile.treeCone;
+        const sClamped = Math.max(0, Math.min(1, treeSpiralProgress));
+        const turnFloat = sClamped * (tc.turns + 0.45);
+        const turnIdx = Math.floor(turnFloat);
+        const uHoriz = turnFloat - turnIdx; // 0 (left) -> 1 (right) on each downward wrap
+        const hNorm = Math.max(0, Math.min(1, (turnIdx + uHoriz * 0.55) / tc.turns));
+        const rAtY = tc.rTop + (tc.rBot - tc.rTop) * hNorm;
+        const xNorm = uHoriz * 2 - 1;
+        const frontArcZ = Math.sqrt(Math.max(0.05, 1.0 - xNorm * xNorm));
+        const headX = tc.cx + xNorm * rAtY * 0.92;
+        const headY = tc.topY - hNorm * (tc.topY - tc.botY);
+        const headZ = tc.cz + frontArcZ * rAtY * 0.55 + 0.14;
+        treeSpiralHeadMesh.position.set(headX, headY, headZ);
+        // Gently soften spark as it wraps across left/right branch edges so each pass flows seamlessly
+        const edgeSoft = Math.sin(uHoriz * Math.PI);
+        spiralHeadMat.uniforms.uOpacity.value = treeSpiralActive * (0.20 + 0.52 * edgeSoft);
+        treeSpiralHeadMesh.visible = treeSpiralActive > 0.01;
+      }
+    } else {
+      treeSpiralActive = 0.0;
+      treeSpiralHeadMesh.visible = false;
+    }
+    treeStateVec.set(1.0 - treeOnLevel, treeSpiralActive, treeSpiralProgress, 0.0);
 
     // --- 4. Tree Topper Star Top-to-Bottom Cascade Ritual ---
     let starActive = 0;
@@ -1319,8 +1527,8 @@ export function createCabinLivingFeedbackController(
       cocoaBoostVal = 0;
     }
 
-    // Determine whether GPU SplatMesh needs updateVersion() (zero overhead when idle!)
-    const anySplatMoving = anyStockingMoving || teddyMoving;
+    // Determine whether GPU SplatMesh needs updateVersion() (zero overhead when idle in either ON or OFF state!)
+    const anySplatMoving = anyStockingMoving || teddyMoving || treeTransitioning;
     let splatDirty = false;
     if (anySplatMoving) {
       needsFinalSplatFlush = true;
@@ -1334,8 +1542,10 @@ export function createCabinLivingFeedbackController(
     frameState.fireSurge = fireSurgeVal;
     frameState.windowGust = windowGustVal;
     frameState.cocoaBoost = cocoaBoostVal;
-    frameState.treeLightBoost = treeBoostCur;
-    frameState.treeLightToggled = treeLightsToggled;
+    frameState.treeOnLevel = treeOnLevel;
+    frameState.treeLightsOn = treeLightsOn;
+    frameState.treeSpiralActive = treeSpiralActive;
+    frameState.treeSpiralProgress = treeSpiralProgress;
     frameState.starCascadeActive = starActive;
     frameState.starCascadeProgress = starProg;
     frameState.starTopGlow = starTopGlow;
@@ -1354,10 +1564,11 @@ export function createCabinLivingFeedbackController(
     teddyPoseDeg: {
       headTilt: toDeg(teddyPoseVec.x),
       bodySway: toDeg(teddyPoseVec.y),
-      pawWave: toDeg(teddyPoseVec.z),
+      pawWave: 0,
     },
-    treeLightsBoosted: treeLightsToggled,
-    treeBoostValue: Number(treeBoostCur.toFixed(3)),
+    treeLightsOn,
+    treeOnLevel: Number(treeOnLevel.toFixed(3)),
+    treeSpiralProgress: Number(treeSpiralProgress.toFixed(3)),
     starCascadeProgress: Number(frameState.starCascadeProgress.toFixed(3)),
     fireSurge: Number(fireSurgeVal.toFixed(3)),
     windowGust: Number(windowGustVal.toFixed(3)),
@@ -1375,8 +1586,10 @@ export function createCabinLivingFeedbackController(
     stockingBackingMesh,
     bearBackingMesh,
     bearSparklesPoints,
+    treeSpiralHeadMesh,
     disposables,
     bearProfile: bear,
+    treeConeProfile: profile.treeCone,
     triggerStocking,
     triggerTeddyBear,
     toggleTreeLights,
