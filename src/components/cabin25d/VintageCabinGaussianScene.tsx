@@ -193,6 +193,7 @@ const OUTDOOR_DOME_FRAG = /* glsl */ `
   uniform float uAuroraMix;
   uniform float uTime;
   uniform vec4 uDomeSector; // (azStart, azSpan, elStart, elSpan)
+  uniform vec4 uWindowMask; // (azLeft0, azLeft1, elBot0, elBot1)
   varying vec3 vLocalDir;
 
   float hash21(vec2 p) {
@@ -246,6 +247,14 @@ const OUTDOOR_DOME_FRAG = /* glsl */ `
     // Gentle whisper of interior brass lamp warmth kissing lower-left glass pane without blurring snow detail
     float lampKiss = smoothstep(0.42, 0.0, length(vec2(uRaw - 0.18, vRaw - 0.12)));
     col += vec3(0.022, 0.013, 0.005) * lampKiss;
+
+    // Restrict outdoor winter sky-dome strictly to the right-side window sector;
+    // interior/left directions blend seamlessly into deep warm dark-walnut shadow so
+    // single-image 3DGS edge disocclusions (e.g. behind the sofa) never leak cold blue sky!
+    float azMask = smoothstep(uWindowMask.x, uWindowMask.y, az) * smoothstep(2.1, 1.35, az);
+    float elMask = smoothstep(uWindowMask.z, uWindowMask.w, el);
+    vec3 interiorShadow = vec3(0.0042, 0.0020, 0.0011);
+    col = mix(interiorShadow, col, azMask * elMask);
 
     gl_FragColor = vec4(col, 1.0);
     #include <colorspace_fragment>
@@ -913,6 +922,11 @@ export function VintageCabinGaussianScene({
               uAuroraMix: { value: auroraMixCur },
               uTime: { value: 0 },
               uDomeSector: { value: new THREE.Vector4(ds.azStart, ds.azSpan, ds.elStart, ds.elSpan) },
+              uWindowMask: {
+                value: isMobileProfile
+                  ? new THREE.Vector4(-0.14, 0.02, -0.08, 0.01)
+                  : new THREE.Vector4(-0.20, -0.04, -0.24, -0.10),
+              },
             },
             side: THREE.BackSide,
             depthTest: false,
