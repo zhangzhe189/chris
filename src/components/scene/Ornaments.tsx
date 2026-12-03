@@ -117,7 +117,6 @@ export function Ornaments({
   const boxes = useMemo(() => generateItems(boxCount, 0.17, 0.14, 6.2, 5.4), [boxCount]);
   const bells = useMemo(() => generateItems(bellCount, 0.14, 0.12, 5.4, 7.6), [bellCount]);
 
-  const isCrystal = ornamentStyle === 'crystal';
   const isVintage = ornamentStyle === 'vintage';
 
   useFrame((state, rawDelta) => {
@@ -206,7 +205,7 @@ export function Ornaments({
     };
 
     if (boxCount > 0 && boxMeshRef.current) {
-      const spin = isCrystal ? 0.32 : isVintage ? 0.14 : 0.2;
+      const spin = isVintage ? 0.14 : 0.2;
       for (let i = 0; i < boxes.length; i++) {
         const item = boxes[i];
         const pos = computeOrbitalPos(item);
@@ -217,7 +216,7 @@ export function Ornaments({
           item.rotation.y + time * spin,
           item.rotation.z
         );
-        const s = item.baseScale * (isCrystal ? 1.15 : 1) * (1 + audioLevel * 0.32);
+        const s = item.baseScale * (1 + audioLevel * 0.32);
         dummy.scale.set(s, s, s);
         dummy.updateMatrix();
 
@@ -258,78 +257,48 @@ export function Ornaments({
             args={[undefined, undefined, boxCount]}
             frustumCulled={false}
           >
-            {isCrystal ? (
-              <octahedronGeometry args={[0.72, 0]} />
-            ) : (
-              <boxGeometry args={[1, 0.92, 1]} />
-            )}
+            <boxGeometry args={[1, 0.92, 1]} />
             <meshStandardMaterial
               metalness={boxMetalness}
               roughness={boxRoughness}
-              envMapIntensity={isCrystal ? 2.5 : 1.2}
-              transparent={isCrystal}
-              opacity={isCrystal ? 0.8 : 1}
-              emissive={isCrystal ? '#C5B3EF' : '#000000'}
-              emissiveIntensity={isCrystal ? 0.16 : 0}
+              envMapIntensity={1.2}
             />
           </instancedMesh>
 
-          {isCrystal ? (
-            <instancedMesh
-              key={`gift-crystal-ring-${boxCount}`}
-              ref={ribbonAMeshRef}
-              args={[undefined, undefined, boxCount]}
-              frustumCulled={false}
-            >
-              <torusGeometry args={[0.88, 0.045, 6, 20]} />
-              <meshStandardMaterial
-                ref={ribbonMatARef}
-                color={ribbonColor}
-                emissive={ribbonColor}
-                emissiveIntensity={0.4}
-                metalness={0.9}
-                roughness={0.14}
-                envMapIntensity={2.2}
-              />
-            </instancedMesh>
-          ) : (
-            <>
-              <instancedMesh
-                key={`gift-ribbon-a-${ornamentStyle}-${boxCount}`}
-                ref={ribbonAMeshRef}
-                args={[undefined, undefined, boxCount]}
-                frustumCulled={false}
-              >
-                <boxGeometry args={[1.03, 0.95, isVintage ? 0.18 : 0.15]} />
-                <meshStandardMaterial
-                  ref={ribbonMatARef}
-                  color={ribbonColor}
-                  emissive={ribbonColor}
-                  emissiveIntensity={isVintage ? 0.08 : 0.14}
-                  metalness={isVintage ? 0.45 : 0.88}
-                  roughness={isVintage ? 0.36 : 0.22}
-                  envMapIntensity={isVintage ? 1.3 : 1.6}
-                />
-              </instancedMesh>
-              <instancedMesh
-                key={`gift-ribbon-b-${ornamentStyle}-${boxCount}`}
-                ref={ribbonBMeshRef}
-                args={[undefined, undefined, boxCount]}
-                frustumCulled={false}
-              >
-                <boxGeometry args={[isVintage ? 0.18 : 0.15, 0.95, 1.03]} />
-                <meshStandardMaterial
-                  ref={ribbonMatBRef}
-                  color={ribbonColor}
-                  emissive={ribbonColor}
-                  emissiveIntensity={isVintage ? 0.08 : 0.14}
-                  metalness={isVintage ? 0.45 : 0.88}
-                  roughness={isVintage ? 0.36 : 0.22}
-                  envMapIntensity={isVintage ? 1.3 : 1.6}
-                />
-              </instancedMesh>
-            </>
-          )}
+          <instancedMesh
+            key={`gift-ribbon-a-${ornamentStyle}-${boxCount}`}
+            ref={ribbonAMeshRef}
+            args={[undefined, undefined, boxCount]}
+            frustumCulled={false}
+          >
+            <boxGeometry args={[1.03, 0.95, isVintage ? 0.18 : 0.15]} />
+            <meshStandardMaterial
+              ref={ribbonMatARef}
+              color={ribbonColor}
+              emissive={ribbonColor}
+              emissiveIntensity={isVintage ? 0.08 : 0.14}
+              metalness={isVintage ? 0.45 : 0.88}
+              roughness={isVintage ? 0.36 : 0.22}
+              envMapIntensity={isVintage ? 1.3 : 1.6}
+            />
+          </instancedMesh>
+          <instancedMesh
+            key={`gift-ribbon-b-${ornamentStyle}-${boxCount}`}
+            ref={ribbonBMeshRef}
+            args={[undefined, undefined, boxCount]}
+            frustumCulled={false}
+          >
+            <boxGeometry args={[isVintage ? 0.18 : 0.15, 0.95, 1.03]} />
+            <meshStandardMaterial
+              ref={ribbonMatBRef}
+              color={ribbonColor}
+              emissive={ribbonColor}
+              emissiveIntensity={isVintage ? 0.08 : 0.14}
+              metalness={isVintage ? 0.45 : 0.88}
+              roughness={isVintage ? 0.36 : 0.22}
+              envMapIntensity={isVintage ? 1.3 : 1.6}
+            />
+          </instancedMesh>
         </>
       )}
 
@@ -344,7 +313,7 @@ export function Ornaments({
           <meshStandardMaterial
             metalness={bellMetalness}
             roughness={bellRoughness}
-            envMapIntensity={isCrystal ? 2.1 : 1.85}
+            envMapIntensity={1.85}
           />
         </instancedMesh>
       )}

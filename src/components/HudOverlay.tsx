@@ -165,67 +165,6 @@ function AppearanceThumbnailArt({ item }: { item: AppearanceConfig }) {
           <circle cx="58" cy="15" r="2.6" fill="#f5cf84" />
         </g>
       )}
-
-      {/* Memory Galaxy: tilted cosmic orbital rings, crystal starlets & floating Polaroids */}
-      {item.id === 'memory-galaxy' && (
-        <g>
-          <g fill="none">
-            <ellipse
-              cx="58"
-              cy="52"
-              rx="42"
-              ry="12"
-              transform="rotate(-15 58 52)"
-              stroke={c2}
-              strokeOpacity="0.55"
-              strokeWidth="0.85"
-            />
-            <ellipse
-              cx="58"
-              cy="54"
-              rx="48"
-              ry="15"
-              transform="rotate(12 58 54)"
-              stroke={c3}
-              strokeOpacity="0.48"
-              strokeWidth="0.7"
-            />
-          </g>
-          <path d="M58 20 L76 74 L40 74 Z" fill={`url(#ed-tree-${item.id})`} />
-          <path
-            d="M50 38 Q58 42 66 37 M45 53 Q58 59 71 52 M41 67 Q58 72 75 66"
-            fill="none"
-            stroke={c3}
-            strokeOpacity="0.76"
-            strokeWidth="0.8"
-          />
-          {/* Floating miniature Polaroid memories */}
-          <rect
-            x="21"
-            y="34"
-            width="9.5"
-            height="11.5"
-            rx="0.8"
-            transform="rotate(-11 25 39)"
-            fill={c4}
-            fillOpacity="0.84"
-          />
-          <rect
-            x="85"
-            y="29"
-            width="9.5"
-            height="11.5"
-            rx="0.8"
-            transform="rotate(9 89 34)"
-            fill={c4}
-            fillOpacity="0.8"
-          />
-          {/* Crystal diamond starlets */}
-          <polygon points="58,13 60.2,16.5 58,20 55.8,16.5" fill={c4} />
-          <polygon points="36,61 37.6,63 36,65 34.4,63" fill={c2} />
-          <polygon points="81,58 82.6,60 81,62 79.4,60" fill={c3} />
-        </g>
-      )}
     </svg>
   );
 }

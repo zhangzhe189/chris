@@ -18,7 +18,6 @@ import { StarlightTree } from './StarlightTree';
 import { Ornaments } from './Ornaments';
 import { LightGarland } from './LightGarland';
 import { AtmosphereSpace } from './AtmosphereSpace';
-import { CelestialOrbits } from './CelestialOrbits';
 import { SnowAndGround } from './SnowAndGround';
 import { SnowBurstSystem } from './SnowBurstSystem';
 import { PhotoGallery3D } from './PhotoGallery3D';
@@ -311,7 +310,7 @@ export function ChristmasScene({
   onTriggerSkyBurst,
   isLite,
 }: ChristmasSceneProps) {
-  const { lighting, space, features } = appearance;
+  const { lighting, space } = appearance;
   const pointerDownPosRef = useRef<{ x: number; y: number } | null>(null);
 
   return (
@@ -384,13 +383,6 @@ export function ChristmasScene({
         </Environment>
 
         <AtmosphereSpace space={space} isLite={isLite} />
-
-        <CelestialOrbits
-          visible={features.orbitalRings}
-          primaryColor={features.orbitalRingPrimary}
-          secondaryColor={features.orbitalRingSecondary}
-          isLite={isLite}
-        />
 
         <group rotation={[0, -Math.PI / 4, 0]}>
           <RotatingTreeAssembly

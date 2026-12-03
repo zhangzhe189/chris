@@ -3,7 +3,7 @@ export type SceneState = 'QUIET' | 'BLOOM';
 
 export type GestureType = 'IDLE' | 'FIST' | 'OPEN' | 'PINCH' | 'POINT';
 
-export type AppearanceId = 'midnight-glow' | 'vintage-noel' | 'memory-galaxy';
+export type AppearanceId = 'midnight-glow' | 'vintage-noel';
 
 /** @deprecated Alias kept for backward compatibility during incremental upgrades */
 export type ThemeId = AppearanceId;
@@ -88,7 +88,7 @@ export interface ChristmasWish {
   updatedAt: number;
 }
 
-export type OrnamentStyle = 'velvet' | 'vintage' | 'crystal';
+export type OrnamentStyle = 'velvet' | 'vintage';
 
 export interface HandData {
   /** Normalized 0..1 mirrored screen X */
@@ -189,9 +189,6 @@ export interface AppearanceMotionConfig {
 
 export interface AppearanceFeaturesConfig {
   ornamentStyle: OrnamentStyle;
-  orbitalRings: boolean;
-  orbitalRingPrimary: string;
-  orbitalRingSecondary: string;
   polaroidPaperTop: string;
   polaroidPaperBottom: string;
   polaroidBorderTint: string;
