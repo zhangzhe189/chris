@@ -2,6 +2,14 @@ export type CabinGestureKind = 'IDLE' | 'POINT' | 'PINCH' | 'OPEN_PALM' | 'FIST'
 
 export type CabinGestureStage = 'idle' | 'camera' | 'model' | 'ready' | 'error';
 
+/**
+ * Pinch Lock intent state for drift-free Air Trackpad clicking:
+ *  - FREE:    Normal fingertip relative cursor control
+ *  - LOCKED:  Thumb & index approaching (click intent detected) -> cursor hard-frozen at target
+ *  - PINCHED: True pinch threshold crossed -> single-shot click fired at locked coordinates
+ */
+export type PinchLockPhase = 'FREE' | 'LOCKED' | 'PINCHED';
+
 export interface HandLandmark21 {
   x: number;
   y: number;
@@ -36,6 +44,8 @@ export interface CabinGestureFrame {
   pinchY: number;
   /** Normalized thumb-index ratio (debug / cursor micro-feedback) */
   pinchRatio: number;
+  /** Pinch Lock intent phase (FREE -> LOCKED -> PINCHED -> LOCKED -> FREE) */
+  pinchLockPhase: PinchLockPhase;
   /** Timestamp (ms) of the latest processed inference frame */
   timestamp: number;
   /** Pinch sequence already consumed by a modal overlay (prevents 3D scene click-through) */
@@ -66,6 +76,7 @@ export function createEmptyCabinGestureFrame(enabled = false): CabinGestureFrame
     pinchX: 0.5,
     pinchY: 0.5,
     pinchRatio: 1,
+    pinchLockPhase: 'FREE',
     timestamp: 0,
     consumedPinchSequence: 0,
     sceneCooldownUntil: 0,

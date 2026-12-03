@@ -1,4 +1,9 @@
-import type { CabinGestureFrame, CabinGestureKind, HandLandmark21 } from './cabinGestureTypes';
+import type {
+  CabinGestureFrame,
+  CabinGestureKind,
+  HandLandmark21,
+  PinchLockPhase,
+} from './cabinGestureTypes';
 
 // [mcp, pip, tip] for Index, Middle, Ring, Pinky
 const FOUR_FINGERS: ReadonlyArray<readonly [number, number, number]> = [
@@ -87,6 +92,7 @@ export interface ClassifierStepOutput {
   pinchX: number;
   pinchY: number;
   pinchRatio: number;
+  pinchLockPhase: PinchLockPhase;
 }
 
 /**
@@ -121,10 +127,9 @@ export class CabinGestureClassifier {
   private pinchArmed = true;
   private lastPinchFiredAt = 0;
   private pinchSequence = 0;
+  private pinchLockPhase: PinchLockPhase = 'FREE';
 
-  // Stabilized pre-pinch pointer anchor so bringing thumb to index never drifts cursor off target
-  private prePinchX = 0.5;
-  private prePinchY = 0.5;
+  // Locked cursor coordinates captured the instant Pinch Lock engages (prevents index-flex drift!)
   private lockedPinchX = 0.5;
   private lockedPinchY = 0.5;
 
@@ -151,8 +156,7 @@ export class CabinGestureClassifier {
     this.missedFrames = 0;
     this.isPinched = false;
     this.pinchArmed = true;
-    this.prePinchX = 0.5;
-    this.prePinchY = 0.5;
+    this.pinchLockPhase = 'FREE';
     this.lockedPinchX = 0.5;
     this.lockedPinchY = 0.5;
     this.prevOpenPalmReady = false;
@@ -163,10 +167,9 @@ export class CabinGestureClassifier {
   setCursor(x: number, y: number): void {
     this.cursorX = clampRange(x, 0.015, 0.985);
     this.cursorY = clampRange(y, 0.015, 0.985);
-    this.prePinchX = this.cursorX;
-    this.prePinchY = this.cursorY;
     this.lockedPinchX = this.cursorX;
     this.lockedPinchY = this.cursorY;
+    this.pinchLockPhase = 'FREE';
     this.trackAnchorReady = false;
   }
 
@@ -204,6 +207,7 @@ export class CabinGestureClassifier {
           pinchX: this.lockedPinchX,
           pinchY: this.lockedPinchY,
           pinchRatio: outFrame.pinchRatio,
+          pinchLockPhase: this.pinchLockPhase,
         };
       }
 
@@ -212,6 +216,7 @@ export class CabinGestureClassifier {
       this.pendingCount = 0;
       this.isPinched = false;
       this.pinchArmed = true;
+      this.pinchLockPhase = 'FREE';
       this.trackAnchorReady = false;
       this.prevOpenPalmReady = false;
       this.ptrInputFilterX.reset(0.5);
@@ -227,6 +232,7 @@ export class CabinGestureClassifier {
       outFrame.palmDx = 0;
       outFrame.palmDy = 0;
       outFrame.pinchRatio = 1;
+      outFrame.pinchLockPhase = 'FREE';
       outFrame.isMagnetSnapped = false;
       outFrame.timestamp = nowMs;
 
@@ -243,6 +249,7 @@ export class CabinGestureClassifier {
         pinchX: this.lockedPinchX,
         pinchY: this.lockedPinchY,
         pinchRatio: 1,
+        pinchLockPhase: 'FREE',
       };
     }
 
@@ -251,8 +258,6 @@ export class CabinGestureClassifier {
       if (nowMs - this.absentSinceMs > 6000) {
         this.cursorX = 0.5;
         this.cursorY = 0.5;
-        this.prePinchX = 0.5;
-        this.prePinchY = 0.5;
         this.lockedPinchX = 0.5;
         this.lockedPinchY = 0.5;
       }
@@ -307,29 +312,72 @@ export class CabinGestureClassifier {
       indexTipToWrist < indexPipToWrist * 1.05 && indexTipToMcp < palmScale * 0.42;
     const isFistRaw = extendedFourCount === 0 && curledCount >= 4 && indexFoldedTight;
 
-    // 2. Pinch hysteresis (never triggers on closed fist; requires clear release to re-arm!)
-    const PINCH_ENTER = 0.44;
-    const PINCH_EXIT = 0.60;
+    // 2. Two-stage Pinch Lock + Pinch Click hysteresis (normalized thumb-index distance / palmScale):
+    //    - Stage A (LOCK):  enter < 0.64, exit > 0.74 -> captures & hard-freezes cursor BEFORE index flexion drifts it!
+    //    - Stage B (CLICK): enter < 0.42, exit > 0.56 -> fires single-shot click at locked coords; release stays LOCKED
+    //      until fingers open past 0.74 so release recoil never springs the cursor away.
+    const PINCH_LOCK_ENTER = 0.64;
+    const PINCH_LOCK_EXIT = 0.74;
+    const PINCH_CLICK_ENTER = 0.42;
+    const PINCH_CLICK_EXIT = 0.56;
     const PINCH_COOLDOWN_MS = 300;
 
     let pinchFired = false;
     if (isFistRaw) {
       this.isPinched = false;
-    } else if (this.isPinched) {
-      if (pinchRatio > PINCH_EXIT) {
+      this.pinchLockPhase = 'FREE';
+    } else if (this.pinchLockPhase === 'PINCHED') {
+      if (pinchRatio > PINCH_LOCK_EXIT) {
+        // Released cleanly all the way open -> unlock back to FREE & re-arm
         this.isPinched = false;
         this.pinchArmed = true;
+        this.pinchLockPhase = 'FREE';
+      } else if (pinchRatio > PINCH_CLICK_EXIT) {
+        // Opening past click threshold -> re-arm click while holding cursor frozen through release recoil
+        this.isPinched = false;
+        this.pinchArmed = true;
+        this.pinchLockPhase = 'LOCKED';
       }
-    } else if (pinchRatio < PINCH_ENTER) {
-      this.isPinched = true;
-      if (this.pinchArmed && nowMs - this.lastPinchFiredAt >= PINCH_COOLDOWN_MS) {
-        this.pinchArmed = false;
-        this.lastPinchFiredAt = nowMs;
-        this.pinchSequence += 1;
-        pinchFired = true;
+    } else if (this.pinchLockPhase === 'LOCKED') {
+      if (pinchRatio < PINCH_CLICK_ENTER) {
+        // Crossed true pinch threshold -> fire single-shot click at the already-frozen locked position!
+        this.isPinched = true;
+        this.pinchLockPhase = 'PINCHED';
+        if (this.pinchArmed && nowMs - this.lastPinchFiredAt >= PINCH_COOLDOWN_MS) {
+          this.pinchArmed = false;
+          this.lastPinchFiredAt = nowMs;
+          this.pinchSequence += 1;
+          pinchFired = true;
+        }
+      } else if (pinchRatio > PINCH_LOCK_EXIT) {
+        // User backed off without clicking -> unlock smoothly back to normal Air Trackpad movement
+        this.pinchArmed = true;
+        this.pinchLockPhase = 'FREE';
+      } else if (pinchRatio > PINCH_CLICK_EXIT) {
+        this.pinchArmed = true;
       }
-    } else if (pinchRatio > PINCH_EXIT) {
-      this.pinchArmed = true;
+    } else {
+      // Currently FREE:
+      if (pinchRatio < PINCH_CLICK_ENTER) {
+        // Fast single-frame pinch jump: capture current cursor FIRST, lock, and fire click once!
+        this.lockedPinchX = this.cursorX;
+        this.lockedPinchY = this.cursorY;
+        this.isPinched = true;
+        this.pinchLockPhase = 'PINCHED';
+        if (this.pinchArmed && nowMs - this.lastPinchFiredAt >= PINCH_COOLDOWN_MS) {
+          this.pinchArmed = false;
+          this.lastPinchFiredAt = nowMs;
+          this.pinchSequence += 1;
+          pinchFired = true;
+        }
+      } else if (pinchRatio < PINCH_LOCK_ENTER && this.stableGesture === 'POINT') {
+        // Thumb & index began approaching during POINT -> engage Pinch Lock & freeze cursor immediately!
+        this.lockedPinchX = this.cursorX;
+        this.lockedPinchY = this.cursorY;
+        this.pinchLockPhase = 'LOCKED';
+      } else if (pinchRatio > PINCH_CLICK_EXIT) {
+        this.pinchArmed = true;
+      }
     }
 
     // 3. Raw candidate classification across the 4 core gestures
@@ -338,6 +386,9 @@ export class CabinGestureClassifier {
       rawGesture = 'FIST';
     } else if (this.isPinched) {
       rawGesture = 'PINCH';
+    } else if (this.pinchLockPhase === 'LOCKED') {
+      // Hold POINT cleanly while thumb & index are closing toward a click (prevents momentary index curl -> FIST)
+      rawGesture = 'POINT';
     } else if (indexExtended && otherExtendedCount === 0) {
       rawGesture = 'POINT';
     } else if (
@@ -375,18 +426,26 @@ export class CabinGestureClassifier {
       }
     }
 
-    // 5. Air Trackpad Relative Displacement + Velocity-Adaptive Pointer Acceleration
-    //    - Zero corner calibration needed: move comfortably inside a palm-sized center zone to reach the entire screen!
-    //    - Slow moves stay ultra-precise (1.65x); brisk sweeps smoothly accelerate (up to 3.8x) across the cabin.
-    //    - FIST / OPEN_PALM / hand drop acts naturally as a trackpad clutch (cursor holds steady until POINT resumes).
+    // 5. Air Trackpad Relative Displacement + Velocity-Adaptive Pointer Acceleration + Pinch Lock Freeze
+    //    - Unchanged Air Trackpad relative algorithm when pinchLockPhase === 'FREE'
+    //    - Hard-frozen cursor during LOCKED & PINCHED; relative anchor re-calibrated seamlessly on unlock!
+    //    - FIST / OPEN_PALM / hand drop preserves exact Air Trackpad clutch behavior.
     this.smoothPalmScale += (palmScale - this.smoothPalmScale) * Math.min(1, dtSec * 5.0);
     const rawMirroredX = clamp01(1 - indexTip.x);
     const rawInputY = clamp01(indexTip.y);
 
-    if (this.stableGesture === 'POINT') {
+    if (this.pinchLockPhase !== 'FREE' && (this.stableGesture === 'POINT' || this.stableGesture === 'PINCH')) {
+      // Pinch Lock (LOCKED) or active click (PINCHED): cursor is strictly frozen at lockedPinchX/Y!
+      // Clear trackAnchorReady so unlocking back to FREE re-calibrates relative anchor with ZERO jump!
+      this.trackAnchorReady = false;
+      this.prevTrackX = rawMirroredX;
+      this.prevTrackY = rawInputY;
+      this.cursorX = this.lockedPinchX;
+      this.cursorY = this.lockedPinchY;
+    } else if (this.stableGesture === 'POINT') {
       if (!this.trackAnchorReady) {
-        // First frame entering POINT (after idle, FIST clutch, OPEN_PALM, or PINCH release):
-        // snap input filter cleanly to current fingertip so resuming POINT has ZERO phantom convergence drift!
+        // First frame entering FREE POINT (after idle, FIST clutch, OPEN_PALM, or Pinch Lock unlock):
+        // snap input filter cleanly to current fingertip so resuming has ZERO phantom convergence jump!
         this.ptrInputFilterX.reset(rawMirroredX, true);
         this.ptrInputFilterY.reset(rawInputY, true);
         this.trackAnchorReady = true;
@@ -419,37 +478,17 @@ export class CabinGestureClassifier {
           const gainX = 1.65 + accelT * 2.15;
           const gainY = 1.50 + accelT * 1.85;
 
-          // Magnetic pre-pinch braking: smoothly damp cursor motion as thumb approaches index to pinch!
-          let pinchDamp = 1.0;
-          if (pinchRatio <= 0.60) {
-            const approach = clamp01((pinchRatio - PINCH_ENTER) / (0.60 - PINCH_ENTER));
-            pinchDamp = approach * approach;
-          }
-
-          const stepX = clampRange(ux * effR * gainX * pinchDamp, -0.13, 0.13);
-          const stepY = clampRange(uy * effR * gainY * pinchDamp, -0.13, 0.13);
+          const stepX = clampRange(ux * effR * gainX, -0.13, 0.13);
+          const stepY = clampRange(uy * effR * gainY, -0.13, 0.13);
           this.cursorX = clampRange(this.cursorX + stepX, 0.015, 0.985);
           this.cursorY = clampRange(this.cursorY + stepY, 0.015, 0.985);
         }
       }
-
-      if (pinchRatio > 0.56) {
-        this.prePinchX = this.cursorX;
-        this.prePinchY = this.cursorY;
-      }
-    } else if (this.stableGesture === 'PINCH') {
-      // Hold cursor rock-steady during PINCH and clear trackpad anchor so release never springs away!
-      this.trackAnchorReady = false;
-      this.prevTrackX = rawMirroredX;
-      this.prevTrackY = rawInputY;
-      if (pinchFired) {
-        this.lockedPinchX = this.prePinchX;
-        this.lockedPinchY = this.prePinchY;
-      }
-      this.cursorX = this.lockedPinchX;
-      this.cursorY = this.lockedPinchY;
+      this.lockedPinchX = this.cursorX;
+      this.lockedPinchY = this.cursorY;
     } else {
       // FIST or OPEN_PALM: disengage trackpad clutch cleanly while preserving cursor position
+      this.pinchLockPhase = 'FREE';
       this.trackAnchorReady = false;
       this.prevTrackX = rawMirroredX;
       this.prevTrackY = rawInputY;
@@ -506,6 +545,7 @@ export class CabinGestureClassifier {
     outFrame.pinchX = this.lockedPinchX;
     outFrame.pinchY = this.lockedPinchY;
     outFrame.pinchRatio = pinchRatio;
+    outFrame.pinchLockPhase = this.pinchLockPhase;
     outFrame.timestamp = nowMs;
 
     return {
@@ -521,6 +561,7 @@ export class CabinGestureClassifier {
       pinchX: this.lockedPinchX,
       pinchY: this.lockedPinchY,
       pinchRatio,
+      pinchLockPhase: this.pinchLockPhase,
     };
   }
 }

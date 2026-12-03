@@ -7,6 +7,7 @@ import type {
   CabinGestureKind,
   CabinGestureStage,
   HandLandmark21,
+  PinchLockPhase,
 } from './cabinGestureTypes';
 
 interface HandsResults {
@@ -220,6 +221,7 @@ export function CabinGestureOverlay({
   const skeletonCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const cursorWrapRef = useRef<HTMLDivElement | null>(null);
   const cursorCoreRef = useRef<HTMLDivElement | null>(null);
+  const cursorLockRingRef = useRef<HTMLDivElement | null>(null);
   const cursorHaloRef = useRef<HTMLDivElement | null>(null);
   const cursorRippleRef = useRef<HTMLDivElement | null>(null);
   const fistProgressBarRef = useRef<HTMLDivElement | null>(null);
@@ -234,6 +236,7 @@ export function CabinGestureOverlay({
   const [stage, setStage] = useState<CabinGestureStage>('camera');
   const [errorText, setErrorText] = useState('摄像头不可用');
   const [gesture, setGesture] = useState<CabinGestureKind>('IDLE');
+  const [pinchLockPhase, setPinchLockPhase] = useState<PinchLockPhase>('FREE');
   const [fistClosing, setFistClosing] = useState(false);
   const [previewExpanded, setPreviewExpanded] = useState(true);
   const [inferenceFps, setInferenceFps] = useState(0);
@@ -281,7 +284,13 @@ export function CabinGestureOverlay({
     let resultsCount = 0;
     let fpsStamp = performance.now();
 
-    const drawSkeleton = (landmarks: HandLandmark21[] | null, kind: CabinGestureKind, cw: number, ch: number) => {
+    const drawSkeleton = (
+      landmarks: HandLandmark21[] | null,
+      kind: CabinGestureKind,
+      lockPhase: PinchLockPhase,
+      cw: number,
+      ch: number
+    ) => {
       const canvas = skeletonCanvasRef.current;
       if (!canvas) return;
       if (canvas.width !== cw || canvas.height !== ch) {
@@ -298,7 +307,7 @@ export function CabinGestureOverlay({
       ctx.scale(-1, 1);
 
       ctx.strokeStyle =
-        kind === 'PINCH'
+        kind === 'PINCH' || lockPhase === 'LOCKED'
           ? 'rgba(244, 214, 152, 0.92)'
           : kind === 'POINT'
             ? 'rgba(255, 246, 227, 0.88)'
@@ -315,9 +324,10 @@ export function CabinGestureOverlay({
       }
       ctx.stroke();
 
-      if (kind === 'PINCH') {
-        ctx.strokeStyle = 'rgba(255, 244, 214, 0.98)';
-        ctx.lineWidth = Math.max(2.4, cw / 120);
+      if (kind === 'PINCH' || lockPhase === 'LOCKED') {
+        ctx.strokeStyle =
+          kind === 'PINCH' ? 'rgba(255, 244, 214, 0.98)' : 'rgba(229, 195, 128, 0.72)';
+        ctx.lineWidth = Math.max(kind === 'PINCH' ? 2.4 : 1.6, cw / (kind === 'PINCH' ? 120 : 170));
         ctx.beginPath();
         ctx.moveTo(landmarks[4].x * canvas.width, landmarks[4].y * canvas.height);
         ctx.lineTo(landmarks[8].x * canvas.width, landmarks[8].y * canvas.height);
@@ -328,7 +338,8 @@ export function CabinGestureOverlay({
         const pt = landmarks[i];
         const isTip = FINGERTIP_INDICES.has(i);
         const isPrimary =
-          (kind === 'POINT' && i === 8) || (kind === 'PINCH' && (i === 4 || i === 8));
+          (kind === 'POINT' && (i === 8 || (lockPhase === 'LOCKED' && i === 4))) ||
+          (kind === 'PINCH' && (i === 4 || i === 8));
         ctx.fillStyle = isPrimary
           ? '#FFF9EE'
           : isTip
@@ -413,6 +424,7 @@ export function CabinGestureOverlay({
 
     const updateMinimalCursorDom = (
       kind: CabinGestureKind,
+      lockPhase: PinchLockPhase,
       present: boolean,
       px: number,
       py: number,
@@ -426,6 +438,7 @@ export function CabinGestureOverlay({
       if (!showCursor) {
         wrap.style.opacity = '0';
         wrap.dataset.gestureMagnet = 'false';
+        wrap.dataset.pinchLock = 'free';
         return;
       }
       const vw = window.innerWidth || 1280;
@@ -443,32 +456,65 @@ export function CabinGestureOverlay({
       wrap.style.transform = `translate3d(${drawPxX.toFixed(1)}px, ${drawPxY.toFixed(1)}px, 0)`;
       wrap.style.opacity = '1';
       wrap.dataset.gestureMagnet = useSceneMagnet || Boolean(modalSnapPx) ? 'true' : 'false';
+      wrap.dataset.pinchLock = lockPhase.toLowerCase();
 
       const hovering = interactionLockedRef.current
         ? modalHovering
         : Boolean(gf.hoveredTargetId);
+      const isLockedIntent = lockPhase === 'LOCKED';
+      const isPinchedActive = lockPhase === 'PINCHED' || kind === 'PINCH';
+
       if (cursorCoreRef.current) {
-        const scale = kind === 'PINCH' ? 0.78 : hovering ? 1.26 : 1.0;
+        const scale = isPinchedActive ? 0.76 : isLockedIntent ? 1.12 : hovering ? 1.24 : 1.0;
         cursorCoreRef.current.style.transform = `translate(-50%, -50%) scale(${scale})`;
+        cursorCoreRef.current.style.backgroundColor = isPinchedActive
+          ? '#FFF4D2'
+          : isLockedIntent
+            ? '#FFFDF6'
+            : '#FFF9EE';
+      }
+      if (cursorLockRingRef.current) {
+        const ring = cursorLockRingRef.current;
+        if (isPinchedActive) {
+          ring.style.opacity = '1';
+          ring.style.transform = 'translate(-50%, -50%) scale(0.84)';
+          ring.style.borderColor = 'rgba(255, 242, 204, 0.98)';
+          ring.style.boxShadow = '0 0 14px rgba(255, 236, 180, 0.78)';
+        } else if (isLockedIntent) {
+          ring.style.opacity = '0.94';
+          ring.style.transform = 'translate(-50%, -50%) scale(1.0)';
+          ring.style.borderColor = 'rgba(232, 201, 136, 0.90)';
+          ring.style.boxShadow = '0 0 10px rgba(229, 195, 128, 0.45)';
+        } else {
+          ring.style.opacity = '0';
+          ring.style.transform = 'translate(-50%, -50%) scale(1.38)';
+          ring.style.boxShadow = 'none';
+        }
       }
       if (cursorHaloRef.current) {
-        const haloScale = kind === 'PINCH' ? 1.44 : hovering ? 1.32 : 1.0;
+        const haloScale = isPinchedActive ? 1.44 : isLockedIntent ? 1.16 : hovering ? 1.30 : 1.0;
         cursorHaloRef.current.style.transform = `translate(-50%, -50%) scale(${haloScale})`;
-        cursorHaloRef.current.style.opacity = kind === 'PINCH' ? '0.96' : hovering ? '0.90' : '0.68';
+        cursorHaloRef.current.style.opacity = isPinchedActive
+          ? '0.96'
+          : isLockedIntent
+            ? '0.92'
+            : hovering
+              ? '0.88'
+              : '0.68';
       }
       if (pinchFired && cursorRippleRef.current) {
         const rip = cursorRippleRef.current;
         rip.style.transition = 'none';
-        rip.style.opacity = '0.75';
-        rip.style.transform = 'translate(-50%, -50%) scale(0.45)';
+        rip.style.opacity = '0.92';
+        rip.style.transform = 'translate(-50%, -50%) scale(0.42)';
         void rip.offsetWidth;
-        rip.style.transition = 'transform 420ms cubic-bezier(0.2, 0.8, 0.2, 1), opacity 420ms ease-out';
+        rip.style.transition = 'transform 440ms cubic-bezier(0.2, 0.8, 0.2, 1), opacity 440ms ease-out';
         rip.style.opacity = '0';
-        rip.style.transform = 'translate(-50%, -50%) scale(1.95)';
+        rip.style.transform = 'translate(-50%, -50%) scale(2.15)';
         if (rippleResetTimer !== null) window.clearTimeout(rippleResetTimer);
         rippleResetTimer = window.setTimeout(() => {
           rippleResetTimer = null;
-        }, 440);
+        }, 460);
       }
     };
 
@@ -564,9 +610,10 @@ export function CabinGestureOverlay({
         }
       }
 
-      drawSkeleton(out.isPresent ? landmarks : null, out.gesture, cw, ch);
+      drawSkeleton(out.isPresent ? landmarks : null, out.gesture, out.pinchLockPhase, cw, ch);
       updateMinimalCursorDom(
         out.gesture,
+        out.pinchLockPhase,
         out.isPresent,
         out.pointerX,
         out.pointerY,
@@ -575,6 +622,7 @@ export function CabinGestureOverlay({
         modalSnapPx
       );
       setGesture((prev) => (prev === out.gesture ? prev : out.gesture));
+      setPinchLockPhase((prev) => (prev === out.pinchLockPhase ? prev : out.pinchLockPhase));
     };
 
     const handleResults = (results: HandsResults) => {
@@ -755,6 +803,8 @@ export function CabinGestureOverlay({
       cur.palmDx = 0;
       cur.palmDy = 0;
       cur.hoveredTargetId = null;
+      cur.pinchLockPhase = 'FREE';
+      cur.isMagnetSnapped = false;
       cur.timestamp = performance.now();
       if (cursorWrapRef.current) {
         cursorWrapRef.current.style.opacity = '0';
@@ -763,9 +813,18 @@ export function CabinGestureOverlay({
     };
   }, [gestureFrameRef, retryNonce]);
 
-  const statusMeta = interactionLocked
+  const baseStatusMeta = interactionLocked
     ? MODAL_GESTURE_STATUS_META[gesture]
     : GESTURE_STATUS_META[gesture];
+  const statusMeta =
+    gesture === 'POINT' && pinchLockPhase === 'LOCKED'
+      ? {
+          zh: '点击锁定 · 轻捏确认',
+          mobileZh: '锁定目标',
+          shortEn: 'LOCK',
+          dotColor: '#E5C380',
+        }
+      : baseStatusMeta;
   const isLoading = stage === 'camera' || stage === 'model';
 
   return (
@@ -778,6 +837,7 @@ export function CabinGestureOverlay({
         aria-hidden="true"
         data-gesture-cursor="true"
         data-gesture-state={gesture}
+        data-pinch-lock={pinchLockPhase.toLowerCase()}
         className="fixed left-0 top-0 pointer-events-none z-[65] will-change-transform"
         style={{
           opacity: 0,
@@ -795,14 +855,25 @@ export function CabinGestureOverlay({
               'radial-gradient(circle, rgba(255, 245, 220, 0.36) 0%, rgba(216, 183, 123, 0.16) 48%, transparent 74%)',
           }}
         />
-        {/* Delicate single-shot pinch ripple */}
+        {/* Delicate champagne-gold Pinch Lock intent ring (visible while LOCKED / PINCHED) */}
         <div
-          ref={cursorRippleRef}
-          className="absolute left-0 top-0 w-8 h-8 rounded-full border"
+          ref={cursorLockRingRef}
+          className="absolute left-0 top-0 w-5 h-5 rounded-full border-[1.25px] transition-all duration-150"
           style={{
             opacity: 0,
-            transform: 'translate(-50%, -50%) scale(0.45)',
-            borderColor: 'rgba(255, 242, 208, 0.72)',
+            transform: 'translate(-50%, -50%) scale(1.38)',
+            borderColor: 'rgba(232, 201, 136, 0.90)',
+          }}
+        />
+        {/* Crisp single-shot click confirmation ripple */}
+        <div
+          ref={cursorRippleRef}
+          className="absolute left-0 top-0 w-8 h-8 rounded-full border-[1.25px]"
+          style={{
+            opacity: 0,
+            transform: 'translate(-50%, -50%) scale(0.42)',
+            borderColor: 'rgba(255, 240, 194, 0.92)',
+            boxShadow: '0 0 10px rgba(255, 232, 168, 0.55)',
           }}
         />
         {/* Warm ivory core light point */}
