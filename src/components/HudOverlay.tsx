@@ -309,7 +309,7 @@ export function HudOverlay({
   onToggleBloom,
   cabinAmbience,
   onCabinAmbiencePatch,
-  cabinEngine = '2.5d',
+  cabinEngine = 'gaussian',
   cabinView,
   onSelectCabinView,
   onResetCabinView,
@@ -717,7 +717,7 @@ export function HudOverlay({
             </button>
           </div>
 
-          {/* 3 Horizontal Editorial Appearance Cards */}
+          {/* Horizontal Editorial Appearance Cards */}
           <div className="space-y-3">
             {APPEARANCE_LIST.map((item, idx) => {
               const selected = appearance.id === item.id;
@@ -1748,10 +1748,10 @@ export function HudOverlay({
           >
             {(
               [
-                { id: 'overview', en: 'Overview', zh: '全景', desktopOnly: cabinEngine === '3d' },
-                { id: 'tree', en: 'Tree', zh: '圣诞树', desktopOnly: false },
-                { id: 'fireplace', en: 'Fireplace', zh: '壁炉', desktopOnly: false },
-                { id: 'memories', en: 'Memories', zh: '书房雪景', desktopOnly: false },
+                { id: 'overview', en: 'Overview', zh: '全景' },
+                { id: 'tree', en: 'Tree', zh: '圣诞树' },
+                { id: 'fireplace', en: 'Fireplace', zh: '壁炉' },
+                { id: 'memories', en: 'Memories', zh: '书房雪景' },
               ] as const
             ).map((v) => {
               const active = cabinView === v.id;
@@ -1760,7 +1760,7 @@ export function HudOverlay({
                   key={v.id}
                   type="button"
                   onClick={() => onSelectCabinView(v.id)}
-                  className={`${v.desktopOnly ? 'hidden sm:inline-flex' : 'inline-flex'} items-center gap-1.5 min-h-[34px] sm:min-h-0 px-2.5 py-1.5 sm:py-1 rounded-[2px] border text-[11px] sm:text-[10.5px] transition-all duration-200 cursor-pointer`}
+                  className="inline-flex items-center gap-1.5 min-h-[34px] sm:min-h-0 px-2.5 py-1.5 sm:py-1 rounded-[2px] border text-[11px] sm:text-[10.5px] transition-all duration-200 cursor-pointer"
                   style={{
                     borderColor: active ? `${ui.accent}66` : 'transparent',
                     background: active ? `${ui.accent}1c` : 'transparent',
@@ -1778,7 +1778,7 @@ export function HudOverlay({
               );
             })}
 
-            {(cabinEngine === '2.5d' || cabinEngine === 'gaussian') && onToggleCabinHotspots && (
+            {onToggleCabinHotspots && (
               <>
                 <span className="w-px h-3.5 bg-white/10 mx-0.5" aria-hidden="true" />
                 <button

@@ -7,7 +7,7 @@ import type {
   GalleryPhoto,
 } from '../../types';
 import { useFireAmbienceAudio } from '../../hooks/useFireAmbienceAudio';
-import { getCabin25DAssets, type Cabin25DArtRevision } from './cabin25dAssets';
+import { getCabin25DAssets } from './cabin25dAssets';
 import { computeStageGeometry, getCabin25DLayout } from './cabin25dLayout';
 import { CabinFireCanvas } from './CabinFireCanvas';
 import { CabinLivingDetailsCanvas } from './CabinLivingDetailsCanvas';
@@ -20,13 +20,6 @@ import type { CabinLoadState } from './VintageCabinPostcardLoader';
 function detectDebugHotspots(): boolean {
   if (typeof window === 'undefined') return false;
   return new URLSearchParams(window.location.search).get('cabin25dDebug') === 'hotspots';
-}
-
-function detectArtRevision(): Cabin25DArtRevision {
-  if (typeof window === 'undefined') return 'v4';
-  const param = new URLSearchParams(window.location.search).get('cabinArt');
-  if (param === 'v1' || param === 'v2' || param === 'v3' || param === 'v4') return param;
-  return 'v4';
 }
 
 interface VintageCabin25DSceneProps {
@@ -54,8 +47,8 @@ interface VintageCabin25DSceneProps {
  * - Layer 03: Authentic Extracted V4 Christmas Tree Fairy Lights (118 real bulbs, slow async twinkle & smooth dimming)
  * - Layer 04: Coupled Real-Time Firelight Room Bounce (stone/armchair/rug), Desk Lamp Dimming & Lived-In Micro-Details
  *             (foreground hot cocoa steam, 4 existing V4 candle flames swaying, ultra-sparse warm dust motes)
- * - Layer 05: Restrained Depth Parallax Plane (clean warm air depth on V4; bokeh sprig preserved on V1–V3)
- * - Layer 06: Pixel-Locked Normalized [0..1] Interactive Hotspots Layer (ready for Phase 3 modals)
+ * - Layer 05: Restrained Depth Parallax Plane (clean warm air depth)
+ * - Layer 06: Pixel-Locked Normalized [0..1] Interactive Hotspots Layer
  */
 export function VintageCabin25DScene({
   ambience,
@@ -77,9 +70,7 @@ export function VintageCabin25DScene({
   const [hoveredObjectId, setHoveredObjectId] = useState<CabinInteractiveTarget | null>(null);
 
   const debugHotspots = useMemo(() => detectDebugHotspots(), []);
-  const artRevision = useMemo(() => detectArtRevision(), []);
   const hotspotsVisible = showHotspots || debugHotspots;
-  const isV4 = artRevision === 'v4';
 
   // Independent procedural wood-burning hearth soundscape (auto-stops when switching theme or hiding tab)
   useFireAmbienceAudio({
@@ -115,15 +106,9 @@ export function VintageCabin25DScene({
   }, []);
 
   const isPortrait = viewport.w / Math.max(1, viewport.h) < 0.88;
-  const requestedVariant: 'desktop' | 'mobile' = isPortrait ? 'mobile' : 'desktop';
-  const assets = useMemo(
-    () => getCabin25DAssets(requestedVariant, artRevision),
-    [requestedVariant, artRevision]
-  );
-  // Lock layout coordinate frame strictly to the artwork currently rendered (prevents any seam or drift!)
-  const layoutVariant: 'desktop' | 'mobile' =
-    requestedVariant === 'mobile' && assets.hasDedicatedMobileArt ? 'mobile' : 'desktop';
-  const layout = getCabin25DLayout(layoutVariant, artRevision);
+  const layoutVariant: 'desktop' | 'mobile' = isPortrait ? 'mobile' : 'desktop';
+  const assets = useMemo(() => getCabin25DAssets(layoutVariant), [layoutVariant]);
+  const layout = getCabin25DLayout(layoutVariant);
   const baseSrc = isLite ? assets.baseLite : assets.baseFull;
   const onLoadProgressRef = useRef(onLoadProgress);
   onLoadProgressRef.current = onLoadProgress;
@@ -323,7 +308,7 @@ export function VintageCabin25DScene({
       className="relative w-full h-full overflow-hidden select-none"
       style={{ backgroundColor: '#120b08' }}
       data-cabin-engine="2.5d"
-      data-cabin-art={artRevision}
+      data-cabin-art="v4"
       data-cabin-variant={layoutVariant}
       data-window-backdrop={ambience.windowBackdrop}
     >
@@ -386,17 +371,15 @@ export function VintageCabin25DScene({
                 style={{ transform: 'translate3d(0px, 0px, 0) scale(1.06)' }}
               >
                 {/* Classic Moonlit Winter Night (V4 inpainted mullion-free snowy pines & full moon) */}
-                {assets.outdoorMoonlit && (
-                  <img
-                    src={assets.outdoorMoonlit}
-                    alt=""
-                    aria-hidden="true"
-                    draggable={false}
-                    decoding="async"
-                    className="absolute inset-0 w-full h-full object-fill transition-opacity duration-900"
-                    style={{ opacity: isAurora ? 0 : 1 }}
-                  />
-                )}
+                <img
+                  src={assets.outdoorMoonlit}
+                  alt=""
+                  aria-hidden="true"
+                  draggable={false}
+                  decoding="async"
+                  className="absolute inset-0 w-full h-full object-fill transition-opacity duration-900"
+                  style={{ opacity: isAurora ? 0 : 1 }}
+                />
 
                 {/* Aurora Winter Night Vista */}
                 <img
@@ -433,28 +416,24 @@ export function VintageCabin25DScene({
           {/* =================================================================
               LAYER 02b — ORGANIC PROCEDURAL WOOD FIRE, EMBERS & SPARKS (V4 Desktop & Mobile)
              ================================================================= */}
-          {isV4 && (
-            <CabinFireCanvas
-              variant={layoutVariant}
-              intensity={ambience.fireIntensity}
-              lightBounceRef={lightBounceRef}
-              isLite={isLite}
-              prefersReducedMotion={prefersReducedMotion}
-            />
-          )}
+          <CabinFireCanvas
+            variant={layoutVariant}
+            intensity={ambience.fireIntensity}
+            lightBounceRef={lightBounceRef}
+            isLite={isLite}
+            prefersReducedMotion={prefersReducedMotion}
+          />
 
           {/* =================================================================
               LAYER 03 — AUTHENTIC EXTRACTED V4 CHRISTMAS TREE FAIRY LIGHTS
              ================================================================= */}
-          {isV4 && (
-            <CabinTreeLightsCanvas
-              variant={layoutVariant}
-              brightness={ambience.treeLightBrightness}
-              mode={ambience.treeLightsMode}
-              isLite={isLite}
-              prefersReducedMotion={prefersReducedMotion}
-            />
-          )}
+          <CabinTreeLightsCanvas
+            variant={layoutVariant}
+            brightness={ambience.treeLightBrightness}
+            mode={ambience.treeLightsMode}
+            isLite={isLite}
+            prefersReducedMotion={prefersReducedMotion}
+          />
 
           {/* =================================================================
               LAYER 04 — COUPLED FIRELIGHT ROOM BOUNCE, DESK LAMP & WINDOW SPILL
@@ -471,7 +450,7 @@ export function VintageCabin25DScene({
             <div
               className="absolute inset-0"
               style={{
-                opacity: `calc((var(--fire-glow, 0.55) - 0.12) * ${isV4 ? 0.34 : 0.24})`,
+                opacity: 'calc((var(--fire-glow, 0.55) - 0.12) * 0.34)',
                 mixBlendMode: 'screen',
                 background:
                   layoutVariant === 'desktop'
@@ -481,18 +460,16 @@ export function VintageCabin25DScene({
             />
 
             {/* 2. Subtle dimming of hearth-side stone/rug when fireplace intensity is dialed near embers-only */}
-            {isV4 && (
-              <div
-                className="absolute inset-0 transition-opacity duration-700"
-                style={{
-                  opacity: Math.max(0, (0.48 - fireLevelNorm) / 0.48) * 0.44,
-                  background:
-                    layoutVariant === 'desktop'
-                      ? 'radial-gradient(ellipse 25% 28% at 27.5% 66%, rgba(16, 10, 8, 0.72) 0%, rgba(16, 10, 8, 0.28) 56%, transparent 85%)'
-                      : 'radial-gradient(ellipse 38% 22% at 12% 53%, rgba(16, 10, 8, 0.72) 0%, rgba(16, 10, 8, 0.28) 56%, transparent 85%)',
-                }}
-              />
-            )}
+            <div
+              className="absolute inset-0 transition-opacity duration-700"
+              style={{
+                opacity: Math.max(0, (0.48 - fireLevelNorm) / 0.48) * 0.44,
+                background:
+                  layoutVariant === 'desktop'
+                    ? 'radial-gradient(ellipse 25% 28% at 27.5% 66%, rgba(16, 10, 8, 0.72) 0%, rgba(16, 10, 8, 0.28) 56%, transparent 85%)'
+                    : 'radial-gradient(ellipse 38% 22% at 12% 53%, rgba(16, 10, 8, 0.72) 0%, rgba(16, 10, 8, 0.28) 56%, transparent 85%)',
+              }}
+            />
 
             {/* 3. Subtle cool aurora/moonlight rim tint softly kissing the window sill & curtain fold */}
             <div
@@ -523,19 +500,16 @@ export function VintageCabin25DScene({
           {/* =================================================================
               LAYER 04b — LIVED-IN MICRO-DETAILS (Cocoa Steam, Candle Sway & Dust)
              ================================================================= */}
-          {isV4 && (
-            <CabinLivingDetailsCanvas
-              variant={layoutVariant}
-              deskLampOn={ambience.deskLampOn}
-              fireIntensity={ambience.fireIntensity}
-              isLite={isLite}
-              prefersReducedMotion={prefersReducedMotion}
-            />
-          )}
+          <CabinLivingDetailsCanvas
+            variant={layoutVariant}
+            deskLampOn={ambience.deskLampOn}
+            fireIntensity={ambience.fireIntensity}
+            isLite={isLite}
+            prefersReducedMotion={prefersReducedMotion}
+          />
 
           {/* =================================================================
               LAYER 05 — RESTRAINED FOREGROUND DEPTH PARALLAX PLANE
-              V1–V3 preserve bokeh pine corner; V4 uses subtle uncluttered warm edge depth!
              ================================================================= */}
           {!isLite && (
             <div
@@ -544,31 +518,14 @@ export function VintageCabin25DScene({
               data-layer="05-foreground-depth"
               aria-hidden="true"
             >
-              {assets.foregroundBokeh && layoutVariant === 'desktop' ? (
-                <img
-                  src={assets.foregroundBokeh}
-                  alt=""
-                  draggable={false}
-                  decoding="async"
-                  className="absolute"
-                  style={{
-                    left: '76%',
-                    top: '72%',
-                    width: '24%',
-                    height: '28%',
-                    objectFit: 'fill',
-                  }}
-                />
-              ) : (
-                /* Whisper-soft optical foreground vignette corners moving subtly for tactile 2.5D depth without adding objects */
-                <div
-                  className="absolute inset-0"
-                  style={{
-                    background:
-                      'radial-gradient(ellipse 24% 22% at 6% 94%, rgba(255, 198, 122, 0.05) 0%, transparent 72%), radial-gradient(ellipse 20% 18% at 96% 96%, rgba(14, 10, 8, 0.22) 0%, transparent 72%)',
-                  }}
-                />
-              )}
+              {/* Whisper-soft optical foreground vignette corners moving subtly for tactile 2.5D depth without adding objects */}
+              <div
+                className="absolute inset-0"
+                style={{
+                  background:
+                    'radial-gradient(ellipse 24% 22% at 6% 94%, rgba(255, 198, 122, 0.05) 0%, transparent 72%), radial-gradient(ellipse 20% 18% at 96% 96%, rgba(14, 10, 8, 0.22) 0%, transparent 72%)',
+                }}
+              />
             </div>
           )}
 

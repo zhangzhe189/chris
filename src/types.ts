@@ -21,21 +21,19 @@ export interface AppearanceCapabilities {
   supportsStarlightSettings: boolean;
 }
 
-/** Vintage Cabin render engine: default photorealistic 2.5D layered scene, desktop spatial MVE (`?cabinEngine=spatial`), desktop Spatial V2 hybrid refinement (`?cabinEngine=spatial-v2`), Apple SHARP 3DGS experiment (`?cabinEngine=gaussian`), or legacy 3D fallback (`?cabinEngine=3d`) */
-export type CabinEngineMode = '2.5d' | 'spatial' | 'spatial-v2' | 'gaussian' | '3d';
+/** Vintage Cabin render engine: default Apple SHARP 3DGS (`gaussian`) or photorealistic 2.5D fallback (`?lite` / `?cabinEngine=2.5d`) */
+export type CabinEngineMode = 'gaussian' | '2.5d';
 
 /** Vintage Cabin cinematic viewpoints (Overview + focused Tree / Fireplace / Memories views) */
 export type CabinViewPreset = 'overview' | 'tree' | 'fireplace' | 'memories';
 
-/** Outdoor winter window backdrop mode for Vintage Noel 2.5D cabin */
+/** Outdoor winter window backdrop mode for Vintage Noel cabin */
 export type CabinWindowBackdropMode = 'classic-moon' | 'aurora-night';
 
-/** Vintage Cabin ambient state (shared cleanly across Phase 2 2.5D dynamic modules & 3D fallback) */
+/** Vintage Cabin ambient state (shared cleanly across Gaussian 3DGS and 2.5D fallback) */
 export interface CabinAmbienceState {
   /** Fireplace flame & ember intensity [0..100] */
   fireIntensity: number;
-  /** Legacy discrete level synced automatically for 3D fallback (`?cabinEngine=3d`) */
-  fireplaceLevel: 'normal' | 'bright';
   /** Christmas tree fairy light brightness [0..100] */
   treeLightBrightness: number;
   /** Christmas tree light behavior: gentle asynchronous twinkle vs warm steady */
@@ -44,13 +42,11 @@ export interface CabinAmbienceState {
   windowBackdrop: CabinWindowBackdropMode;
   /** Window snowfall intensity [0..100] (0 pauses snowfall cleanly) */
   snowIntensity: number;
-  /** Legacy discrete level synced automatically for 3D fallback */
-  windowSnowLevel: 'light' | 'heavy';
   /** Independent fireplace crackling wood ambient audio switch */
   fireAmbienceEnabled: boolean;
   /** Independent fireplace crackling wood audio volume [0..100] */
   fireAmbienceVolume: number;
-  /** Subtle clamped 2.5D depth parallax toggle */
+  /** Subtle clamped depth parallax toggle */
   parallaxEnabled: boolean;
   /** Study desk warm lamp toggle */
   deskLampOn: boolean;

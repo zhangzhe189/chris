@@ -65,23 +65,3 @@ export interface Cabin25DVariantLayout {
   /** All 7 interactive object hotspots aligned to the artwork */
   hotspots: Cabin25DHotspotDef[];
 }
-
-/**
- * Unified personal storytelling content schema (pre-wired for Phase 3 interactive modals:
- * custom letter, stocking wishes, gift surprise cards & album photo integration).
- */
-export interface CabinStoryContent {
-  letter: {
-    salutation: string;
-    body: string;
-    signature: string;
-    dateLabel: string;
-  };
-  stockingNotes: string[];
-  giftMessages: {
-    id: string;
-    title: string;
-    message: string;
-    photoId?: string;
-  }[];
-}

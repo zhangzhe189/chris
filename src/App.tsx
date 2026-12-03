@@ -59,27 +59,9 @@ import type {
   SnowBurstRequest,
 } from './types';
 
-const VintageCabinScene = lazy(() =>
-  import('./components/cabin/VintageCabinScene').then((m) => ({
-    default: m.VintageCabinScene,
-  }))
-);
-
 const VintageCabin25DScene = lazy(() =>
   import('./components/cabin25d/VintageCabin25DScene').then((m) => ({
     default: m.VintageCabin25DScene,
-  }))
-);
-
-const VintageCabinSpatialScene = lazy(() =>
-  import('./components/cabin25d/VintageCabinSpatialScene').then((m) => ({
-    default: m.VintageCabinSpatialScene,
-  }))
-);
-
-const VintageCabinSpatialV2Scene = lazy(() =>
-  import('./components/cabin25d/VintageCabinSpatialV2Scene').then((m) => ({
-    default: m.VintageCabinSpatialV2Scene,
   }))
 );
 
@@ -94,45 +76,28 @@ function detectLiteMode(): boolean {
   return new URLSearchParams(window.location.search).has('lite');
 }
 
-function detectSoloDebugMode(): boolean {
-  if (typeof window === 'undefined') return false;
-  return new URLSearchParams(window.location.search).get('cabinDebug') === 'tree';
-}
-
 function detectCabinEngineMode(): CabinEngineMode {
   if (typeof window === 'undefined') return 'gaussian';
   const params = new URLSearchParams(window.location.search);
   const engine = params.get('cabinEngine');
-  if (engine === '3d' || params.get('cabinDebug') === 'tree') {
-    return '3d';
-  }
   if (engine === '2.5d') {
     return '2.5d';
   }
   if (engine === 'gaussian') {
     return 'gaussian';
   }
-  if (engine === 'spatial-v2' || params.get('cabinSpatial') === '2') {
-    return 'spatial-v2';
-  }
-  if (engine === 'spatial' || params.get('cabinSpatial') === '1') {
-    return 'spatial';
-  }
-  // Default: Apple SHARP 3DGS on BOTH desktop (landscape) & mobile (portrait); fall back to 2.5D only on ?lite
+  // Default: Apple SHARP 3DGS on both desktop (landscape) & mobile (portrait); fall back to 2.5D on ?lite
   if (params.has('lite')) {
     return '2.5d';
   }
   return 'gaussian';
 }
 
-function detectInitialCabinView(engine: CabinEngineMode): CabinViewPreset {
+function detectInitialCabinView(): CabinViewPreset {
   if (typeof window === 'undefined') return 'overview';
   const param = new URLSearchParams(window.location.search).get('cabinView');
   if (param === 'overview' || param === 'tree' || param === 'fireplace' || param === 'memories') {
     return param;
-  }
-  if (engine === '3d') {
-    return window.innerWidth < 768 ? 'tree' : 'overview';
   }
   return 'overview';
 }
@@ -141,12 +106,10 @@ const CABIN_AMBIENCE_STORAGE_KEY = 'christmas-wonderland:cabin-ambience:v2';
 
 const DEFAULT_CABIN_AMBIENCE: CabinAmbienceState = {
   fireIntensity: 62,
-  fireplaceLevel: 'normal',
   treeLightBrightness: 74,
   treeLightsMode: 'twinkle',
   windowBackdrop: 'classic-moon',
   snowIntensity: 48,
-  windowSnowLevel: 'light',
   fireAmbienceEnabled: false,
   fireAmbienceVolume: 55,
   parallaxEnabled: true,
@@ -204,14 +167,11 @@ function loadInitialCabinAmbience(): CabinAmbienceState {
       base.fireIntensity = Math.max(0, Math.min(100, Number(fireParam)));
     }
   }
-  base.fireplaceLevel = base.fireIntensity >= 75 ? 'bright' : 'normal';
-  base.windowSnowLevel = base.snowIntensity >= 65 ? 'heavy' : 'light';
   return base;
 }
 
 export function App() {
   const isLite = useMemo(() => detectLiteMode(), []);
-  const isSoloDebug = useMemo(() => detectSoloDebugMode(), []);
   const [cabinEngine, setCabinEngine] = useState<CabinEngineMode>(() => detectCabinEngineMode());
 
   // Appearance and SceneState are strictly independent
@@ -219,11 +179,9 @@ export function App() {
   const appearance = useMemo(() => getAppearance(appearanceId), [appearanceId]);
   const [sceneState, setSceneState] = useState<SceneState>('QUIET');
 
-  // Extensible Vintage Cabin ambient state (shared cleanly between 2.5D & 3D fallback)
+  // Extensible Vintage Cabin ambient state (shared cleanly across Gaussian 3DGS & 2.5D fallback)
   const [cabinAmbience, setCabinAmbience] = useState<CabinAmbienceState>(loadInitialCabinAmbience);
-  const [cabinView, setCabinView] = useState<CabinViewPreset>(() =>
-    detectInitialCabinView(detectCabinEngineMode())
-  );
+  const [cabinView, setCabinView] = useState<CabinViewPreset>(() => detectInitialCabinView());
   const [cabinResetViewNonce, setCabinResetViewNonce] = useState(0);
   const [showCabinHotspots, setShowCabinHotspots] = useState(false);
   const [cabinInteraction, setCabinInteraction] = useState<CabinInteractionState>(null);
@@ -424,17 +382,6 @@ export function App() {
   const handleCabinAmbiencePatch = useCallback((patch: Partial<CabinAmbienceState>) => {
     setCabinAmbience((prev) => {
       const next: CabinAmbienceState = { ...prev, ...patch };
-      // Keep continuous Phase 2 controls & legacy 3D discrete mirrors mutually in sync
-      if (patch.fireIntensity !== undefined) {
-        next.fireplaceLevel = patch.fireIntensity >= 75 ? 'bright' : 'normal';
-      } else if (patch.fireplaceLevel !== undefined) {
-        next.fireIntensity = patch.fireplaceLevel === 'bright' ? 86 : 62;
-      }
-      if (patch.snowIntensity !== undefined) {
-        next.windowSnowLevel = patch.snowIntensity >= 65 ? 'heavy' : 'light';
-      } else if (patch.windowSnowLevel !== undefined) {
-        next.snowIntensity = patch.windowSnowLevel === 'heavy' ? 82 : 48;
-      }
       try {
         window.localStorage.setItem(CABIN_AMBIENCE_STORAGE_KEY, JSON.stringify(next));
       } catch {
@@ -445,11 +392,9 @@ export function App() {
   }, []);
 
   const handleResetCabinView = useCallback(() => {
-    const defaultView: CabinViewPreset =
-      cabinEngine === '3d' && window.innerWidth < 768 ? 'tree' : 'overview';
-    setCabinView(defaultView);
+    setCabinView('overview');
     setCabinResetViewNonce((n) => n + 1);
-  }, [cabinEngine]);
+  }, []);
 
   const handleRetryCabinLoad = useCallback(() => {
     setCabinEngine(detectCabinEngineMode());
@@ -676,8 +621,7 @@ export function App() {
   const effectiveHandTracking =
     appearance.capabilities.supportsHandTracking && handTrackingEnabled;
   const isVintageCabin = appearance.capabilities.sceneType === 'vintage-cabin';
-  const showVintagePostcardLoader =
-    isVintageCabin && (cabinEngine === 'gaussian' || cabinEngine === '2.5d');
+  const showVintagePostcardLoader = isVintageCabin;
   const activeCabinTarget: CabinInteractiveTarget | null = useMemo(() => {
     if (!cabinInteraction) return null;
     if (cabinInteraction.kind === 'gift') return cabinInteraction.id;
@@ -694,54 +638,52 @@ export function App() {
       className="fixed inset-0 w-full h-[100dvh] text-white overflow-hidden transition-colors duration-700"
       style={{ background: config.bgColor }}
     >
-      {!isSoloDebug && (
-        <HudOverlay
-          sceneState={effectiveSceneState}
-          onSceneStateChange={handleSceneStateChange}
-          appearance={appearance}
-          onSelectAppearance={handleSelectAppearance}
-          config={config}
-          onConfigPatch={handleConfigPatch}
-          onToggleBloom={handleToggleBloom}
-          cabinAmbience={cabinAmbience}
-          onCabinAmbiencePatch={handleCabinAmbiencePatch}
-          cabinEngine={cabinEngine}
-          cabinView={cabinView}
-          onSelectCabinView={handleSelectCabinView}
-          onResetCabinView={handleResetCabinView}
-          showCabinHotspots={showCabinHotspots}
-          onToggleCabinHotspots={handleToggleCabinHotspots}
-          cabinInteraction={cabinInteraction}
-          onOpenCabinAlbum={() => setCabinInteraction({ kind: 'album' })}
-          onOpenCabinWishes={() => setCabinInteraction({ kind: 'wishes' })}
-          onCloseCabinInteraction={() => setCabinInteraction(null)}
-          wishCount={wishes.length}
-          isPlaying={isPlaying}
-          onTogglePlay={() => setIsPlaying((p) => !p)}
-          audioName={audioName}
-          activeTrackId={activeTrackId}
-          onSelectTrack={handleSelectTrack}
-          hasCustomAudio={customAudioUrl !== null}
-          onAudioUpload={handleAudioUpload}
-          onResetAudio={handleResetAudio}
-          autoplayBlocked={autoplayBlocked}
-          onUnlockAudio={unlockAudio}
-          photos={galleryPhotos}
-          focusedPhotoId={focusedPhotoId}
-          onSelectPhoto={setFocusedPhotoId}
-          onPhotoUpload={handlePhotoUpload}
-          onRemovePhoto={handleRemovePhoto}
-          onRestoreDefaultPhotos={handleRestoreDefaultPhotos}
-          hasRemovedDefaults={removedDefaultIds.length > 0}
-          handTrackingEnabled={effectiveHandTracking}
-          onToggleHandTracking={handleToggleHandTracking}
-          cabinGestureEnabled={cabinGestureEnabled}
-          onToggleCabinGesture={() => setCabinGestureEnabled((prev) => !prev)}
-          gesture={hudGesture}
-          isHandPresent={isHandPresent}
-          cursorRef={cursorElRef}
-        />
-      )}
+      <HudOverlay
+        sceneState={effectiveSceneState}
+        onSceneStateChange={handleSceneStateChange}
+        appearance={appearance}
+        onSelectAppearance={handleSelectAppearance}
+        config={config}
+        onConfigPatch={handleConfigPatch}
+        onToggleBloom={handleToggleBloom}
+        cabinAmbience={cabinAmbience}
+        onCabinAmbiencePatch={handleCabinAmbiencePatch}
+        cabinEngine={cabinEngine}
+        cabinView={cabinView}
+        onSelectCabinView={handleSelectCabinView}
+        onResetCabinView={handleResetCabinView}
+        showCabinHotspots={showCabinHotspots}
+        onToggleCabinHotspots={handleToggleCabinHotspots}
+        cabinInteraction={cabinInteraction}
+        onOpenCabinAlbum={() => setCabinInteraction({ kind: 'album' })}
+        onOpenCabinWishes={() => setCabinInteraction({ kind: 'wishes' })}
+        onCloseCabinInteraction={() => setCabinInteraction(null)}
+        wishCount={wishes.length}
+        isPlaying={isPlaying}
+        onTogglePlay={() => setIsPlaying((p) => !p)}
+        audioName={audioName}
+        activeTrackId={activeTrackId}
+        onSelectTrack={handleSelectTrack}
+        hasCustomAudio={customAudioUrl !== null}
+        onAudioUpload={handleAudioUpload}
+        onResetAudio={handleResetAudio}
+        autoplayBlocked={autoplayBlocked}
+        onUnlockAudio={unlockAudio}
+        photos={galleryPhotos}
+        focusedPhotoId={focusedPhotoId}
+        onSelectPhoto={setFocusedPhotoId}
+        onPhotoUpload={handlePhotoUpload}
+        onRemovePhoto={handleRemovePhoto}
+        onRestoreDefaultPhotos={handleRestoreDefaultPhotos}
+        hasRemovedDefaults={removedDefaultIds.length > 0}
+        handTrackingEnabled={effectiveHandTracking}
+        onToggleHandTracking={handleToggleHandTracking}
+        cabinGestureEnabled={cabinGestureEnabled}
+        onToggleCabinGesture={() => setCabinGestureEnabled((prev) => !prev)}
+        gesture={hudGesture}
+        isHandPresent={isHandPresent}
+        cursorRef={cursorElRef}
+      />
 
       {isVintageCabin && cabinEngine === 'gaussian' && cabinGestureEnabled && (
         <CabinGestureOverlay
@@ -803,15 +745,7 @@ export function App() {
           }
         >
           {isVintageCabin ? (
-            cabinEngine === '3d' ? (
-              <VintageCabinScene
-                photos={galleryPhotos}
-                ambience={cabinAmbience}
-                viewPreset={cabinView}
-                resetViewNonce={cabinResetViewNonce}
-                isLite={isLite}
-              />
-            ) : cabinEngine === 'gaussian' ? (
+            cabinEngine === 'gaussian' ? (
               <VintageCabinGaussianScene
                 key={`gaussian-${cabinLoadSessionKey}`}
                 photos={galleryPhotos}
@@ -827,26 +761,6 @@ export function App() {
                 gestureFrameRef={cabinGestureFrameRef}
                 onLoadProgress={setCabinLoadState}
                 onFallbackTo25D={() => setCabinEngine('2.5d')}
-                isLite={isLite}
-              />
-            ) : cabinEngine === 'spatial-v2' ? (
-              <VintageCabinSpatialV2Scene
-                photos={galleryPhotos}
-                ambience={cabinAmbience}
-                onAmbiencePatch={handleCabinAmbiencePatch}
-                viewPreset={cabinView}
-                onSelectViewPreset={handleSelectCabinView}
-                showHotspots={showCabinHotspots}
-                isLite={isLite}
-              />
-            ) : cabinEngine === 'spatial' ? (
-              <VintageCabinSpatialScene
-                photos={galleryPhotos}
-                ambience={cabinAmbience}
-                onAmbiencePatch={handleCabinAmbiencePatch}
-                viewPreset={cabinView}
-                onSelectViewPreset={handleSelectCabinView}
-                showHotspots={showCabinHotspots}
                 isLite={isLite}
               />
             ) : (
