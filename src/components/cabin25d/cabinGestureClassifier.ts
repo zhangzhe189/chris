@@ -12,26 +12,19 @@ function clamp01(v: number): number {
   return v < 0 ? 0 : v > 1 ? 1 : v;
 }
 
+function clampRange(v: number, lo: number, hi: number): number {
+  return v < lo ? lo : v > hi ? hi : v;
+}
+
+function smoothstep(edge0: number, edge1: number, x: number): number {
+  const t = clamp01((x - edge0) / Math.max(1e-5, edge1 - edge0));
+  return t * t * (3 - 2 * t);
+}
+
 function distAspect(a: HandLandmark21, b: HandLandmark21, aspect: number): number {
   const dx = (a.x - b.x) * aspect;
   const dy = a.y - b.y;
   return Math.hypot(dx, dy);
-}
-
-/**
- * Maps an ergonomic inner box of the mirrored webcam frame to [0..1] full screen
- * so users can comfortably reach corner objects (stockings on far left, desk lamp / window on far right)
- * without stretching their hand out of the camera field of view.
- */
-function mapActiveRegion(mirroredX: number, rawY: number): { x: number; y: number } {
-  const mxMin = 0.11;
-  const mxMax = 0.89;
-  const myMin = 0.11;
-  const myMax = 0.87;
-  return {
-    x: clamp01((mirroredX - mxMin) / (mxMax - mxMin)),
-    y: clamp01((rawY - myMin) / (myMax - myMin)),
-  };
 }
 
 /**
@@ -50,10 +43,10 @@ class OneEuroAxis {
     private readonly dCutoff = 1.2
   ) {}
 
-  reset(val = 0.5) {
+  reset(val = 0.5, markInitialized = false) {
     this.prevValue = val;
     this.prevDeriv = 0;
-    this.initialized = false;
+    this.initialized = markInitialized;
   }
 
   private alpha(cutoff: number, dtSec: number): number {
@@ -104,10 +97,20 @@ export interface ClassifierStepOutput {
  *  4. FIST      — Closed fist immediately halts camera motion, clears hover, never clicks
  */
 export class CabinGestureClassifier {
-  private readonly ptrFilterX = new OneEuroAxis(1.65, 2.8);
-  private readonly ptrFilterY = new OneEuroAxis(1.65, 2.8);
+  // Smooth raw mirrored fingertip before computing Air Trackpad relative deltas
+  private readonly ptrInputFilterX = new OneEuroAxis(1.9, 3.2);
+  private readonly ptrInputFilterY = new OneEuroAxis(1.9, 3.2);
   private readonly palmFilterX = new OneEuroAxis(1.15, 1.4);
   private readonly palmFilterY = new OneEuroAxis(1.15, 1.4);
+
+  // Persistent Air Trackpad virtual cursor [0..1] (preserved cleanly across FIST clutches!)
+  private cursorX = 0.5;
+  private cursorY = 0.5;
+  private trackAnchorReady = false;
+  private prevTrackX = 0.5;
+  private prevTrackY = 0.5;
+  private smoothPalmScale = 0.145;
+  private absentSinceMs = 0;
 
   private stableGesture: CabinGestureKind = 'IDLE';
   private pendingGesture: CabinGestureKind = 'IDLE';
@@ -131,18 +134,40 @@ export class CabinGestureClassifier {
   private lastTimestamp = 0;
 
   reset(): void {
-    this.ptrFilterX.reset(0.5);
-    this.ptrFilterY.reset(0.5);
+    this.ptrInputFilterX.reset(0.5);
+    this.ptrInputFilterY.reset(0.5);
     this.palmFilterX.reset(0.5);
     this.palmFilterY.reset(0.5);
+    this.cursorX = 0.5;
+    this.cursorY = 0.5;
+    this.trackAnchorReady = false;
+    this.prevTrackX = 0.5;
+    this.prevTrackY = 0.5;
+    this.smoothPalmScale = 0.145;
+    this.absentSinceMs = 0;
     this.stableGesture = 'IDLE';
     this.pendingGesture = 'IDLE';
     this.pendingCount = 0;
     this.missedFrames = 0;
     this.isPinched = false;
     this.pinchArmed = true;
+    this.prePinchX = 0.5;
+    this.prePinchY = 0.5;
+    this.lockedPinchX = 0.5;
+    this.lockedPinchY = 0.5;
     this.prevOpenPalmReady = false;
     this.lastTimestamp = 0;
+  }
+
+  /** Programmatically place the virtual Air Trackpad cursor (used for recentering or deterministic QA) */
+  setCursor(x: number, y: number): void {
+    this.cursorX = clampRange(x, 0.015, 0.985);
+    this.cursorY = clampRange(y, 0.015, 0.985);
+    this.prePinchX = this.cursorX;
+    this.prePinchY = this.cursorY;
+    this.lockedPinchX = this.cursorX;
+    this.lockedPinchY = this.cursorY;
+    this.trackAnchorReady = false;
   }
 
   /**
@@ -187,24 +212,29 @@ export class CabinGestureClassifier {
       this.pendingCount = 0;
       this.isPinched = false;
       this.pinchArmed = true;
+      this.trackAnchorReady = false;
       this.prevOpenPalmReady = false;
-      this.ptrFilterX.reset(outFrame.pointerX);
-      this.ptrFilterY.reset(outFrame.pointerY);
+      this.ptrInputFilterX.reset(0.5);
+      this.ptrInputFilterY.reset(0.5);
       this.palmFilterX.reset(0.5);
       this.palmFilterY.reset(0.5);
+      if (this.absentSinceMs === 0) {
+        this.absentSinceMs = nowMs;
+      }
 
       outFrame.isPresent = false;
       outFrame.gesture = 'IDLE';
       outFrame.palmDx = 0;
       outFrame.palmDy = 0;
       outFrame.pinchRatio = 1;
+      outFrame.isMagnetSnapped = false;
       outFrame.timestamp = nowMs;
 
       return {
         gesture: 'IDLE',
         isPresent: false,
-        pointerX: outFrame.pointerX,
-        pointerY: outFrame.pointerY,
+        pointerX: this.cursorX,
+        pointerY: this.cursorY,
         palmX: 0.5,
         palmY: 0.5,
         palmDx: 0,
@@ -216,6 +246,18 @@ export class CabinGestureClassifier {
       };
     }
 
+    // Re-center gently ONLY after a long absence (> 6s); brief drops preserve cursor position like a trackpad clutch!
+    if (this.absentSinceMs > 0) {
+      if (nowMs - this.absentSinceMs > 6000) {
+        this.cursorX = 0.5;
+        this.cursorY = 0.5;
+        this.prePinchX = 0.5;
+        this.prePinchY = 0.5;
+        this.lockedPinchX = 0.5;
+        this.lockedPinchY = 0.5;
+      }
+      this.absentSinceMs = 0;
+    }
     this.missedFrames = 0;
 
     const wrist = landmarks[0];
@@ -333,41 +375,88 @@ export class CabinGestureClassifier {
       }
     }
 
-    // 5. Index-tip screen pointer with ergonomic active-region mapping + One-Euro smoothing
-    const wasAbsent = !outFrame.isPresent;
-    const mappedPtr = mapActiveRegion(1 - indexTip.x, indexTip.y);
-    const filteredPtrX = this.ptrFilterX.filter(mappedPtr.x, dtSec);
-    const filteredPtrY = this.ptrFilterY.filter(mappedPtr.y, dtSec);
-    if (wasAbsent) {
-      this.prePinchX = filteredPtrX;
-      this.prePinchY = filteredPtrY;
-      this.lockedPinchX = filteredPtrX;
-      this.lockedPinchY = filteredPtrY;
-    }
+    // 5. Air Trackpad Relative Displacement + Velocity-Adaptive Pointer Acceleration
+    //    - Zero corner calibration needed: move comfortably inside a palm-sized center zone to reach the entire screen!
+    //    - Slow moves stay ultra-precise (1.65x); brisk sweeps smoothly accelerate (up to 3.8x) across the cabin.
+    //    - FIST / OPEN_PALM / hand drop acts naturally as a trackpad clutch (cursor holds steady until POINT resumes).
+    this.smoothPalmScale += (palmScale - this.smoothPalmScale) * Math.min(1, dtSec * 5.0);
+    const rawMirroredX = clamp01(1 - indexTip.x);
+    const rawInputY = clamp01(indexTip.y);
 
-    // Magnetic pre-pinch stabilization:
-    // While thumb is comfortably away (pinchRatio > 0.62), track live fingertip cleanly.
-    // As thumb approaches index (0.44..0.62), blend toward pre-pinch anchor so closing fingers doesn't pull cursor off target!
-    let finalPtrX = filteredPtrX;
-    let finalPtrY = filteredPtrY;
-    if (this.stableGesture === 'PINCH') {
+    if (this.stableGesture === 'POINT') {
+      if (!this.trackAnchorReady) {
+        // First frame entering POINT (after idle, FIST clutch, OPEN_PALM, or PINCH release):
+        // snap input filter cleanly to current fingertip so resuming POINT has ZERO phantom convergence drift!
+        this.ptrInputFilterX.reset(rawMirroredX, true);
+        this.ptrInputFilterY.reset(rawInputY, true);
+        this.trackAnchorReady = true;
+        this.prevTrackX = rawMirroredX;
+        this.prevTrackY = rawInputY;
+      } else {
+        const smoothInX = this.ptrInputFilterX.filter(rawMirroredX, dtSec);
+        const smoothInY = this.ptrInputFilterY.filter(rawInputY, dtSec);
+        const rawDx = smoothInX - this.prevTrackX;
+        const rawDy = smoothInY - this.prevTrackY;
+        this.prevTrackX = smoothInX;
+        this.prevTrackY = smoothInY;
+
+        // Distance-invariant scale normalization so sitting near/far from the webcam feels consistent
+        const scaleNorm = clampRange(0.145 / Math.max(0.06, this.smoothPalmScale), 0.72, 1.38);
+        const nx = rawDx * scaleNorm;
+        const ny = rawDy * scaleNorm;
+        const radial = Math.hypot(nx, ny);
+
+        // Smooth radial deadzone kills MediaPipe micro-tremor without creating diagonal axis-sticking
+        const DEADZONE = 0.0014;
+        if (radial > DEADZONE) {
+          const effR = radial - DEADZONE;
+          const ux = nx / radial;
+          const uy = ny / radial;
+
+          // Velocity-adaptive pointer acceleration curve (precision aim <-> effortless full-screen sweep)
+          const vel = effR / dtSec;
+          const accelT = smoothstep(0.08, 0.72, vel);
+          const gainX = 1.65 + accelT * 2.15;
+          const gainY = 1.50 + accelT * 1.85;
+
+          // Magnetic pre-pinch braking: smoothly damp cursor motion as thumb approaches index to pinch!
+          let pinchDamp = 1.0;
+          if (pinchRatio <= 0.60) {
+            const approach = clamp01((pinchRatio - PINCH_ENTER) / (0.60 - PINCH_ENTER));
+            pinchDamp = approach * approach;
+          }
+
+          const stepX = clampRange(ux * effR * gainX * pinchDamp, -0.13, 0.13);
+          const stepY = clampRange(uy * effR * gainY * pinchDamp, -0.13, 0.13);
+          this.cursorX = clampRange(this.cursorX + stepX, 0.015, 0.985);
+          this.cursorY = clampRange(this.cursorY + stepY, 0.015, 0.985);
+        }
+      }
+
+      if (pinchRatio > 0.56) {
+        this.prePinchX = this.cursorX;
+        this.prePinchY = this.cursorY;
+      }
+    } else if (this.stableGesture === 'PINCH') {
+      // Hold cursor rock-steady during PINCH and clear trackpad anchor so release never springs away!
+      this.trackAnchorReady = false;
+      this.prevTrackX = rawMirroredX;
+      this.prevTrackY = rawInputY;
       if (pinchFired) {
         this.lockedPinchX = this.prePinchX;
         this.lockedPinchY = this.prePinchY;
       }
-      finalPtrX = this.lockedPinchX;
-      finalPtrY = this.lockedPinchY;
-    } else if (pinchRatio > 0.60) {
-      this.prePinchX = filteredPtrX;
-      this.prePinchY = filteredPtrY;
+      this.cursorX = this.lockedPinchX;
+      this.cursorY = this.lockedPinchY;
     } else {
-      const approach = clamp01((pinchRatio - PINCH_ENTER) / (0.60 - PINCH_ENTER));
-      const blend = 0.25 + 0.75 * approach;
-      finalPtrX = this.prePinchX + (filteredPtrX - this.prePinchX) * blend;
-      finalPtrY = this.prePinchY + (filteredPtrY - this.prePinchY) * blend;
-      this.prePinchX = finalPtrX;
-      this.prePinchY = finalPtrY;
+      // FIST or OPEN_PALM: disengage trackpad clutch cleanly while preserving cursor position
+      this.trackAnchorReady = false;
+      this.prevTrackX = rawMirroredX;
+      this.prevTrackY = rawInputY;
     }
+
+    const finalPtrX = this.cursorX;
+    const finalPtrY = this.cursorY;
 
     // 6. Open-palm center tracking & deadzone-filtered camera delta
     const rawPalmMirroredX = 1 - (wrist.x + indexMcp.x + middleMcp.x + pinkyMcp.x) * 0.25;

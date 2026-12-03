@@ -44,6 +44,11 @@ export interface CabinGestureFrame {
   sceneCooldownUntil: number;
   /** Label of the 3D object currently hovered by the gesture cursor (written by scene) */
   hoveredTargetId: string | null;
+  /** Visually magnetized screen X/Y [0..1] when gently pulled toward a nearby 3D hotspot */
+  snappedX: number;
+  snappedY: number;
+  /** Whether the cursor is currently gently magnetized to a 3D hotspot */
+  isMagnetSnapped: boolean;
 }
 
 export function createEmptyCabinGestureFrame(enabled = false): CabinGestureFrame {
@@ -65,5 +70,8 @@ export function createEmptyCabinGestureFrame(enabled = false): CabinGestureFrame
     consumedPinchSequence: 0,
     sceneCooldownUntil: 0,
     hoveredTargetId: null,
+    snappedX: 0.5,
+    snappedY: 0.5,
+    isMagnetSnapped: false,
   };
 }

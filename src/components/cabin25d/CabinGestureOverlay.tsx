@@ -48,7 +48,7 @@ const GESTURE_STATUS_META: Record<
     shortEn: 'READY',
     dotColor: 'rgba(244, 235, 220, 0.42)',
   },
-  POINT: { zh: '食指指向 · 探索物件', mobileZh: '食指指向', shortEn: 'POINT', dotColor: '#FFF6E3' },
+  POINT: { zh: '食指触控 · 轻移瞄准', mobileZh: '指尖轻移', shortEn: 'POINT', dotColor: '#FFF6E3' },
   PINCH: { zh: '轻捏点击 · 触发互动', mobileZh: '轻捏触发', shortEn: 'PINCH', dotColor: '#E5C380' },
   OPEN_PALM: {
     zh: '张开手掌 · 移动镜头',
@@ -56,7 +56,7 @@ const GESTURE_STATUS_META: Record<
     shortEn: 'PALM',
     dotColor: '#D4A86A',
   },
-  FIST: { zh: '握拳暂停 · 停止控制', mobileZh: '握拳暂停', shortEn: 'FIST', dotColor: '#A9B59F' },
+  FIST: { zh: '握拳停顿 · 复位手位', mobileZh: '握拳停顿', shortEn: 'FIST', dotColor: '#A9B59F' },
 };
 
 const MODAL_GESTURE_STATUS_META: Record<
@@ -375,37 +375,86 @@ export function CabinGestureOverlay({
       onDismissModalRef.current?.();
     };
 
+    const findNearbyModalButton = (
+      clientX: number,
+      clientY: number,
+      hitEl: HTMLElement | null
+    ): HTMLElement | null => {
+      if (!hitEl || hitEl.getAttribute('role') === 'dialog') return null;
+      const dialog = hitEl.closest('[role="dialog"]');
+      if (!dialog) return null;
+      const directBtn = hitEl.closest('button, a, label, [role="button"]') as HTMLElement | null;
+      if (
+        directBtn &&
+        !directBtn.hasAttribute('disabled') &&
+        !directBtn.closest('[data-cabin-gesture-panel="true"]')
+      ) {
+        return directBtn;
+      }
+      // Subtle 14px proximity assist for small buttons inside modal cards (never steals outer backdrop close!)
+      const candidates = dialog.querySelectorAll('button, a, label, [role="button"]');
+      let best: HTMLElement | null = null;
+      let bestDist = 14;
+      for (let i = 0; i < candidates.length; i++) {
+        const el = candidates[i] as HTMLElement;
+        if (el.hasAttribute('disabled')) continue;
+        const r = el.getBoundingClientRect();
+        if (r.width <= 0 || r.height <= 0) continue;
+        const dx = Math.max(r.left - clientX, 0, clientX - r.right);
+        const dy = Math.max(r.top - clientY, 0, clientY - r.bottom);
+        const d = Math.hypot(dx, dy);
+        if (d <= bestDist) {
+          bestDist = d;
+          best = el;
+        }
+      }
+      return best;
+    };
+
     const updateMinimalCursorDom = (
       kind: CabinGestureKind,
       present: boolean,
       px: number,
       py: number,
       pinchFired: boolean,
-      modalHovering: boolean
+      modalHovering: boolean,
+      modalSnapPx?: { x: number; y: number } | null
     ) => {
       const wrap = cursorWrapRef.current;
       if (!wrap) return;
       const showCursor = present && (kind === 'POINT' || kind === 'PINCH');
       if (!showCursor) {
         wrap.style.opacity = '0';
+        wrap.dataset.gestureMagnet = 'false';
         return;
       }
       const vw = window.innerWidth || 1280;
       const vh = window.innerHeight || 720;
-      wrap.style.transform = `translate3d(${(px * vw).toFixed(1)}px, ${(py * vh).toFixed(1)}px, 0)`;
+
+      const gf = gestureFrameRef.current;
+      const useSceneMagnet = !interactionLockedRef.current && gf.isMagnetSnapped;
+      let drawPxX = (useSceneMagnet ? gf.snappedX : px) * vw;
+      let drawPxY = (useSceneMagnet ? gf.snappedY : py) * vh;
+      if (interactionLockedRef.current && modalSnapPx) {
+        drawPxX = px * vw + (modalSnapPx.x - px * vw) * 0.35;
+        drawPxY = py * vh + (modalSnapPx.y - py * vh) * 0.35;
+      }
+
+      wrap.style.transform = `translate3d(${drawPxX.toFixed(1)}px, ${drawPxY.toFixed(1)}px, 0)`;
       wrap.style.opacity = '1';
+      wrap.dataset.gestureMagnet = useSceneMagnet || Boolean(modalSnapPx) ? 'true' : 'false';
 
       const hovering = interactionLockedRef.current
         ? modalHovering
-        : Boolean(gestureFrameRef.current.hoveredTargetId);
+        : Boolean(gf.hoveredTargetId);
       if (cursorCoreRef.current) {
-        const scale = kind === 'PINCH' ? 0.78 : hovering ? 1.24 : 1.0;
+        const scale = kind === 'PINCH' ? 0.78 : hovering ? 1.26 : 1.0;
         cursorCoreRef.current.style.transform = `translate(-50%, -50%) scale(${scale})`;
       }
       if (cursorHaloRef.current) {
-        const haloScale = kind === 'PINCH' ? 1.42 : hovering ? 1.28 : 1.0;
+        const haloScale = kind === 'PINCH' ? 1.44 : hovering ? 1.32 : 1.0;
         cursorHaloRef.current.style.transform = `translate(-50%, -50%) scale(${haloScale})`;
-        cursorHaloRef.current.style.opacity = kind === 'PINCH' ? '0.96' : hovering ? '0.88' : '0.68';
+        cursorHaloRef.current.style.opacity = kind === 'PINCH' ? '0.96' : hovering ? '0.90' : '0.68';
       }
       if (pinchFired && cursorRippleRef.current) {
         const rip = cursorRippleRef.current;
@@ -437,6 +486,7 @@ export function CabinGestureOverlay({
       const out = classifier.step(landmarks, aspect, nowMs, gestureFrameRef.current);
 
       let modalHovering = false;
+      let modalSnapPx: { x: number; y: number } | null = null;
       if (interactionLockedRef.current) {
         const elapsedSinceModalOpen = nowMs - modalOpenedAtRef.current;
 
@@ -463,18 +513,21 @@ export function CabinGestureOverlay({
             }
           }
 
-          // Channel 2: Keep warm-white cursor active over modals -> hover & pinch DOM buttons or backdrop!
+          // Channel 2: Keep warm-white cursor active over modals -> hover & pinch DOM buttons (with 14px assist) or backdrop!
           const vw = window.innerWidth || 1280;
           const vh = window.innerHeight || 720;
 
           if (out.isPresent && out.gesture === 'POINT') {
-            const hitEl = document.elementFromPoint(out.pointerX * vw, out.pointerY * vh) as HTMLElement | null;
-            const dialog = hitEl?.closest('[role="dialog"]');
-            const btn = hitEl?.closest('button, a, label, [role="button"]') as HTMLElement | null;
-            if (btn && !btn.hasAttribute('disabled') && !btn.closest('[data-cabin-gesture-panel="true"]')) {
+            const cx = out.pointerX * vw;
+            const cy = out.pointerY * vh;
+            const hitEl = document.elementFromPoint(cx, cy) as HTMLElement | null;
+            const btn = findNearbyModalButton(cx, cy, hitEl);
+            if (btn) {
               setModalHoverEl(btn);
               modalHovering = true;
-            } else if (hitEl && hitEl.getAttribute('role') === 'dialog' && dialog) {
+              const r = btn.getBoundingClientRect();
+              modalSnapPx = { x: r.left + r.width * 0.5, y: r.top + r.height * 0.5 };
+            } else if (hitEl && hitEl.getAttribute('role') === 'dialog') {
               clearModalHover();
               modalHovering = true;
             } else {
@@ -487,9 +540,11 @@ export function CabinGestureOverlay({
           if (out.isPresent && out.pinchFired) {
             gestureFrameRef.current.consumedPinchSequence = gestureFrameRef.current.pinchSequence;
             if (elapsedSinceModalOpen >= MODAL_PINCH_GRACE_MS) {
-              const target = document.elementFromPoint(out.pinchX * vw, out.pinchY * vh) as HTMLElement | null;
-              const btn = target?.closest('button, a, label, [role="button"]') as HTMLElement | null;
-              if (btn && !btn.hasAttribute('disabled') && !btn.closest('[data-cabin-gesture-panel="true"]')) {
+              const px = out.pinchX * vw;
+              const py = out.pinchY * vh;
+              const target = document.elementFromPoint(px, py) as HTMLElement | null;
+              const btn = findNearbyModalButton(px, py, target);
+              if (btn) {
                 gestureFrameRef.current.sceneCooldownUntil = nowMs + 420;
                 btn.click();
               } else if (target && target.getAttribute('role') === 'dialog') {
@@ -516,7 +571,8 @@ export function CabinGestureOverlay({
         out.pointerX,
         out.pointerY,
         out.pinchFired,
-        modalHovering
+        modalHovering,
+        modalSnapPx
       );
       setGesture((prev) => (prev === out.gesture ? prev : out.gesture));
     };
@@ -537,6 +593,13 @@ export function CabinGestureOverlay({
       injectLandmarks: (landmarks: HandLandmark21[] | null, aspectW = 400, aspectH = 300) => {
         syntheticOverrideActive = true;
         processLandmarks(landmarks, aspectW, aspectH);
+      },
+      setCursorPosition: (nx: number, ny: number) => {
+        classifier.setCursor(nx, ny);
+        gestureFrameRef.current.pointerX = nx;
+        gestureFrameRef.current.pointerY = ny;
+        gestureFrameRef.current.pinchX = nx;
+        gestureFrameRef.current.pinchY = ny;
       },
       clearInjectedLandmarks: () => {
         syntheticOverrideActive = false;
@@ -978,10 +1041,10 @@ export function CabinGestureOverlay({
                 </>
               ) : (
                 <>
-                  <span>食指 · 指向选择</span>
+                  <span>食指 · 轻移控光点</span>
                   <span>捏合 · 触发互动</span>
                   <span>张掌 · 移动镜头</span>
-                  <span>握拳 · 停止控制</span>
+                  <span>握拳 · 停顿/复位手位</span>
                 </>
               )}
             </div>

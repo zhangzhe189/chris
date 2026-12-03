@@ -2298,6 +2298,99 @@ export function VintageCabinGaussianScene({
     let lastPinchSequence = 0;
     let lastGestureHoverId: CabinInteractiveTarget | CabinLivingTargetId | null = null;
     let lastGestureHoverAt = 0;
+    let magnetTargetId: CabinInteractiveTarget | CabinLivingTargetId | null = null;
+    const BACKGROUND_LIVING_IDS = new Set<string>([
+      'tree-lights',
+      'fireplace-hearth',
+      'snowy-window',
+    ]);
+
+    const resolveGestureTargetWithMagnet = (
+      localX: number,
+      localY: number,
+      rect: DOMRect
+    ): {
+      hitId: CabinInteractiveTarget | CabinLivingTargetId | null;
+      snappedX: number;
+      snappedY: number;
+      isMagnetSnapped: boolean;
+    } => {
+      const rw = Math.max(1, rect.width);
+      const rh = Math.max(1, rect.height);
+      const directHit = pickInteractiveTarget(rect.left + localX, rect.top + localY);
+      const directIsForeground = Boolean(directHit && !BACKGROUND_LIVING_IDS.has(directHit));
+
+      const enterR = isMobileProfile ? 42 : 52;
+      const exitR = isMobileProfile ? 54 : 66;
+
+      if (directIsForeground && directHit) {
+        magnetTargetId = directHit;
+        const pos = screenPositionsCache[directHit];
+        if (pos && pos.visible) {
+          return {
+            hitId: directHit,
+            snappedX: (localX + (pos.x - localX) * 0.28) / rw,
+            snappedY: (localY + (pos.y - localY) * 0.28) / rh,
+            isMagnetSnapped: true,
+          };
+        }
+        return {
+          hitId: directHit,
+          snappedX: localX / rw,
+          snappedY: localY / rh,
+          isMagnetSnapped: false,
+        };
+      }
+
+      let bestId: CabinInteractiveTarget | CabinLivingTargetId | null = null;
+      let bestDist = Infinity;
+      let bestX = localX;
+      let bestY = localY;
+      let bestLimit = enterR;
+
+      const consider = (id: CabinInteractiveTarget | CabinLivingTargetId) => {
+        const pos = screenPositionsCache[id];
+        if (!pos || !pos.visible) return;
+        const limit = id === magnetTargetId ? exitR : enterR;
+        const d = Math.hypot(pos.x - localX, pos.y - localY);
+        if (d <= limit && d < bestDist) {
+          bestDist = d;
+          bestId = id;
+          bestX = pos.x;
+          bestY = pos.y;
+          bestLimit = limit;
+        }
+      };
+
+      for (let i = 0; i < CABIN_INTERACTIVE_ANCHORS.length; i++) {
+        consider(CABIN_INTERACTIVE_ANCHORS[i].id);
+      }
+      livingAnchorPosMap.forEach((_, livingId) => {
+        if (!BACKGROUND_LIVING_IDS.has(livingId)) {
+          consider(livingId);
+        }
+      });
+
+      if (bestId) {
+        magnetTargetId = bestId;
+        const closeness = 1 - Math.min(1, bestDist / Math.max(1, bestLimit));
+        const pull = 0.34 + 0.42 * closeness;
+        return {
+          hitId: bestId,
+          snappedX: (localX + (bestX - localX) * pull) / rw,
+          snappedY: (localY + (bestY - localY) * pull) / rh,
+          isMagnetSnapped: true,
+        };
+      }
+
+      magnetTargetId = null;
+      return {
+        hitId: directHit,
+        snappedX: localX / rw,
+        snappedY: localY / rh,
+        isMagnetSnapped: false,
+      };
+    };
 
     const debugHandle = {
       version: 'gaussian-sharp-integrated',
@@ -2503,7 +2596,7 @@ export function VintageCabinGaussianScene({
         }
 
         if (gf.gesture === 'FIST') {
-          // Fist: immediately halt camera movement, clear Hover, never trigger clicks
+          // Fist: immediately halt camera movement, clear Hover & magnet, act as trackpad clutch
           freeTarget.yaw = freeCurrent.yaw;
           freeTarget.pitch = freeCurrent.pitch;
           if (gestureHoverOwned || hoveredTargetCur !== null) {
@@ -2511,6 +2604,8 @@ export function VintageCabinGaussianScene({
             gestureHoverOwned = false;
           }
           gf.hoveredTargetId = null;
+          gf.isMagnetSnapped = false;
+          magnetTargetId = null;
           lastGestureHoverId = null;
           lastPinchSequence = gf.pinchSequence;
         } else if (gf.gesture === 'OPEN_PALM') {
@@ -2520,6 +2615,8 @@ export function VintageCabinGaussianScene({
             gestureHoverOwned = false;
           }
           gf.hoveredTargetId = null;
+          gf.isMagnetSnapped = false;
+          magnetTargetId = null;
           if (isNewSample && !prefersReducedMotion) {
             const yawSens = isMobileProfile ? 1.15 : 1.48;
             const pitchSens = isMobileProfile ? 0.72 : 0.88;
@@ -2556,24 +2653,32 @@ export function VintageCabinGaussianScene({
         } else if (gf.gesture === 'POINT' || gf.gesture === 'PINCH') {
           const rect = renderer.domElement.getBoundingClientRect();
           if (gf.gesture === 'POINT') {
-            const gx = rect.left + gf.pointerX * rect.width;
-            const gy = rect.top + gf.pointerY * rect.height;
-            const hitId = pickInteractiveTarget(gx, gy);
-            setHoveredTargetState(hitId);
+            const res = resolveGestureTargetWithMagnet(
+              gf.pointerX * rect.width,
+              gf.pointerY * rect.height,
+              rect
+            );
+            setHoveredTargetState(res.hitId);
             gestureHoverOwned = true;
-            gf.hoveredTargetId = hitId;
-            if (hitId) {
-              lastGestureHoverId = hitId;
+            gf.hoveredTargetId = res.hitId;
+            gf.snappedX = res.snappedX;
+            gf.snappedY = res.snappedY;
+            gf.isMagnetSnapped = res.isMagnetSnapped;
+            if (res.hitId) {
+              lastGestureHoverId = res.hitId;
               lastGestureHoverAt = now;
             }
           }
-          // Single-shot Pinch edge: triggers existing object interaction ONCE, then waits for release
+          // Single-shot Pinch edge: triggers magnetized or directly pointed 3D object ONCE
           if (gf.pinchSequence !== lastPinchSequence) {
             lastPinchSequence = gf.pinchSequence;
             if (gf.pinchSequence > gf.consumedPinchSequence) {
-              const px = rect.left + gf.pinchX * rect.width;
-              const py = rect.top + gf.pinchY * rect.height;
-              let pinchHit = pickInteractiveTarget(px, py);
+              const pinchRes = resolveGestureTargetWithMagnet(
+                gf.pinchX * rect.width,
+                gf.pinchY * rect.height,
+                rect
+              );
+              let pinchHit = pinchRes.hitId;
               if (!pinchHit && lastGestureHoverId && now - lastGestureHoverAt < 280) {
                 pinchHit = lastGestureHoverId;
               }
@@ -2594,10 +2699,14 @@ export function VintageCabinGaussianScene({
         }
         if (gf) {
           gf.hoveredTargetId = null;
+          gf.isMagnetSnapped = false;
           lastPinchSequence = gf.pinchSequence;
         }
+        magnetTargetId = null;
         lastGestureHoverId = null;
       } else if (gf) {
+        gf.isMagnetSnapped = false;
+        magnetTargetId = null;
         lastPinchSequence = gf.pinchSequence;
       }
 
