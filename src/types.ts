@@ -24,6 +24,9 @@ export interface AppearanceCapabilities {
 /** Vintage Cabin render engine: default Apple SHARP 3DGS (`gaussian`) or photorealistic 2.5D fallback (`?lite` / `?cabinEngine=2.5d`) */
 export type CabinEngineMode = 'gaussian' | '2.5d';
 
+/** Outdoor Midnight Glow engine: Outdoor V2 Apple SHARP 3DGS (`v2-gaussian`), V2 2.5D comparison (`v2-2.5d`), or preserved V1 3D (`v1-3d`) */
+export type OutdoorEngineMode = 'v2-gaussian' | 'v2-2.5d' | 'v1-3d';
+
 /** Vintage Cabin cinematic viewpoints (Overview + focused Tree / Fireplace / Memories views) */
 export type CabinViewPreset = 'overview' | 'tree' | 'fireplace' | 'memories';
 

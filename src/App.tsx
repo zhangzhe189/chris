@@ -54,6 +54,7 @@ import type {
   GalleryPhoto,
   GestureType,
   HandData,
+  OutdoorEngineMode,
   SceneConfig,
   SceneState,
   SnowBurstRequest,
@@ -71,9 +72,41 @@ const VintageCabinGaussianScene = lazy(() =>
   }))
 );
 
+const OutdoorV2GaussianScene = lazy(() =>
+  import('./components/scene/outdoorV2/OutdoorV2GaussianScene').then((m) => ({
+    default: m.OutdoorV2GaussianScene,
+  }))
+);
+
+const OutdoorV225DScene = lazy(() =>
+  import('./components/scene/outdoorV2/OutdoorV225DScene').then((m) => ({
+    default: m.OutdoorV225DScene,
+  }))
+);
+
 function detectLiteMode(): boolean {
   if (typeof window === 'undefined') return false;
   return new URLSearchParams(window.location.search).has('lite');
+}
+
+function detectOutdoorEngineMode(): OutdoorEngineMode {
+  if (typeof window === 'undefined') return 'v2-gaussian';
+  const params = new URLSearchParams(window.location.search);
+  const engine = params.get('outdoorEngine');
+  if (engine === 'v1' || engine === 'v1-3d' || engine === '3d') {
+    return 'v1-3d';
+  }
+  if (engine === 'v2-2.5d' || engine === '2.5d') {
+    return 'v2-2.5d';
+  }
+  if (engine === 'v2-gaussian' || engine === 'v2' || engine === 'gaussian') {
+    return 'v2-gaussian';
+  }
+  // Default: Apple SHARP 3DGS on both desktop (landscape) & mobile (portrait); fall back to 2.5D on ?lite
+  if (params.has('lite')) {
+    return 'v2-2.5d';
+  }
+  return 'v2-gaussian';
 }
 
 function detectCabinEngineMode(): CabinEngineMode {
@@ -173,6 +206,9 @@ function loadInitialCabinAmbience(): CabinAmbienceState {
 export function App() {
   const isLite = useMemo(() => detectLiteMode(), []);
   const [cabinEngine, setCabinEngine] = useState<CabinEngineMode>(() => detectCabinEngineMode());
+  const [outdoorEngine, setOutdoorEngine] = useState<OutdoorEngineMode>(() =>
+    detectOutdoorEngineMode()
+  );
 
   // Appearance and SceneState are strictly independent
   const [appearanceId, setAppearanceId] = useState<AppearanceId>(() => loadSavedAppearanceId());
@@ -779,6 +815,35 @@ export function App() {
                 isLite={isLite}
               />
             )
+          ) : outdoorEngine === 'v2-gaussian' ? (
+            <OutdoorV2GaussianScene
+              sceneState={effectiveSceneState}
+              appearance={appearance}
+              config={config}
+              photos={galleryPhotos}
+              audioMetricsRef={audioMetricsRef}
+              handDataRef={handDataRef}
+              burstQueueRef={burstQueueRef}
+              focusedPhotoId={focusedPhotoId}
+              onSelectPhoto={setFocusedPhotoId}
+              onTriggerSkyBurst={queueSnowBurst}
+              onFallbackTo25D={() => setOutdoorEngine('v2-2.5d')}
+              isLite={isLite}
+            />
+          ) : outdoorEngine === 'v2-2.5d' ? (
+            <OutdoorV225DScene
+              sceneState={effectiveSceneState}
+              appearance={appearance}
+              config={config}
+              photos={galleryPhotos}
+              audioMetricsRef={audioMetricsRef}
+              handDataRef={handDataRef}
+              burstQueueRef={burstQueueRef}
+              focusedPhotoId={focusedPhotoId}
+              onSelectPhoto={setFocusedPhotoId}
+              onTriggerSkyBurst={queueSnowBurst}
+              isLite={isLite}
+            />
           ) : (
             <ChristmasScene
               sceneState={effectiveSceneState}

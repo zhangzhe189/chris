@@ -1,0 +1,643 @@
+import { useEffect, useMemo, useRef, useState } from 'react';
+import type { MutableRefObject } from 'react';
+import { Canvas, useFrame, useThree } from '@react-three/fiber';
+import { Environment, Lightformer } from '@react-three/drei';
+import { Bloom, EffectComposer } from '@react-three/postprocessing';
+import * as THREE from 'three';
+import { SparkRenderer, SplatFileType, SplatMesh } from '@sparkjsdev/spark';
+import type {
+  AppearanceConfig,
+  AudioMetrics,
+  GalleryPhoto,
+  HandData,
+  SceneConfig,
+  SceneState,
+  SnowBurstRequest,
+} from '../../../types';
+import { SnowBurstSystem } from '../SnowBurstSystem';
+import {
+  OUTDOOR_V2_CALIBRATION,
+  OutdoorV2ParticleTreeAssembly,
+  OutdoorV2Snowfall,
+  computeCoverFovDeg,
+  type OutdoorV2TreeCalibration,
+} from './outdoorV2Shared';
+
+interface OutdoorV2GaussianSceneProps {
+  sceneState: SceneState;
+  appearance: AppearanceConfig;
+  config: SceneConfig;
+  photos: GalleryPhoto[];
+  audioMetricsRef: MutableRefObject<AudioMetrics>;
+  handDataRef: MutableRefObject<HandData>;
+  burstQueueRef: MutableRefObject<SnowBurstRequest[]>;
+  focusedPhotoId: string | null;
+  onSelectPhoto: (id: string | null) => void;
+  onTriggerSkyBurst: (nx: number, ny: number) => void;
+  onFallbackTo25D?: () => void;
+  isLite: boolean;
+}
+
+interface OutdoorGaussianMeta {
+  variant: 'desktop' | 'mobile';
+  inputSize: [number, number];
+  focalLengthPx: number;
+  fovYDeg: number;
+  numGaussians: number;
+  spzSizeMB: number;
+  assetPath: string;
+}
+
+const DEFAULT_OUTDOOR_META: Record<'desktop' | 'mobile', OutdoorGaussianMeta> = {
+  desktop: {
+    variant: 'desktop',
+    inputSize: [1024, 576],
+    focalLengthPx: 814.635,
+    fovYDeg: 38.94,
+    numGaussians: 980000,
+    spzSizeMB: 14.34,
+    assetPath: './scenes/outdoor_v2/gaussian/outdoor_v2_desktop_sharp.spz',
+  },
+  mobile: {
+    variant: 'mobile',
+    inputSize: [576, 1024],
+    focalLengthPx: 814.635,
+    fovYDeg: 64.299,
+    numGaussians: 760000,
+    spzSizeMB: 10.84,
+    assetPath: './scenes/outdoor_v2/gaussian/outdoor_v2_mobile_sharp.spz',
+  },
+};
+
+export type OutdoorV2ViewPreset = 'hero' | 'left' | 'right' | 'zoom' | 'cabin';
+
+interface CameraOffsetPose {
+  pos: [number, number, number];
+  lookOffset: [number, number, number];
+  overscan: number;
+}
+
+const DESKTOP_VIEW_POSES: Record<OutdoorV2ViewPreset, CameraOffsetPose> = {
+  hero: { pos: [0, 0, 0], lookOffset: [0, 0, 0], overscan: 1.07 },
+  // Left-side pan/orbit kept inside SHARP's artifact-free depth cone (rich 3D lantern parallax, zero fence disocclusion!)
+  left: { pos: [-0.74, 0.12, -0.18], lookOffset: [0.28, -0.04, 0], overscan: 1.11 },
+  // Right-side pan/orbit emphasizing the Vintage Noel cabin, snow depth & right frosted berries
+  right: { pos: [0.84, 0.12, -0.15], lookOffset: [-0.28, -0.04, 0], overscan: 1.11 },
+  // Cinematic push-in closer to the particle Christmas tree in the snowy clearing
+  zoom: { pos: [0, -0.2, -2.5], lookOffset: [0, -0.08, 0], overscan: 1.06 },
+  // Rightward look-in inspecting cabin windows, chimney smoke & lantern fence fidelity
+  cabin: { pos: [0.76, 0.16, -2.2], lookOffset: [3.2, 0.05, 0], overscan: 1.10 },
+};
+
+const MOBILE_VIEW_POSES: Record<OutdoorV2ViewPreset, CameraOffsetPose> = {
+  hero: { pos: [0, 0, 0], lookOffset: [0, 0, 0], overscan: 1.06 },
+  left: { pos: [-0.52, 0.10, -0.12], lookOffset: [0.18, -0.04, 0], overscan: 1.10 },
+  right: { pos: [0.56, 0.10, -0.12], lookOffset: [-0.18, -0.04, 0], overscan: 1.10 },
+  zoom: { pos: [0, -0.16, -1.95], lookOffset: [0, -0.1, 0], overscan: 1.05 },
+  cabin: { pos: [0.52, 0.15, -1.7], lookOffset: [1.85, 0.15, 0], overscan: 1.09 },
+};
+
+async function fetchBinaryWithProgress(
+  url: string,
+  signal: AbortSignal,
+  fallbackTotalBytes: number,
+  onRatio: (r: number) => void
+): Promise<Uint8Array> {
+  const res = await fetch(url, { signal });
+  if (!res.ok) throw new Error(`HTTP ${res.status} loading ${url}`);
+  const lenHeader = Number(res.headers.get('content-length') || 0);
+  const totalBytes = lenHeader > 0 ? lenHeader : fallbackTotalBytes;
+  if (!res.body) {
+    const buf = await res.arrayBuffer();
+    onRatio(1);
+    return new Uint8Array(buf);
+  }
+  const reader = res.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let loaded = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    if (value) {
+      chunks.push(value);
+      loaded += value.byteLength;
+      if (totalBytes > 0) onRatio(Math.min(0.99, loaded / totalBytes));
+    }
+  }
+  const merged = new Uint8Array(loaded);
+  let offset = 0;
+  for (const ch of chunks) {
+    merged.set(ch, offset);
+    offset += ch.byteLength;
+  }
+  onRatio(1);
+  return merged;
+}
+
+interface SparkGaussianStageProps {
+  variant: 'desktop' | 'mobile';
+  calibration: OutdoorV2TreeCalibration;
+  isMobileHardware: boolean;
+  useBloomComposer: boolean;
+  onProgress: (ratio: number) => void;
+  onReady: (meta: OutdoorGaussianMeta) => void;
+  onError: () => void;
+  dragStateRef: MutableRefObject<{
+    yaw: number;
+    pitch: number;
+    zoom: number;
+    pointerX: number;
+    pointerY: number;
+    presetOverride: OutdoorV2ViewPreset | null;
+  }>;
+}
+
+/**
+ * Mounts SparkRenderer + Apple SHARP SplatMesh directly inside the shared R3F Three.js Scene
+ * so the real-time Midnight Glow particle tree and 3D Gaussians share ONE exact camera,
+ * coordinate system, and WebGL depth buffer (enabling automatic 3D foreground occlusion!).
+ */
+function SparkGaussianStage({
+  variant,
+  calibration,
+  isMobileHardware,
+  useBloomComposer,
+  onProgress,
+  onReady,
+  onError,
+  dragStateRef,
+}: SparkGaussianStageProps) {
+  const { gl, scene, camera, size } = useThree();
+  const metaRef = useRef<OutdoorGaussianMeta>(DEFAULT_OUTDOOR_META[variant]);
+  const sparkSortCountRef = useRef(0);
+  const readyRef = useRef(false);
+
+  // Smooth camera state
+  const camCurPos = useRef(new THREE.Vector3(0, 0, 0));
+  const camCurLook = useRef(new THREE.Vector3(0, 0, -14.2));
+  const camCurFov = useRef(DEFAULT_OUTDOOR_META[variant].fovYDeg);
+  const tmpTargetPos = useMemo(() => new THREE.Vector3(), []);
+  const tmpTargetLook = useMemo(() => new THREE.Vector3(), []);
+
+  useEffect(() => {
+    let disposed = false;
+    const abortCtrl = new AbortController();
+    const defaultMeta = DEFAULT_OUTDOOR_META[variant];
+    metaRef.current = defaultMeta;
+    readyRef.current = false;
+
+    const spark = new SparkRenderer({
+      renderer: gl,
+      maxStdDev: isMobileHardware ? Math.sqrt(5.6) : Math.sqrt(7.2),
+      minAlpha: isMobileHardware ? 3 / 255 : 1 / 255,
+      maxPixelRadius: isMobileHardware ? 192 : 384,
+      clipXY: isMobileHardware ? 1.15 : 1.3,
+      view: {
+        sortRadial: true,
+        // Higher sortDistance prevents idle micro-sway WASM re-sorting while keeping drag orbit crisp
+        sortDistance: isMobileHardware ? 0.10 : 0.065,
+      },
+    });
+    // Match linear HDR render target when EffectComposer is active, or direct sRGB canvas when off
+    spark.defaultView.encodeLinear = useBloomComposer;
+    // Render Gaussians right AFTER opaque/depth-writing tree geometry (renderOrder=0) so foreground splats
+    // (lantern, top spruce boughs, frosted berries) naturally occlude the particle tree via hardware depth test!
+    spark.renderOrder = 3;
+    scene.add(spark);
+
+    // Non-invasive sort counter for thermal/performance telemetry
+    const defaultViewAny = spark.defaultView as unknown as {
+      driveSort?: (...args: unknown[]) => unknown;
+    };
+    if (typeof defaultViewAny?.driveSort === 'function') {
+      const origDriveSort = defaultViewAny.driveSort.bind(defaultViewAny);
+      defaultViewAny.driveSort = (...args: unknown[]) => {
+        sparkSortCountRef.current += 1;
+        return origDriveSort(...args);
+      };
+    }
+
+    let splatMesh: SplatMesh | null = null;
+
+    (async () => {
+      try {
+        const metaUrl = `./scenes/outdoor_v2/gaussian/outdoor_v2_${variant}_meta.json`;
+        const metaRes = await fetch(metaUrl, { signal: abortCtrl.signal });
+        const meta: OutdoorGaussianMeta = metaRes.ok
+          ? { ...defaultMeta, ...(await metaRes.json()) }
+          : defaultMeta;
+        if (disposed) return;
+        metaRef.current = meta;
+
+        const spzBytes = await fetchBinaryWithProgress(
+          meta.assetPath,
+          abortCtrl.signal,
+          Math.round((meta.spzSizeMB || 12) * 1024 * 1024),
+          (r) => {
+            if (!disposed) onProgress(r);
+          }
+        );
+        if (disposed) return;
+
+        splatMesh = new SplatMesh({
+          fileBytes: spzBytes,
+          fileType: SplatFileType.SPZ,
+        });
+        // Apple SHARP outputs OpenCV coordinates (+X right, +Y down, +Z forward);
+        // rotating 180° around X maps cleanly to Three.js (+X right, +Y up, -Z forward)!
+        splatMesh.rotation.x = Math.PI;
+        scene.add(splatMesh);
+
+        await splatMesh.initialized;
+        if (disposed) return;
+
+        readyRef.current = true;
+        onReady(meta);
+      } catch (err) {
+        if (!disposed && !abortCtrl.signal.aborted) {
+          console.error('[OutdoorV2Gaussian] Failed to load SPZ:', err);
+          onError();
+        }
+      }
+    })();
+
+    return () => {
+      disposed = true;
+      abortCtrl.abort();
+      if (splatMesh) {
+        scene.remove(splatMesh);
+        splatMesh.dispose();
+      }
+      scene.remove(spark);
+      spark.geometry?.dispose();
+      if (Array.isArray(spark.material)) {
+        spark.material.forEach((m) => m.dispose());
+      } else {
+        spark.material?.dispose();
+      }
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [gl, scene, variant, isMobileHardware, useBloomComposer]);
+
+  // Expose lightweight visual QA & telemetry handle
+  useEffect(() => {
+    const handle = {
+      engine: 'v2-gaussian',
+      variant,
+      isReady: () => readyRef.current,
+      setPreset: (preset: OutdoorV2ViewPreset) => {
+        dragStateRef.current.presetOverride = preset;
+        dragStateRef.current.yaw = 0;
+        dragStateRef.current.pitch = 0;
+        dragStateRef.current.zoom = 0;
+      },
+      getStats: () => ({
+        engine: 'v2-gaussian',
+        variant,
+        ready: readyRef.current,
+        numGaussians: metaRef.current.numGaussians,
+        spzSizeMB: metaRef.current.spzSizeMB,
+        sparkSortCount: sparkSortCountRef.current,
+        geometries: gl.info.memory.geometries,
+        textures: gl.info.memory.textures,
+        pixelRatio: gl.getPixelRatio(),
+        viewport: [size.width, size.height],
+        cameraPos: [
+          Number(camera.position.x.toFixed(3)),
+          Number(camera.position.y.toFixed(3)),
+          Number(camera.position.z.toFixed(3)),
+        ],
+        fov: camera instanceof THREE.PerspectiveCamera ? Number(camera.fov.toFixed(2)) : 45,
+      }),
+    };
+    (window as unknown as Record<string, unknown>).__outdoorV2Debug = handle;
+    return () => {
+      delete (window as unknown as Record<string, unknown>).__outdoorV2Debug;
+    };
+  }, [variant, gl, camera, size.width, size.height, dragStateRef]);
+
+  useFrame((state, rawDelta) => {
+    const dt = Math.min(rawDelta, 0.05);
+    const t = state.clock.getElapsedTime();
+    const meta = metaRef.current;
+    const artAspect = meta.inputSize[0] / Math.max(1, meta.inputSize[1]);
+    const vpAspect = size.width / Math.max(1, size.height);
+
+    const ds = dragStateRef.current;
+    const presets = variant === 'mobile' ? MOBILE_VIEW_POSES : DESKTOP_VIEW_POSES;
+    const pose = presets[ds.presetOverride ?? 'hero'];
+
+    // Clamped 3D spatial exploration strictly inside SHARP's artifact-free depth cone
+    const maxPanX = variant === 'mobile' ? 0.56 : 0.85;
+    const maxPanY = variant === 'mobile' ? 0.34 : 0.44;
+    const idleX = ds.presetOverride ? 0 : Math.sin(t * 0.24) * 0.055;
+    const idleY = ds.presetOverride ? 0 : Math.cos(t * 0.19) * 0.032;
+
+    const tx = THREE.MathUtils.clamp(
+      pose.pos[0] + ds.yaw * maxPanX + ds.pointerX * (variant === 'mobile' ? 0.14 : 0.26) + idleX,
+      -maxPanX * 1.05,
+      maxPanX * 1.05
+    );
+    const ty = THREE.MathUtils.clamp(
+      pose.pos[1] + ds.pitch * maxPanY - ds.pointerY * (variant === 'mobile' ? 0.08 : 0.16) + idleY,
+      -maxPanY,
+      maxPanY * 1.1
+    );
+    const tz = THREE.MathUtils.clamp(pose.pos[2] - ds.zoom * 2.6, -2.85, 0.16);
+
+    tmpTargetPos.set(tx, ty, tz);
+
+    // Pivot cleanly around the central particle tree clearing depth (~14m) so orbiting reveals true 3D foreground/midground parallax!
+    const pivotZ = calibration.treeCenter[2];
+    tmpTargetLook.set(
+      pose.lookOffset[0] + ds.yaw * 0.45,
+      pose.lookOffset[1] + ds.pitch * 0.35,
+      pivotZ + pose.lookOffset[2]
+    );
+
+    const baseOverscan = pose.overscan + (Math.abs(ds.yaw) * 0.05 + Math.abs(ds.pitch) * 0.03);
+    const targetFov = computeCoverFovDeg(meta.fovYDeg, vpAspect, baseOverscan, artAspect);
+
+    const k = ds.presetOverride ? Math.min(1, dt * 8.5) : Math.min(1, dt * 5.2);
+    camCurPos.current.lerp(tmpTargetPos, k);
+    camCurLook.current.lerp(tmpTargetLook, k);
+    camCurFov.current += (targetFov - camCurFov.current) * k;
+
+    camera.position.copy(camCurPos.current);
+    camera.lookAt(camCurLook.current);
+    if (camera instanceof THREE.PerspectiveCamera && Math.abs(camera.fov - camCurFov.current) > 0.01) {
+      camera.fov = camCurFov.current;
+      camera.updateProjectionMatrix();
+    }
+  });
+
+  return null;
+}
+
+export function OutdoorV2GaussianScene({
+  sceneState,
+  appearance,
+  config,
+  photos,
+  audioMetricsRef,
+  handDataRef,
+  burstQueueRef,
+  focusedPhotoId,
+  onSelectPhoto,
+  onTriggerSkyBurst,
+  onFallbackTo25D,
+  isLite,
+}: OutdoorV2GaussianSceneProps) {
+  const [viewport, setViewport] = useState(() => ({
+    w: typeof window !== 'undefined' ? window.innerWidth : 1280,
+    h: typeof window !== 'undefined' ? window.innerHeight : 720,
+  }));
+  const [loadRatio, setLoadRatio] = useState(0);
+  const [splatReady, setSplatReady] = useState(false);
+
+  const isPortrait = viewport.w / Math.max(1, viewport.h) < 0.85;
+  const variant: 'desktop' | 'mobile' = isPortrait ? 'mobile' : 'desktop';
+  const calibration = OUTDOOR_V2_CALIBRATION[variant];
+
+  const isMobileHardware = useMemo(() => {
+    if (typeof window === 'undefined') return false;
+    return (
+      window.matchMedia?.('(pointer: coarse)').matches ||
+      /Android|iPhone|iPad|iPod/i.test(navigator.userAgent) ||
+      window.innerWidth < 768
+    );
+  }, []);
+
+  // Desktop uses restrained selective HDR Bloom (threshold=0.98 so ONLY particle tree/star/garland bloom,
+  // keeping SHARP photographic snow/cabin/lantern 100% crisp!). Mobile skips EffectComposer to eliminate thermal load.
+  const useBloomComposer = !isLite && !isMobileHardware;
+
+  const bloomProgressRef = useRef(sceneState === 'BLOOM' ? 1 : 0);
+  const dragStateRef = useRef<{
+    yaw: number;
+    pitch: number;
+    zoom: number;
+    pointerX: number;
+    pointerY: number;
+    presetOverride: OutdoorV2ViewPreset | null;
+  }>({
+    yaw: 0,
+    pitch: 0,
+    zoom: 0,
+    pointerX: 0,
+    pointerY: 0,
+    presetOverride: null,
+  });
+
+  const dragStartRef = useRef<{
+    x: number;
+    y: number;
+    yaw0: number;
+    pitch0: number;
+    moved: boolean;
+  } | null>(null);
+
+  useEffect(() => {
+    const onResize = () => setViewport({ w: window.innerWidth, h: window.innerHeight });
+    window.addEventListener('resize', onResize, { passive: true });
+    return () => window.removeEventListener('resize', onResize);
+  }, []);
+
+  useEffect(() => {
+    setSplatReady(false);
+    setLoadRatio(0);
+  }, [variant]);
+
+  const previewPosterUrl =
+    variant === 'mobile'
+      ? './scenes/outdoor_v2/25d/outdoor_mobile_lite.webp'
+      : './scenes/outdoor_v2/25d/outdoor_desktop_lite.webp';
+
+  const dprMax = isLite ? 1.15 : isMobileHardware ? 1.3 : 1.5;
+
+  return (
+    <div
+      className="w-full h-full relative overflow-hidden select-none touch-none"
+      style={{ backgroundColor: '#050b18' }}
+      data-outdoor-engine="v2-gaussian"
+      data-outdoor-variant={variant}
+      onPointerDown={(e) => {
+        if (e.button !== 0 && e.pointerType === 'mouse') return;
+        dragStateRef.current.presetOverride = null;
+        dragStartRef.current = {
+          x: e.clientX,
+          y: e.clientY,
+          yaw0: dragStateRef.current.yaw,
+          pitch0: dragStateRef.current.pitch,
+          moved: false,
+        };
+      }}
+      onPointerMove={(e) => {
+        const nx = (e.clientX / Math.max(1, window.innerWidth)) * 2 - 1;
+        const ny = (e.clientY / Math.max(1, window.innerHeight)) * 2 - 1;
+        if (e.pointerType !== 'touch') {
+          dragStateRef.current.pointerX = THREE.MathUtils.clamp(nx, -1, 1);
+          dragStateRef.current.pointerY = THREE.MathUtils.clamp(ny, -1, 1);
+        }
+        const st = dragStartRef.current;
+        if (!st) return;
+        const dx = e.clientX - st.x;
+        const dy = e.clientY - st.y;
+        if (Math.hypot(dx, dy) > 5) st.moved = true;
+        dragStateRef.current.yaw = THREE.MathUtils.clamp(st.yaw0 - dx / 360, -1, 1);
+        dragStateRef.current.pitch = THREE.MathUtils.clamp(st.pitch0 + dy / 340, -1, 1);
+      }}
+      onPointerUp={(e) => {
+        const st = dragStartRef.current;
+        dragStartRef.current = null;
+        if (!st || st.moved) return;
+        if (focusedPhotoId) {
+          onSelectPhoto(null);
+          return;
+        }
+        onTriggerSkyBurst(
+          e.clientX / Math.max(1, window.innerWidth),
+          e.clientY / Math.max(1, window.innerHeight)
+        );
+      }}
+      onPointerCancel={() => {
+        dragStartRef.current = null;
+      }}
+      onWheel={(e) => {
+        dragStateRef.current.presetOverride = null;
+        dragStateRef.current.zoom = THREE.MathUtils.clamp(
+          dragStateRef.current.zoom - e.deltaY * 0.0008,
+          -0.22,
+          1.0
+        );
+      }}
+    >
+      {/* Instant Lightweight Master Preview Curtain while SPZ streams in (zero blank flash!) */}
+      <div
+        className="pointer-events-none absolute inset-0 z-10 transition-opacity duration-700"
+        style={{ opacity: splatReady ? 0 : 1 }}
+        aria-hidden={splatReady}
+      >
+        <img
+          src={previewPosterUrl}
+          alt=""
+          className="w-full h-full object-cover"
+          draggable={false}
+        />
+        <div
+          className="absolute inset-x-0 bottom-20 flex flex-col items-center gap-2"
+          style={{ textShadow: '0 2px 14px rgba(0,0,0,0.85)' }}
+        >
+          <span className="font-cinzel text-[10px] tracking-[0.26em] uppercase text-[#F5E8CF]/85">
+            Reconstructing 3D Starlight Clearing · {Math.round(loadRatio * 100)}%
+          </span>
+          <div className="w-40 h-[2px] bg-white/15 overflow-hidden rounded-full">
+            <div
+              className="h-full bg-[#D8B77B] transition-all duration-200"
+              style={{ width: `${Math.max(8, Math.round(loadRatio * 100))}%` }}
+            />
+          </div>
+        </div>
+      </div>
+
+      <Canvas
+        camera={{
+          position: [0, 0, 0],
+          fov: DEFAULT_OUTDOOR_META[variant].fovYDeg,
+          near: 0.1,
+          far: 240,
+        }}
+        gl={{
+          antialias: false, // Recommended by SparkRenderer for best 3DGS quality & performance
+          toneMapping: THREE.NoToneMapping,
+          outputColorSpace: THREE.SRGBColorSpace,
+          powerPreference: 'high-performance',
+        }}
+        dpr={[1, dprMax]}
+      >
+        <color attach="background" args={['#050b18']} />
+
+        {/* Harmonized lighting strictly for metallic/velvet ornaments & Polaroids inside the tree */}
+        <ambientLight intensity={0.42} color="#b8d0f2" />
+        <directionalLight position={[-10, 14, -8]} intensity={0.9} color="#9bc0f0" />
+        <pointLight position={[2, 2, -10]} intensity={8.5} distance={24} decay={2} color="#f6d194" />
+
+        <Environment resolution={128}>
+          <group>
+            <Lightformer
+              intensity={2.2}
+              position={[0, 4, 8]}
+              scale={[10, 6, 1]}
+              color="#f2cf94"
+            />
+            <Lightformer
+              intensity={1.1}
+              position={[-8, 5, -6]}
+              rotation-y={Math.PI / 3}
+              scale={[8, 6, 1]}
+              color="#7ba3dc"
+            />
+          </group>
+        </Environment>
+
+        {/* Apple SHARP 3DGS World (SparkRenderer + SplatMesh) sharing exact camera & WebGL depth buffer */}
+        <SparkGaussianStage
+          variant={variant}
+          calibration={calibration}
+          isMobileHardware={isMobileHardware}
+          useBloomComposer={useBloomComposer}
+          onProgress={setLoadRatio}
+          onReady={() => setSplatReady(true)}
+          onError={() => onFallbackTo25D?.()}
+          dragStateRef={dragStateRef}
+        />
+
+        {/* Complete Real-Time Midnight Glow Particle Christmas Tree + Ground Contact Illumination */}
+        <OutdoorV2ParticleTreeAssembly
+          sceneState={sceneState}
+          bloomProgressRef={bloomProgressRef}
+          calibration={calibration}
+          appearance={appearance}
+          config={config}
+          photos={photos}
+          audioMetricsRef={audioMetricsRef}
+          handDataRef={handDataRef}
+          focusedPhotoId={focusedPhotoId}
+          onSelectPhoto={onSelectPhoto}
+          isLite={isLite}
+        />
+
+        {/* Restrained Metric-Space 3-Depth Snowfall & Interactive Sky Burst */}
+        <OutdoorV2Snowfall calibration={calibration} isLite={isLite} />
+        <SnowBurstSystem
+          burstQueueRef={burstQueueRef}
+          primaryColor={appearance.ui.ivory}
+          accentColor={config.accentColor}
+          isLite={isLite}
+        />
+
+        {/* Selective High-Threshold Bloom (0.98) blooms ONLY HDR particle tree/star/garland, preserving 1:1 SHARP master fidelity */}
+        {useBloomComposer && (
+          <EffectComposer enableNormalPass={false} multisampling={0}>
+            <Bloom
+              luminanceThreshold={0.98}
+              mipmapBlur
+              intensity={0.44}
+              radius={0.52}
+            />
+          </EffectComposer>
+        )}
+      </Canvas>
+
+      {/* Whisper-soft bottom readability feather so editorial footer dock reads cleanly over bright sunlit snow */}
+      <div
+        className="pointer-events-none absolute inset-x-0 bottom-0 h-28 z-[5]"
+        style={{
+          background:
+            'linear-gradient(to top, rgba(4, 10, 22, 0.56) 0%, rgba(4, 10, 22, 0.18) 54%, transparent 100%)',
+        }}
+        aria-hidden="true"
+      />
+    </div>
+  );
+}

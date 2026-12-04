@@ -1,0 +1,13 @@
+{
+  "edition": "outdoor-v2-25d-comparison",
+  "filesKB": {
+    "outdoor_desktop_hd.webp": 431.7,
+    "outdoor_desktop_lite.webp": 145.5,
+    "outdoor_desktop_fg.webp": 59.8,
+    "outdoor_mobile_hd.webp": 392.9,
+    "outdoor_mobile_lite.webp": 135.4,
+    "outdoor_mobile_fg.webp": 59.7
+  },
+  "desktopActiveKB": 491.5,
+  "mobileActiveKB": 452.6
+}
