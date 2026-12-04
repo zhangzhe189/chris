@@ -1,7 +1,7 @@
-import { useEffect, useRef } from 'react';
+import { Suspense, useEffect, useMemo, useRef } from 'react';
 import type { MutableRefObject } from 'react';
 import { Canvas, useFrame, useThree } from '@react-three/fiber';
-import { Environment, Lightformer, OrbitControls } from '@react-three/drei';
+import { Environment, Lightformer } from '@react-three/drei';
 import { Bloom, EffectComposer, Vignette } from '@react-three/postprocessing';
 import * as THREE from 'three';
 import type {
@@ -17,10 +17,13 @@ import type {
 import { StarlightTree } from './StarlightTree';
 import { Ornaments } from './Ornaments';
 import { LightGarland } from './LightGarland';
-import { AtmosphereSpace } from './AtmosphereSpace';
-import { SnowAndGround } from './SnowAndGround';
 import { SnowBurstSystem } from './SnowBurstSystem';
 import { PhotoGallery3D } from './PhotoGallery3D';
+import { OutdoorSkyAndMountains } from './outdoor/OutdoorSkyAndMountains';
+import { OutdoorSnowTerrain } from './outdoor/OutdoorSnowTerrain';
+import { OutdoorWorldAssets } from './outdoor/OutdoorWorldAssets';
+import { OutdoorSnowfall } from './outdoor/OutdoorSnowfall';
+import { OutdoorCameraRig } from './outdoor/OutdoorCameraRig';
 
 interface ChristmasSceneProps {
   sceneState: SceneState;
@@ -123,25 +126,30 @@ function SceneLightingRig({
   return (
     <>
       <ambientLight ref={ambientRef} intensity={lighting.ambientIntensity} />
+      {/* Cool polar night sky-to-snow hemisphere fill so shadows read deep velvety indigo rather than flat black */}
+      <hemisphereLight args={['#3b629c', '#121c2e', 0.78]} />
+      {/* Crisp alpine moonlight directional rim across snowdrifts, frosted pines & cabin eaves */}
       <directionalLight
         ref={rimRef}
-        position={[-12, 15, -9]}
+        position={[-26, 30, -18]}
         intensity={lighting.rimIntensity}
         color={lighting.rimColor}
       />
+      {/* Warm champagne bounce light emanating from the central particle tree clearing */}
       <pointLight
         ref={keyRef}
-        position={[11, 5, 11]}
+        position={[0, 1.4, 3.6]}
         intensity={lighting.keyIntensity}
-        distance={44}
-        decay={2}
+        distance={36}
+        decay={1.85}
         color={lighting.keyColor}
       />
+      {/* Cool subtle front-left moonlight fill keeping foreground snow & timber details sculpted */}
       <pointLight
         ref={fillRef}
-        position={[-10, -2, 8]}
+        position={[-14, 4, 15]}
         intensity={lighting.fillIntensity}
-        distance={36}
+        distance={42}
         decay={2}
         color={lighting.fillColor}
       />
@@ -151,6 +159,7 @@ function SceneLightingRig({
 
 interface RotatingTreeAssemblyProps {
   sceneState: SceneState;
+  bloomProgressRef: MutableRefObject<number>;
   appearance: AppearanceConfig;
   config: SceneConfig;
   photos: GalleryPhoto[];
@@ -167,6 +176,7 @@ interface RotatingTreeAssemblyProps {
  */
 function RotatingTreeAssembly({
   sceneState,
+  bloomProgressRef,
   appearance,
   config,
   photos,
@@ -177,7 +187,6 @@ function RotatingTreeAssembly({
   isLite,
 }: RotatingTreeAssemblyProps) {
   const groupRef = useRef<THREE.Group | null>(null);
-  const bloomProgressRef = useRef(sceneState === 'BLOOM' ? 1 : 0);
 
   // Inertial rotation & subtle pitch exploration state for moving-hand gesture
   const rotVelYRef = useRef(0);
@@ -312,6 +321,11 @@ export function ChristmasScene({
 }: ChristmasSceneProps) {
   const { lighting, space } = appearance;
   const pointerDownPosRef = useRef<{ x: number; y: number } | null>(null);
+  const bloomProgressRef = useRef(sceneState === 'BLOOM' ? 1 : 0);
+  const isCompactMobile = useMemo(
+    () => typeof window !== 'undefined' && window.innerWidth < 768,
+    []
+  );
 
   return (
     <div
@@ -324,14 +338,14 @@ export function ChristmasScene({
       }}
     >
       <Canvas
-        camera={{ position: [0, 1.35, 22.5], fov: 44 }}
+        camera={{ position: [-0.4, -1.65, 24.4], fov: 45, near: 0.25, far: 260 }}
         gl={{
-          antialias: isLite,
+          antialias: isLite || isCompactMobile,
           toneMapping: THREE.ACESFilmicToneMapping,
           toneMappingExposure: lighting.exposure,
           powerPreference: 'high-performance',
         }}
-        dpr={isLite ? [1, 1.5] : [1, 2]}
+        dpr={isLite ? [1, 1.35] : isCompactMobile ? [1, 1.6] : [1, 2]}
         onPointerMissed={(e) => {
           const down = pointerDownPosRef.current;
           pointerDownPosRef.current = null;
@@ -350,27 +364,27 @@ export function ChristmasScene({
       >
         <SceneLightingRig bgColor={config.bgColor} lighting={lighting} />
 
-        <Environment resolution={256}>
+        <Environment resolution={128}>
           <group>
             <Lightformer
-              intensity={2.4}
+              intensity={2.0}
               position={[0, 5, 10]}
               scale={[10, 6, 1]}
               color={lighting.envWarmColor}
             />
             <Lightformer
-              intensity={1.15}
-              position={[-9, 3, -6]}
+              intensity={1.3}
+              position={[-10, 5, -8]}
               rotation-y={Math.PI / 3}
-              scale={[7, 5, 1]}
+              scale={[8, 6, 1]}
               color={lighting.envCoolColor}
             />
             <Lightformer
-              intensity={0.7}
-              position={[0, 10, 0]}
+              intensity={0.75}
+              position={[0, 12, 0]}
               rotation-x={Math.PI / 2}
-              scale={[8, 8, 1]}
-              color="#f5e8cf"
+              scale={[10, 10, 1]}
+              color="#cadcf7"
             />
             <Lightformer
               intensity={0.45}
@@ -382,11 +396,24 @@ export function ChristmasScene({
           </group>
         </Environment>
 
-        <AtmosphereSpace space={space} isLite={isLite} />
+        {/* Layer 1: Polar Midnight Sky, Milky Way, Animated Aurora & 3D Snow-Capped Alpine Mountains */}
+        <OutdoorSkyAndMountains isLite={isLite} />
 
+        {/* Layer 2: Real 3D Undulating Snow Terrain, Footpath & Unified Contact Lighting + Midground/Foreground Hybrid World */}
+        <Suspense fallback={null}>
+          <OutdoorSnowTerrain
+            bloomProgressRef={bloomProgressRef}
+            groundCoreColor={config.ringColor}
+            isLite={isLite}
+          />
+          <OutdoorWorldAssets isLite={isLite} />
+        </Suspense>
+
+        {/* Hero Centerpiece: Complete Real-Time Midnight Glow Particle Christmas Tree & Polaroid Galaxy */}
         <group rotation={[0, -Math.PI / 4, 0]}>
           <RotatingTreeAssembly
             sceneState={sceneState}
+            bloomProgressRef={bloomProgressRef}
             appearance={appearance}
             config={config}
             photos={photos}
@@ -398,7 +425,8 @@ export function ChristmasScene({
           />
         </group>
 
-        <SnowAndGround space={space} groundCoreColor={config.ringColor} isLite={isLite} />
+        {/* Layer 3: Multi-Depth Volumetric Snowfall & Interactive Sky Burst */}
+        <OutdoorSnowfall space={space} isLite={isLite} />
 
         <SnowBurstSystem
           burstQueueRef={burstQueueRef}
@@ -408,27 +436,18 @@ export function ChristmasScene({
         />
 
         {!isLite && (
-          <EffectComposer enableNormalPass={false}>
+          <EffectComposer enableNormalPass={false} multisampling={0}>
             <Bloom
               luminanceThreshold={lighting.bloomThreshold}
               mipmapBlur
               intensity={lighting.bloomIntensity}
               radius={lighting.bloomRadius}
             />
-            <Vignette eskil={false} offset={0.22} darkness={lighting.vignetteDarkness} />
+            <Vignette eskil={false} offset={0.24} darkness={lighting.vignetteDarkness} />
           </EffectComposer>
         )}
 
-        <OrbitControls
-          enableZoom
-          enablePan={false}
-          enableRotate
-          maxDistance={42}
-          minDistance={8.5}
-          maxPolarAngle={Math.PI * 0.56}
-          enableDamping
-          dampingFactor={0.055}
-        />
+        <OutdoorCameraRig />
       </Canvas>
     </div>
   );
