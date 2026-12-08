@@ -496,7 +496,6 @@ interface OutdoorV2ParticleTreeAssemblyProps {
   handDataRef: MutableRefObject<HandData>;
   focusedPhotoId: string | null;
   onSelectPhoto: (id: string | null) => void;
-  useBloomComposer?: boolean;
   isLite: boolean;
 }
 
@@ -516,7 +515,6 @@ export function OutdoorV2ParticleTreeAssembly({
   handDataRef,
   focusedPhotoId,
   onSelectPhoto,
-  useBloomComposer = true,
   isLite,
 }: OutdoorV2ParticleTreeAssemblyProps) {
   const spinGroupRef = useRef<THREE.Group | null>(null);
@@ -610,7 +608,6 @@ export function OutdoorV2ParticleTreeAssembly({
             bellColor={config.bellColor}
             twinkleIntensity={appearance.motion.twinkleIntensity}
             garlandFlowSpeed={appearance.motion.garlandFlowSpeed}
-            useBloomComposer={useBloomComposer}
             isLite={isLite}
           />
           <PhotoGallery3D
