@@ -17,6 +17,8 @@ interface PhotoGallery3DProps {
     'polaroidPaperTop' | 'polaroidPaperBottom' | 'polaroidBorderTint' | 'polaroidCaptionColor'
   >;
   floatAmp?: number;
+  /** When true, Polaroids stay neatly tucked away in Quiet mode and blossom out in Bloom or when focused */
+  revealInBloomOnly?: boolean;
 }
 
 interface PolaroidPlacement {
@@ -162,6 +164,7 @@ interface PolaroidCardProps {
     'polaroidPaperTop' | 'polaroidPaperBottom' | 'polaroidBorderTint' | 'polaroidCaptionColor'
   >;
   isFocused: boolean;
+  initialHidden?: boolean;
   onToggleFocus: (id: string) => void;
   registerHandles: (id: string, handles: CardRuntimeHandles | null) => void;
 }
@@ -172,6 +175,7 @@ function PolaroidCard({
   accentColor,
   polaroidStyle,
   isFocused,
+  initialHidden = false,
   onToggleFocus,
   registerHandles,
 }: PolaroidCardProps) {
@@ -250,6 +254,8 @@ function PolaroidCard({
       ref={groupRef}
       position={placement.quietPos}
       rotation={placement.quietRot}
+      visible={!initialHidden}
+      scale={initialHidden ? 0.04 : 1}
       onClick={handleClick}
       onPointerOver={(e) => {
         e.stopPropagation();
@@ -265,7 +271,7 @@ function PolaroidCard({
           roughness={0.78}
           metalness={0.04}
           transparent
-          opacity={1}
+          opacity={initialHidden ? 0 : 1}
           emissive={isFocused || hovered ? accentColor : '#000000'}
           emissiveIntensity={isFocused ? 0.14 : hovered ? 0.09 : 0}
         />
@@ -279,7 +285,7 @@ function PolaroidCard({
           roughness={0.62}
           metalness={0.02}
           transparent
-          opacity={1}
+          opacity={initialHidden ? 0 : 1}
           toneMapped={false}
         />
       </mesh>
@@ -292,7 +298,7 @@ function PolaroidCard({
           roughness={0.82}
           metalness={0.04}
           transparent
-          opacity={1}
+          opacity={initialHidden ? 0 : 1}
         />
       </mesh>
 
@@ -305,7 +311,7 @@ function PolaroidCard({
           roughness={0.18}
           envMapIntensity={1.8}
           transparent
-          opacity={1}
+          opacity={initialHidden ? 0 : 1}
         />
       </mesh>
     </group>
@@ -326,6 +332,7 @@ export function PhotoGallery3D({
   accentColor,
   polaroidStyle,
   floatAmp = 0.24,
+  revealInBloomOnly = false,
 }: PhotoGallery3DProps) {
   const { camera } = useThree();
   const containerRef = useRef<THREE.Group | null>(null);
@@ -460,6 +467,7 @@ export function PhotoGallery3D({
       let targetOpacity = 1;
 
       if (isFocused) {
+        group.visible = true;
         tmpForward.set(0, 0, -5.8).applyQuaternion(camera.quaternion);
         tmpTargetWorld.copy(camera.position).add(tmpForward);
         tmpTargetLocal.copy(tmpTargetWorld);
@@ -474,10 +482,13 @@ export function PhotoGallery3D({
         targetScale = 2.25;
         targetOpacity = 1;
       } else {
+        const bloomReveal = revealInBloomOnly
+          ? THREE.MathUtils.smoothstep(ease, 0.08, 0.65)
+          : 1;
         const bob = Math.sin(time * 1.1 + pl.phase) * floatAmp;
-        const qx = pl.quietPos.x;
-        const qy = pl.quietPos.y + bob;
-        const qz = pl.quietPos.z;
+        const qx = revealInBloomOnly ? pl.quietPos.x * 0.28 : pl.quietPos.x;
+        const qy = pl.quietPos.y * (revealInBloomOnly ? 0.45 : 1) + bob;
+        const qz = revealInBloomOnly ? pl.quietPos.z * 0.28 : pl.quietPos.z;
 
         if (ease > 0.001) {
           // Layered orbital placement in Bloom mode
@@ -516,13 +527,11 @@ export function PhotoGallery3D({
         const depthScale = THREE.MathUtils.lerp(1.06, 0.78, depthT);
         const depthOpacity = THREE.MathUtils.lerp(1.0, 0.46, depthT);
 
-        // Keep Quiet mode mostly solid; accentuate layered depth gracefully in Bloom mode
-        targetScale = THREE.MathUtils.lerp(1, depthScale, ease * 0.85);
-        targetOpacity = THREE.MathUtils.lerp(
-          THREE.MathUtils.lerp(1, 0.78, depthT),
-          depthOpacity,
-          ease
-        );
+        // Keep Quiet mode mostly solid (or tucked away when revealInBloomOnly); accentuate depth in Bloom
+        targetScale = THREE.MathUtils.lerp(1, depthScale, ease * 0.85) * (0.04 + 0.96 * bloomReveal);
+        targetOpacity =
+          THREE.MathUtils.lerp(THREE.MathUtils.lerp(1, 0.78, depthT), depthOpacity, ease) *
+          bloomReveal;
 
         // Dim non-focused cards slightly when another photo is zoomed in
         if (focusedPhotoId !== null) {
@@ -541,6 +550,13 @@ export function PhotoGallery3D({
       applyOpacity(frontMat);
       applyOpacity(backMat);
       applyOpacity(clipMat);
+
+      if (revealInBloomOnly && !isFocused) {
+        const curOp = bodyMat ? bodyMat.opacity : targetOpacity;
+        group.visible = curOp > 0.015 || targetOpacity > 0.015;
+      } else {
+        group.visible = true;
+      }
     }
   });
 
@@ -554,6 +570,7 @@ export function PhotoGallery3D({
           accentColor={accentColor}
           polaroidStyle={polaroidStyle}
           isFocused={focusedPhotoId === placement.photo.id}
+          initialHidden={revealInBloomOnly}
           onToggleFocus={handleToggleFocus}
           registerHandles={registerHandles}
         />

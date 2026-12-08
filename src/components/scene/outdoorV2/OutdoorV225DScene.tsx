@@ -366,6 +366,7 @@ export function OutdoorV225DScene({
             handDataRef={handDataRef}
             focusedPhotoId={focusedPhotoId}
             onSelectPhoto={onSelectPhoto}
+            useBloomComposer={useBloom}
             isLite={isLite}
           />
 

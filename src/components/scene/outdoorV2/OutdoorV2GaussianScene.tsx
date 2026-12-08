@@ -604,6 +604,7 @@ export function OutdoorV2GaussianScene({
           handDataRef={handDataRef}
           focusedPhotoId={focusedPhotoId}
           onSelectPhoto={onSelectPhoto}
+          useBloomComposer={useBloomComposer}
           isLite={isLite}
         />
 
