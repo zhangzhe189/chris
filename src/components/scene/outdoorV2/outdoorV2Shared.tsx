@@ -22,6 +22,8 @@ export interface OutdoorV2TreeCalibration {
   groundY: number;
   /** Reconstructed clearing snow surface normal [nx, ny, nz] */
   groundNormal: [number, number, number];
+  /** Exact SHARP fitted snow plane equation in Three.js world coordinates: y = a*x + b*z + c */
+  groundPlane: { a: number; b: number; c: number };
   /** Ground warm contact light radius in meters */
   glowRadius: number;
   /** Snowfall depth envelope [nearZ, farZ] (negative Three.js Z) */
@@ -43,6 +45,7 @@ export const OUTDOOR_V2_CALIBRATION: Record<'desktop' | 'mobile', OutdoorV2TreeC
     treeScale: 0.445,
     groundY: -2.65,
     groundNormal: [-0.0052, 0.9972, -0.0749],
+    groundPlane: { a: 0.00521, b: 0.07511, c: -1.5829 },
     glowRadius: 5.4,
     snowZRange: [-2.8, -28.0],
     snowHalfX: 11.5,
@@ -54,6 +57,7 @@ export const OUTDOOR_V2_CALIBRATION: Record<'desktop' | 'mobile', OutdoorV2TreeC
     treeScale: 0.415,
     groundY: -2.9,
     groundNormal: [-0.0218, 0.9992, -0.0343],
+    groundPlane: { a: 0.02181, b: 0.03429, c: -2.4447 },
     glowRadius: 4.8,
     snowZRange: [-2.6, -26.0],
     snowHalfX: 7.2,
@@ -116,13 +120,13 @@ export function SnowContactGlowProxy({
 
   const shadowUniforms = useMemo(
     () => ({
-      uOpacity: { value: 0.58 },
+      uOpacity: { value: 0.16 },
     }),
     []
   );
 
-  // Restrained snow-hugging golden shimmer motes right around the tree skirt
-  const moteCount = isLite ? 20 : 42;
+  // Restrained fine snow-hugging golden stardust motes kissing the snow drifts (no bottom pileup!)
+  const moteCount = isLite ? 18 : 34;
   const moteData = useMemo(() => {
     const positions = new Float32Array(moteCount * 3);
     const colors = new Float32Array(moteCount * 3);
@@ -189,10 +193,10 @@ export function SnowContactGlowProxy({
 
     glowUniforms.uTime.value = t;
     glowUniforms.uStrength.value = treePresence * breath;
-    shadowUniforms.uOpacity.value = 0.58 * Math.max(0, 1.0 - bloom * 1.4);
+    shadowUniforms.uOpacity.value = 0.16 * Math.max(0, 1.0 - bloom * 1.4);
 
     if (baseLightRef.current) {
-      baseLightRef.current.intensity = 5.4 * treePresence * breath;
+      baseLightRef.current.intensity = 5.2 * treePresence * breath;
     }
 
     if (motesRef.current) {
@@ -217,9 +221,9 @@ export function SnowContactGlowProxy({
       position={[calibration.treeCenter[0], calibration.groundY + 0.03, calibration.treeCenter[2]]}
       quaternion={planeQuat}
     >
-      {/* 1. Rich Grounded Contact AO directly beneath the drooping spruce skirt & base gifts */}
-      <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, 0.015, 0]} renderOrder={4}>
-        <planeGeometry args={[calibration.glowRadius * 1.08, calibration.glowRadius * 0.90]} />
+      {/* 1. Feather-light grounding anchor shadow ring softly seating the flanking gift clusters */}
+      <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, 0.012, 0]} renderOrder={4}>
+        <planeGeometry args={[calibration.glowRadius * 1.06, calibration.glowRadius * 0.88]} />
         <shaderMaterial
           transparent
           depthWrite={false}
@@ -237,19 +241,18 @@ export function SnowContactGlowProxy({
             varying vec2 vUv;
             void main() {
               vec2 p = (vUv - 0.5) * 2.0;
-              float r2 = dot(p, p);
-              // Darker inner core directly beneath lowest boughs + softer mid skirt shadow
-              float inner = exp(-r2 * 6.8) * 0.72;
-              float skirt = exp(-r2 * 2.65) * 0.42;
-              float borderFade = 1.0 - smoothstep(0.62, 0.98, length(p));
-              float ao = clamp((inner + skirt) * uOpacity * borderFade, 0.0, 0.72);
-              gl_FragColor = vec4(0.03, 0.045, 0.085, ao);
+              float dist = length(p);
+              // Keep center clear for the glowing stardust root; anchor gently beneath the flanking gift ring
+              float giftRing = exp(-pow(dist - 0.40, 2.0) * 18.0) * 0.85;
+              float borderFade = 1.0 - smoothstep(0.62, 0.96, dist);
+              float ao = clamp(giftRing * uOpacity * borderFade, 0.0, 0.24);
+              gl_FragColor = vec4(0.03, 0.04, 0.08, ao);
             }
           `}
         />
       </mesh>
 
-      {/* 2. Restrained Warm Champagne Contact Glow painted seamlessly onto the 3D snow */}
+      {/* 2. Restrained Warm Champagne Snow Contact Pool (zero bottom overexposure!) */}
       <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, 0.03, 0]} renderOrder={5}>
         <planeGeometry args={[planeDiameter * 1.12, planeDiameter * 0.88]} />
         <shaderMaterial
@@ -274,14 +277,13 @@ export function SnowContactGlowProxy({
             void main() {
               vec2 p = (vUv - 0.5) * 2.0;
               float r2 = dot(p, p);
-              // Soft halo ring hugging outside the skirt AO so shadow stays grounded while snow glows warmly
-              float ring = exp(-pow(length(p) - 0.34, 2.0) * 14.0) * 0.32;
-              float mid = exp(-r2 * 2.9) * 0.17;
-              float rim = exp(-r2 * 1.25) * 0.06;
+              // Warm honey-gold kiss right beneath the stardust trunk root — grounded & cozy, zero whiteout!
+              float rootCore = exp(-r2 * 13.5) * 0.27;
+              float skirtPool = exp(-r2 * 3.3) * 0.15;
+              float outerSpill = exp(-r2 * 1.25) * 0.055;
               float ripple = 0.93 + 0.07 * sin(p.x * 11.0 + p.y * 7.0 + uTime * 0.35);
-              float intensity = (ring + mid + rim) * ripple * uStrength;
-              vec3 col = mix(uColorWarm, uColorCore, smoothstep(0.0, 0.55, r2));
-              // Clean edge falloff so quad border is 100% invisible on BOTH opaque Gaussian & transparent 2.5D canvases!
+              float intensity = (rootCore + skirtPool + outerSpill) * ripple * uStrength;
+              vec3 col = mix(vec3(1.0, 0.75, 0.36), mix(uColorWarm, uColorCore, smoothstep(0.10, 0.58, r2)), smoothstep(0.0, 0.30, r2));
               float borderFade = 1.0 - smoothstep(0.56, 0.95, length(p));
               float outAlpha = clamp(intensity * borderFade, 0.0, 1.0);
               gl_FragColor = vec4(col * outAlpha, outAlpha);
@@ -290,17 +292,17 @@ export function SnowContactGlowProxy({
         />
       </mesh>
 
-      {/* 3. Local Warm Point Light illuminating the lower spruce skirt, baubles & grounded velvet gifts */}
+      {/* 3. Local Warm Point Light illuminating the snow-base velvet gifts & gold ribbons */}
       <pointLight
         ref={baseLightRef}
         position={[0, 1.15, 0.85]}
-        color="#f7cf8c"
-        intensity={5.4}
+        color="#f7cf86"
+        intensity={5.2}
         distance={11}
         decay={2}
       />
 
-      {/* 4. Subtle Snow-Hugging Champagne Shimmer Motes */}
+      {/* 4. Restrained Snow-Hugging Stardust Motes */}
       <points ref={motesRef} renderOrder={6} frustumCulled={false}>
         <bufferGeometry>
           <bufferAttribute attach="attributes-position" args={[moteData.positions, 3]} />
@@ -308,10 +310,10 @@ export function SnowContactGlowProxy({
         </bufferGeometry>
         <pointsMaterial
           map={moteTex}
-          size={0.09}
+          size={0.075}
           vertexColors
           transparent
-          opacity={0.56}
+          opacity={0.46}
           sizeAttenuation
           depthWrite={false}
           blending={THREE.AdditiveBlending}
@@ -496,6 +498,7 @@ interface OutdoorV2ParticleTreeAssemblyProps {
   handDataRef: MutableRefObject<HandData>;
   focusedPhotoId: string | null;
   onSelectPhoto: (id: string | null) => void;
+  useBloomComposer?: boolean;
   isLite: boolean;
 }
 
@@ -515,6 +518,7 @@ export function OutdoorV2ParticleTreeAssembly({
   handDataRef,
   focusedPhotoId,
   onSelectPhoto,
+  useBloomComposer = true,
   isLite,
 }: OutdoorV2ParticleTreeAssemblyProps) {
   const spinGroupRef = useRef<THREE.Group | null>(null);
@@ -598,6 +602,7 @@ export function OutdoorV2ParticleTreeAssembly({
           <OutdoorV2HybridTree
             bloomProgressRef={bloomProgressRef}
             audioMetricsRef={audioMetricsRef}
+            calibration={calibration}
             color1={config.particleColor1}
             color2={config.particleColor2}
             starColor={config.starColor}
@@ -608,6 +613,7 @@ export function OutdoorV2ParticleTreeAssembly({
             bellColor={config.bellColor}
             twinkleIntensity={appearance.motion.twinkleIntensity}
             garlandFlowSpeed={appearance.motion.garlandFlowSpeed}
+            useBloomComposer={useBloomComposer}
             isLite={isLite}
           />
           <PhotoGallery3D

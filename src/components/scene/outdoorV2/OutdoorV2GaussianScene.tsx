@@ -169,6 +169,7 @@ function SparkGaussianStage({
 }: SparkGaussianStageProps) {
   const { gl, scene, camera, size } = useThree();
   const metaRef = useRef<OutdoorGaussianMeta>(DEFAULT_OUTDOOR_META[variant]);
+  const sparkRef = useRef<SparkRenderer | null>(null);
   const sparkSortCountRef = useRef(0);
   const readyRef = useRef(false);
 
@@ -203,6 +204,7 @@ function SparkGaussianStage({
     // Render Gaussians right AFTER opaque/depth-writing tree geometry (renderOrder=0) so foreground splats
     // (lantern, top spruce boughs, frosted berries) naturally occlude the particle tree via hardware depth test!
     spark.renderOrder = 3;
+    sparkRef.current = spark;
     scene.add(spark);
 
     // Non-invasive sort counter for thermal/performance telemetry
@@ -269,6 +271,7 @@ function SparkGaussianStage({
         splatMesh.dispose();
       }
       scene.remove(spark);
+      if (sparkRef.current === spark) sparkRef.current = null;
       spark.geometry?.dispose();
       if (Array.isArray(spark.material)) {
         spark.material.forEach((m) => m.dispose());
@@ -290,6 +293,29 @@ function SparkGaussianStage({
         dragStateRef.current.yaw = 0;
         dragStateRef.current.pitch = 0;
         dragStateRef.current.zoom = 0;
+      },
+      setDepthOcclusion: (opts: { sparkDepthTest?: boolean; treeDepthTest?: boolean }) => {
+        const spark = sparkRef.current;
+        if (spark && typeof opts.sparkDepthTest === 'boolean') {
+          const mats = Array.isArray(spark.material) ? spark.material : [spark.material];
+          mats.forEach((m) => {
+            if (m) {
+              m.depthTest = opts.sparkDepthTest!;
+              m.needsUpdate = true;
+            }
+          });
+        }
+        if (typeof opts.treeDepthTest === 'boolean') {
+          scene.traverse((obj) => {
+            if (obj instanceof THREE.Points || obj.name === 'StardustLightStreams') {
+              const mat = (obj as THREE.Points).material;
+              if (mat && !Array.isArray(mat)) {
+                mat.depthTest = opts.treeDepthTest!;
+                mat.needsUpdate = true;
+              }
+            }
+          });
+        }
       },
       getStats: () => ({
         engine: 'v2-gaussian',
