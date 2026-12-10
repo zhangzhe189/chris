@@ -120,44 +120,52 @@ export function SnowContactGlowProxy({
 
   const shadowUniforms = useMemo(
     () => ({
-      uOpacity: { value: 0.16 },
+      uOpacity: { value: 0.42 },
     }),
     []
   );
 
-  // Tightly focused snow-hugging golden stardust motes clustered around the tree foot
-  const moteCount = isLite ? 18 : 30;
+  // Subtle irregular snow-hugging stardust specks along broken ground curves (zero glowing pad!)
+  const moteCount = isLite ? 16 : 28;
   const moteData = useMemo(() => {
     const positions = new Float32Array(moteCount * 3);
     const colors = new Float32Array(moteCount * 3);
     const baseColors = new Float32Array(moteCount * 3);
     const phases = new Float32Array(moteCount);
-    const c1 = new THREE.Color(groundCoreColor);
-    const c2 = new THREE.Color('#fff2d6');
+    const c1 = new THREE.Color('#e6d2a4');
+    const c2 = new THREE.Color('#fbf2dc');
     const tmp = new THREE.Color();
 
-    let s = 20261204;
+    let s = 20261210;
     const rnd = () => {
       s = (s * 1664525 + 1013904223) >>> 0;
       return s / 4294967296;
     };
 
+    // Place motes along 3 broken asymmetrical ground drift arcs hugging the snow
+    const arcCenters = [-2.42, -0.32, 1.82];
     for (let i = 0; i < moteCount; i++) {
-      const r = 0.24 + Math.pow(rnd(), 0.92) * (calibration.glowRadius * 0.46);
-      const theta = rnd() * Math.PI * 2;
-      positions[i * 3] = Math.cos(theta) * r * 1.06;
-      positions[i * 3 + 1] = 0.03 + rnd() * 0.14;
-      positions[i * 3 + 2] = Math.sin(theta) * r * 0.90;
+      const arcIdx = i % arcCenters.length;
+      const arcSpan = arcIdx === 1 ? 1.18 : 0.96;
+      const u = rnd();
+      const theta = arcCenters[arcIdx] + (u - 0.5) * arcSpan + (rnd() - 0.5) * 0.16;
+      const rNorm = 0.26 + u * 0.44 + (rnd() - 0.5) * 0.12;
+      const r = rNorm * calibration.glowRadius * 0.72;
+      positions[i * 3] = Math.cos(theta) * r * 1.08;
+      // Hug right onto the snow drifts (1.8cm..6.5cm above snow)
+      positions[i * 3 + 1] = 0.018 + Math.pow(rnd(), 1.6) * 0.048;
+      positions[i * 3 + 2] = Math.sin(theta) * r * 0.88;
 
-      const falloff = Math.max(0.24, 1.0 - r / (calibration.glowRadius * 0.54));
-      tmp.copy(c1).lerp(c2, rnd() * 0.58).multiplyScalar(falloff);
+      const edgeFade = Math.sin(u * Math.PI);
+      const falloff = Math.max(0.18, edgeFade * (1.0 - rNorm * 0.55));
+      tmp.copy(c1).lerp(c2, rnd() * 0.55).multiplyScalar(falloff);
       baseColors[i * 3] = tmp.r;
       baseColors[i * 3 + 1] = tmp.g;
       baseColors[i * 3 + 2] = tmp.b;
       colors[i * 3] = tmp.r;
       colors[i * 3 + 1] = tmp.g;
       colors[i * 3 + 2] = tmp.b;
-      phases[i] = rnd() * Math.PI * 2;
+      phases[i] = u * 6.0 + arcIdx * 2.1 + rnd() * 0.8;
     }
     return { positions, colors, baseColors, phases };
   }, [moteCount, groundCoreColor, calibration.glowRadius]);
@@ -193,7 +201,7 @@ export function SnowContactGlowProxy({
 
     glowUniforms.uTime.value = t;
     glowUniforms.uStrength.value = treePresence * breath;
-    shadowUniforms.uOpacity.value = 0.16 * Math.max(0, 1.0 - bloom * 1.4);
+    shadowUniforms.uOpacity.value = 0.42 * Math.max(0, 1.0 - bloom * 1.6);
 
     if (baseLightRef.current) {
       baseLightRef.current.intensity = 5.0 * treePresence * breath;
@@ -214,17 +222,17 @@ export function SnowContactGlowProxy({
     }
   });
 
-  // Tighter, focused magical footprint directly grounding the tree root & kissing inner gift faces
-  const planeDiameter = calibration.glowRadius * 1.76;
+  // Tighter, natural footprint directly cradling the tree root & inner snow hollow
+  const planeDiameter = calibration.glowRadius * 1.62;
 
   return (
     <group
-      position={[calibration.treeCenter[0], calibration.groundY + 0.03, calibration.treeCenter[2]]}
+      position={[calibration.treeCenter[0], calibration.groundY + 0.042, calibration.treeCenter[2]]}
       quaternion={planeQuat}
     >
-      {/* 1. Feather-light grounding anchor shadow ring softly seating the flanking gift clusters */}
-      <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, 0.012, 0]} renderOrder={4}>
-        <planeGeometry args={[calibration.glowRadius * 0.96, calibration.glowRadius * 0.82]} />
+      {/* 1. True Tree-Root Contact Shadow (AO) + Pressed-Snow Depression Hollow (eliminates floating disc!) */}
+      <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, 0.008, 0]} renderOrder={4}>
+        <planeGeometry args={[calibration.glowRadius * 1.34, calibration.glowRadius * 1.16]} />
         <shaderMaterial
           transparent
           depthWrite={false}
@@ -242,20 +250,36 @@ export function SnowContactGlowProxy({
             varying vec2 vUv;
             void main() {
               vec2 p = (vUv - 0.5) * 2.0;
-              float dist = length(p);
-              // Keep center clear for the glowing stardust root; anchor gently beneath the flanking gift ring
-              float giftRing = exp(-pow(dist - 0.44, 2.0) * 18.0) * 0.85;
-              float borderFade = 1.0 - smoothstep(0.64, 0.96, dist);
-              float ao = clamp(giftRing * uOpacity * borderFade, 0.0, 0.24);
-              gl_FragColor = vec4(0.03, 0.04, 0.08, ao);
+              // Organic irregular conifer-skirt snow footprint (avoids geometric compass circle!)
+              float ang = atan(p.y, p.x);
+              float wobble = 1.0 + 0.095 * sin(ang * 3.0 + 0.6) + 0.065 * cos(ang * 5.0 - 1.1) + 0.04 * sin(ang * 7.0 + 0.3);
+              vec2 q = p * vec2(1.0, 1.12);
+              float dist = length(q) / wobble;
+
+              // 1) Central Tree-Root Contact AO: rich cool winter shadow directly beneath the trunk & root mound
+              float rootShadow = exp(-dist * dist * 6.4) * 0.96;
+              // 2) Pressed-Snow Depression Shading: deeper cool shadow along the back-left concave slope of the snow dimple
+              //    (away from the front-left lantern & moonlight) creating genuine concave snow compression!
+              float slopeDir = clamp((-q.y * 0.76 + q.x * 0.44) * 1.45 + 0.32, 0.0, 1.0);
+              float dimpleWall = exp(-pow(dist - 0.32, 2.0) * 22.0) * slopeDir * 0.88;
+              // 3) Soft wide conifer-skirt canopy shade anchoring the lower drooping boughs & inner gift edge onto snow
+              float skirtShade = exp(-dist * dist * 2.35) * 0.44;
+              float giftArcAO = exp(-pow(dist - 0.58, 2.0) * 16.0) * 0.24;
+
+              float borderFade = 1.0 - smoothstep(0.62, 0.97, dist);
+              float ao = clamp((rootShadow + dimpleWall + skirtShade + giftArcAO) * uOpacity * borderFade, 0.0, 0.46);
+              if (ao < 0.004) discard;
+              // Cool moonlit snow shadow indigo (natural winter snow shade, never muddy black!)
+              gl_FragColor = vec4(0.052, 0.092, 0.225, ao);
             }
           `}
         />
       </mesh>
 
-      {/* 2. Restrained Champagne Snow Contact Glow + Subtle Ripple (prevents heavy yellow base fog on Mobile!) */}
-      <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, 0.03, 0]} renderOrder={5}>
-        <planeGeometry args={[planeDiameter * 0.96, planeDiameter * 0.82]} />
+      {/* 2. Broken, Organic Ground-Flowing Stardust Drift Trails + Subtle Pressed-Snow Rim Light
+             (ZERO complete circular ring, ZERO magic-circle hover pad!) */}
+      <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, 0.020, 0]} renderOrder={5}>
+        <planeGeometry args={[planeDiameter * 1.02, planeDiameter * 0.88]} />
         <shaderMaterial
           transparent
           depthWrite={false}
@@ -279,21 +303,42 @@ export function SnowContactGlowProxy({
               vec2 p = (vUv - 0.5) * 2.0;
               float r2 = dot(p, p);
               float r = sqrt(r2);
-              // Subtle, crisp champagne contact reflection — grounded without heavy orange/yellow snow fog!
-              float rootCore = exp(-r2 * 21.0) * 0.15;
-              float skirtPool = exp(-r2 * 6.2) * 0.06;
-              float rippleWindow = smoothstep(0.14, 0.28, r) * (1.0 - smoothstep(0.44, 0.64, r));
-              float ringA = pow(0.5 + 0.5 * sin(r * 26.0 - uTime * 1.15), 3.0);
-              float magicRipple = ringA * rippleWindow * 0.042;
+              float ang = atan(p.y, p.x);
 
-              float borderFade = 1.0 - smoothstep(0.48, 0.86, r);
-              float intensity = (rootCore + skirtPool + magicRipple) * borderFade * uStrength;
+              // A) Subtle concave snow-dimple front rim highlight (catches delicate pale starlight on pressed snow lip)
+              float frontLipDir = clamp(p.y * 0.82 - p.x * 0.46 + 0.16, 0.0, 1.0);
+              float snowLipRim = exp(-pow(r - 0.36, 2.0) * 34.0) * frontLipDir * 0.068;
+
+              // B) Whisper-soft uneven root reflection (NO golden mist pool, NO glowing floor pad!)
+              float rootBounce = exp(-r2 * 26.0) * (0.032 + 0.014 * sin(ang * 2.0 + 0.9));
+
+              // C) 2 Ultra-Subtle Broken Snow-Surface Stardust Trails (>60% empty snow gaps — never a ring!)
+              float rWarp1 = r + 0.068 * sin(ang * 2.0 + 0.8) + 0.036 * cos(ang * 3.0 - 0.5);
+              float strand1 = exp(-pow(rWarp1 - 0.38, 2.0) * 155.0);
+              float break1 = smoothstep(0.28, 0.84, sin(ang * 2.0 - 0.65) * 0.58 + cos(ang * 3.0 + 1.1) * 0.42);
+              float flow1 = 0.66 + 0.34 * sin(ang * 6.0 - uTime * 1.15);
+
+              float rWarp2 = r + 0.075 * cos(ang * 2.0 - 1.2) - 0.036 * sin(ang * 4.0 + 0.4);
+              float strand2 = exp(-pow(rWarp2 - 0.54, 2.0) * 135.0);
+              float break2 = smoothstep(0.36, 0.88, cos(ang * 2.0 + 1.45) * 0.62 + sin(ang * 3.0 - 0.9) * 0.38);
+              float flow2 = 0.62 + 0.38 * sin(ang * 5.0 - uTime * 0.92 + 2.0);
+
+              // Fine grainy shimmer texture along the broken snow-drift trails
+              float dustGrain = 0.70 + 0.30 * sin(p.x * 38.0 + p.y * 29.0 - uTime * 0.7);
+              float driftTrails = (strand1 * break1 * flow1 * 0.095 + strand2 * break2 * flow2 * 0.062) * dustGrain;
+
+              float borderFade = 1.0 - smoothstep(0.58, 0.90, r);
+              float intensity = (rootBounce + snowLipRim + driftTrails) * borderFade * uStrength;
+
+              // Crisp pale champagne & warm ivory tint (zero heavy yellow fog!)
               vec3 col = mix(
-                vec3(1.0, 0.88, 0.64),
-                mix(uColorWarm, uColorCore, smoothstep(0.14, 0.52, r)),
-                smoothstep(0.0, 0.26, r)
+                vec3(0.98, 0.92, 0.78),
+                mix(vec3(0.96, 0.87, 0.68), uColorCore, smoothstep(0.22, 0.58, r)),
+                smoothstep(0.0, 0.34, r)
               );
-              float outAlpha = clamp(intensity, 0.0, 0.24);
+              col = mix(col, vec3(0.97, 0.94, 0.88), clamp(snowLipRim * 8.0, 0.0, 0.55));
+
+              float outAlpha = clamp(intensity, 0.0, 0.16);
               if (outAlpha < 0.003) discard;
               gl_FragColor = vec4(col, outAlpha);
             }
@@ -304,14 +349,14 @@ export function SnowContactGlowProxy({
       {/* 3. Balanced Warm Point Light illuminating the inner faces & satin lids of the flanking gifts */}
       <pointLight
         ref={baseLightRef}
-        position={[0, 0.95, 0.45]}
+        position={[0, 0.90, 0.45]}
         color="#f7cf86"
         intensity={5.0}
         distance={10}
         decay={2}
       />
 
-      {/* 4. Subtle Snow-Hugging Stardust Motes */}
+      {/* 4. Broken Ground-Flowing Snow-Hugging Stardust Motes */}
       <points ref={motesRef} renderOrder={6} frustumCulled={false}>
         <bufferGeometry>
           <bufferAttribute attach="attributes-position" args={[moteData.positions, 3]} />
@@ -319,7 +364,7 @@ export function SnowContactGlowProxy({
         </bufferGeometry>
         <pointsMaterial
           map={moteTex}
-          size={0.064}
+          size={0.048}
           vertexColors
           transparent
           opacity={0.30}

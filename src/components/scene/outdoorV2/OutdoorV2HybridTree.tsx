@@ -113,14 +113,14 @@ const STARDUST_V6_PROFILES: Record<StardustV6Variant, StardustV6Profile> = {
     boughOpacity: 0.86,
     outerSparkleOpacity: 0.88,
     highlightCount: 580,
-    ribbonHStart: 0.15,
+    ribbonHStart: 0.17,
     ribbonRScaleBottom: 0.94,
     ribbonRScaleTop: 1.04,
     ribbonROffset: 0.055,
-    ribbonWidthBottom: 0.26,
+    ribbonWidthBottom: 0.25,
     ribbonWidthTop: 0.062,
-    ribbonLumScale: 1.64,
-    ribbonEntryFade: 0.17,
+    ribbonLumScale: 1.62,
+    ribbonEntryFade: 0.25,
   },
   c: {
     id: 'c',
@@ -191,6 +191,26 @@ function resolveStructuralDensity(): number {
 }
 
 /**
+ * Optional snow-settled stardust speck count (?depositMode=off or ?depositCount=0..6500).
+ * Default 1,750: sparse, delicate pale-champagne & warm-white snow specks (zero sand pile!).
+ */
+function resolveDepositCount(): number {
+  if (typeof window !== 'undefined') {
+    const params = new URLSearchParams(window.location.search);
+    const mode = params.get('depositMode')?.toLowerCase();
+    if (mode === 'off' || mode === 'none' || mode === '0') return 0;
+    const raw = params.get('depositCount');
+    if (raw !== null && raw !== '') {
+      const parsed = Number(raw);
+      if (Number.isFinite(parsed) && parsed >= 0 && parsed <= 6500) {
+        return Math.round(parsed);
+      }
+    }
+  }
+  return 1750;
+}
+
+/**
  * Compute exact local-space snow surface Y at local tree coordinates (lx, lz),
  * accounting for parent group position, uniform scale, and -Math.PI/4 Y-rotation
  * against Apple SHARP's fitted metric `clearingPlane` (y = a*x + b*z + c).
@@ -218,9 +238,14 @@ function sampleLocalSnowFloorY(
 function sampleSmoothSpruceRadius(hNorm: number): number {
   const h = THREE.MathUtils.clamp(hNorm, 0, 1);
   const bodyCurve = Math.pow(1 - h, 0.84);
-  // Lush natural lower boughs around h=0.14..0.38 with a poised, anchored tuck right at the snow base
-  const lowerFullness = 1.0 + 0.08 * Math.sin(THREE.MathUtils.clamp((h - 0.06) / 0.42, 0, 1) * Math.PI);
-  const baseTuck = THREE.MathUtils.lerp(0.84, 1.0, THREE.MathUtils.smoothstep(h, 0.02, 0.15));
+  // Identical lush V6-B conifer silhouette for h >= 0.22; below h = 0.22 tapers smoothly & naturally
+  // inward toward the snowy clearing instead of forming a flat vertical cylinder wall!
+  const lowerFullness = 1.0 + 0.09 * Math.sin(THREE.MathUtils.clamp((h - 0.04) / 0.44, 0, 1) * Math.PI);
+  const baseTuck = THREE.MathUtils.lerp(
+    0.56,
+    1.0,
+    Math.pow(THREE.MathUtils.smoothstep(h, 0.0, 0.22), 0.78)
+  );
   const crownTaper = 1.0 - 0.14 * Math.pow(THREE.MathUtils.smoothstep(h, 0.74, 1.0), 1.35);
   return TREE_RADIUS * 1.11 * bodyCurve * lowerFullness * baseTuck * crownTaper;
 }
@@ -231,6 +256,28 @@ function sampleOrganicConiferLobe(hNorm: number, theta: number): number {
   const waveB = Math.cos(theta * 8.0 - hNorm * 23.0) * 0.038;
   const waveC = Math.sin(theta * 3.0 + hNorm * 9.0 + 1.2) * 0.032;
   return 1.0 + (waveA + waveB + waveC) * (1.0 - hNorm * 0.35);
+}
+
+/**
+ * Smooth asymptotic soft-knee taper for lower skirt particles (h < 0.22).
+ * Replaces hard radius clamping so particles NEVER pile up along a vertical cylindrical boundary!
+ */
+function applySoftLowerSkirtTaper(pt: THREE.Vector3, hNorm: number, tightness: number) {
+  if (hNorm >= 0.22) return;
+  const curR = Math.hypot(pt.x, pt.z);
+  if (curR < 0.001) return;
+  const theta = Math.atan2(pt.z, pt.x);
+  const lobe = sampleOrganicConiferLobe(hNorm, theta);
+  const softLimit = sampleSmoothSpruceRadius(hNorm) * lobe * tightness;
+  const kneeStart = softLimit * 0.76;
+  if (curR > kneeStart) {
+    const excess = curR - kneeStart;
+    const headRoom = Math.max(0.18, softLimit * 0.36);
+    const softR = kneeStart + headRoom * Math.tanh(excess / headRoom);
+    const k = softR / curR;
+    pt.x *= k;
+    pt.z *= k;
+  }
 }
 
 // ============================================================================
@@ -539,6 +586,36 @@ const STARDUST_INNER_CORE_VERTEX_SHADER = /* glsl */ `
   }
 `;
 
+const STARDUST_ROOT_DEPOSIT_FRAGMENT_SHADER = /* glsl */ `
+  uniform float uOpacity;
+  uniform float uDirectSrgb;
+
+  varying vec3 vColor;
+  varying float vAlpha;
+
+  void main() {
+    vec2 p = (gl_PointCoord - 0.5) * 2.0;
+    float r = length(p);
+    if (r > 1.0) discard;
+
+    // Delicate, airy snow-settled pale champagne & warm-white stardust specks (zero opaque sand pile!)
+    float core = exp(-r * r * 7.4);
+    float halo = exp(-r * r * 2.8) * 0.28;
+    float mask = clamp(core + halo, 0.0, 1.0) * smoothstep(1.0, 0.34, r);
+    float alpha = clamp(mask * vAlpha * uOpacity, 0.0, 0.56);
+    if (alpha < 0.004) discard;
+
+    // Restrained crystalline pale champagne-ivory ceiling (softer than main tree's 0.96, zero yellow-ochre mud!)
+    vec3 col = min(vColor * (0.92 + 0.12 * core), vec3(0.86, 0.81, 0.70));
+    if (uDirectSrgb > 0.5) {
+      gl_FragColor = vec4(pow(max(col, vec3(0.0)), vec3(1.0 / 2.2)), alpha);
+    } else {
+      gl_FragColor = vec4(col, alpha);
+      #include <colorspace_fragment>
+    }
+  }
+`;
+
 const STARDUST_VELVET_CORE_FRAGMENT_SHADER = /* glsl */ `
   uniform float uOpacity;
   uniform float uDirectSrgb;
@@ -798,6 +875,7 @@ interface StardustSculptedBodyProps {
   skeleton: InvisibleSpruceSkeleton;
   calibration: OutdoorV2TreeCalibration;
   structuralCount: number;
+  depositCount: number;
   profile: StardustV6Profile;
   freezeTime: number | null;
   bloomProgressRef: MutableRefObject<number>;
@@ -813,6 +891,7 @@ function StardustSculptedBody({
   skeleton,
   calibration,
   structuralCount,
+  depositCount,
   profile,
   freezeTime,
   bloomProgressRef,
@@ -826,6 +905,7 @@ function StardustSculptedBody({
   const { gl, camera, size: viewportSize } = useThree();
   const depthVeilRef = useRef<THREE.Points | null>(null);
   const coreMistRef = useRef<THREE.Points | null>(null);
+  const rootDepositRef = useRef<THREE.Points | null>(null);
   const velvetCoreRef = useRef<THREE.Points | null>(null);
   const innerBoughsRef = useRef<THREE.Points | null>(null);
   const outerSparkleRef = useRef<THREE.Points | null>(null);
@@ -877,11 +957,12 @@ function StardustSculptedBody({
               1.0 + 0.62 * profile.boughClumpContrast,
               Math.pow(clumpWave, 1.35)
             );
-      // Focused mid-lower crown fullness (h ∈ [0.10, 0.64]) + generous crown spire tip (0.82..0.99)
+      // Focused mid-lower crown fullness + gentle base continuity (keeps V6-B lightness, zero cylindrical band!)
       const lowerMidPeak = Math.sin(THREE.MathUtils.clamp((b.hNorm - 0.04) / 0.72, 0, 1) * Math.PI);
       const midLowerFill = 1.0 + profile.midLowerFillBoost * Math.pow(lowerMidPeak, 0.85);
+      const lowerGroundBoost = 1.0 + 0.14 * (1.0 - THREE.MathUtils.smoothstep(b.hNorm, 0.03, 0.22));
       const spireBoost = 1.0 + 0.45 * THREE.MathUtils.smoothstep(b.hNorm, 0.80, 0.98);
-      const w = Math.pow(b.length, 0.92) * midLowerFill * spireBoost * clumpMul;
+      const w = Math.pow(b.length, 0.92) * midLowerFill * lowerGroundBoost * spireBoost * clumpMul;
       totalBoughW += w;
       boughWeights.push(totalBoughW);
 
@@ -897,7 +978,8 @@ function StardustSculptedBody({
       const tw = allTwigs[ti];
       const lowerMidPeak = Math.sin(THREE.MathUtils.clamp((tw.hNorm - 0.04) / 0.72, 0, 1) * Math.PI);
       const midLowerFill = 1.0 + (profile.midLowerFillBoost + 0.04) * Math.pow(lowerMidPeak, 0.85);
-      const w = Math.pow(Math.max(0.22, tw.length), 0.88) * midLowerFill * twigClumpFactor[ti];
+      const lowerGroundBoost = 1.0 + 0.12 * (1.0 - THREE.MathUtils.smoothstep(tw.hNorm, 0.03, 0.22));
+      const w = Math.pow(Math.max(0.22, tw.length), 0.88) * midLowerFill * lowerGroundBoost * twigClumpFactor[ti];
       totalTwigW += w;
       twigWeights.push(totalTwigW);
     }
@@ -1051,6 +1133,108 @@ function StardustSculptedBody({
   }, [calibration]);
 
   // --------------------------------------------------------------------------
+  // Layer A2 (DELICATE SNOW-RESTING STARDUST SPECKS — 1,750 sparse pale-champagne grains, 0 when off):
+  //   Subtractive, airy ground connection: NO solid sand pile, NO dome mound, NO golden mist!
+  //   Merely delicate, irregular, low-luminance pale champagne & warm-white starlight flecks
+  //   gently resting on snow contours & 4 broken snow-surface drift trails.
+  // --------------------------------------------------------------------------
+  const rootDepositData = useMemo(() => {
+    const count = depositCount;
+    const buf = allocateBuffers(count);
+    if (count === 0) return buf;
+
+    const rnd = createSeededRandom(7142064);
+
+    // Restored V6-B pale champagne-gold & warm-white snow-frost tone (ZERO yellow-ochre sand!)
+    const cPaleChampagne = new THREE.Color('#e6d19e');
+    const cSoftChampagne = new THREE.Color('#f4e4bc');
+    const cWarmIvory = new THREE.Color('#fcf4e2');
+    const tmp = new THREE.Color();
+
+    // 4 broken, asymmetric drift trail angles (>60% open moonlit snow between trails — never a disc!)
+    const driftAngles = [-2.52, -0.78, 0.64, 2.12];
+
+    for (let i = 0; i < count; i++) {
+      const isDriftTrail = i >= Math.floor(count * 0.52);
+      let lx = 0;
+      let lz = 0;
+      let liftAboveSnow = 0.015;
+      let hNorm = 0.012;
+      let radialNorm = 0.4;
+
+      if (!isDriftTrail) {
+        // 52%: Sparse, irregular snow-resting stardust specks gently scattered under the root hollow
+        //      Organic angular gaps let moonlit snow breathe everywhere — never a solid sand mound!
+        let theta = rnd() * Math.PI * 2;
+        const pocketWave = 0.5 + 0.5 * (Math.sin(theta * 3.0 + 0.5) * 0.55 + Math.cos(theta * 5.0 - 1.1) * 0.45);
+        if (rnd() > 0.32 + 0.68 * pocketWave) {
+          theta += (rnd() > 0.5 ? 1 : -1) * (0.55 + rnd() * 0.65);
+        }
+        const lobe = 1.0 + 0.24 * Math.sin(theta * 3.0 + 0.6) + 0.16 * Math.cos(theta * 5.0 - 0.9);
+        const rFrac = Math.pow(rnd(), 0.68);
+        const r = (0.18 + rFrac * 2.55) * lobe;
+        lx = Math.cos(theta) * r;
+        lz = Math.sin(theta) * r;
+        // Hugs right onto the snow surface (0.5cm..6cm local — NO solid dome pile!)
+        const heightCap = THREE.MathUtils.lerp(0.14, 0.035, rFrac);
+        liftAboveSnow = 0.005 + Math.pow(rnd(), 1.85) * heightCap;
+        radialNorm = rFrac;
+        hNorm = THREE.MathUtils.clamp(liftAboveSnow / TREE_HEIGHT, 0.004, 0.03);
+      } else {
+        // 48%: 4 Delicate, Irregular, Broken Snow-Hugging Stardust Drift Trails ("星尘轻落雪面")
+        const sIdx = Math.floor(rnd() * driftAngles.length);
+        const baseAng = driftAngles[sIdx];
+        const u = Math.pow(rnd(), 0.85);
+        const lengthScale = sIdx === 0 ? 1.02 : sIdx === 1 ? 0.86 : sIdx === 2 ? 1.06 : 0.80;
+        const sweep = (sIdx % 2 === 0 ? 1 : -1) * (0.45 * u + 0.20 * Math.sin(u * Math.PI * 1.4));
+        const streamWidth = THREE.MathUtils.lerp(0.24, 0.10, u);
+        const curveAng = baseAng + sweep + (rnd() - 0.5) * streamWidth;
+        const r = 1.05 + u * 2.85 * lengthScale + (rnd() - 0.5) * 0.30;
+        lx = Math.cos(curveAng) * r;
+        lz = Math.sin(curveAng) * r;
+        const heightCap = THREE.MathUtils.lerp(0.085, 0.024, u);
+        liftAboveSnow = 0.004 + Math.pow(rnd(), 2.0) * heightCap;
+        radialNorm = THREE.MathUtils.clamp(u, 0, 1);
+        hNorm = THREE.MathUtils.clamp(liftAboveSnow / TREE_HEIGHT, 0.003, 0.02);
+      }
+
+      const snowY = sampleLocalSnowFloorY(lx, lz, calibration);
+      const ty = snowY + liftAboveSnow;
+
+      buf.treePos[i * 3] = lx;
+      buf.treePos[i * 3 + 1] = ty;
+      buf.treePos[i * 3 + 2] = lz;
+      buf.positions[i * 3] = lx;
+      buf.positions[i * 3 + 1] = ty;
+      buf.positions[i * 3 + 2] = lz;
+
+      const theta = Math.atan2(lz, lx);
+      assignOrbitParams(buf, i, hNorm, theta, rnd);
+
+      // Ultra-delicate pinpoint snow-resting stardust specks (0.026..0.052)
+      buf.sizes[i] = 0.026 + Math.pow(rnd(), 1.9) * 0.026;
+
+      // Translucent pale champagne & warm-ivory crystal palette (harmonizes cleanly with V6-B!)
+      tmp.copy(cPaleChampagne).lerp(cSoftChampagne, 0.30 + rnd() * 0.45);
+      if (rnd() > 0.52) tmp.lerp(cWarmIvory, 0.35 + rnd() * 0.45);
+      buf.colors[i * 3] = tmp.r;
+      buf.colors[i * 3 + 1] = tmp.g;
+      buf.colors[i * 3 + 2] = tmp.b;
+
+      buf.phases[i] = rnd() * Math.PI * 2;
+      buf.speeds[i] = 0.75 + rnd() * 1.15;
+      const edgeFeather = isDriftTrail
+        ? Math.sin(THREE.MathUtils.clamp(radialNorm, 0.05, 0.95) * Math.PI) * 0.85 + 0.15
+        : 1.0 - THREE.MathUtils.smoothstep(radialNorm, 0.45, 1.0);
+      // Restrained low brightness so specks look delicate & grounded (never bright dust heap!)
+      buf.brightness[i] = (0.38 + rnd() * 0.28) * (0.28 + 0.72 * edgeFeather);
+      buf.backDim[i] = 0.78;
+    }
+
+    return buf;
+  }, [calibration, depositCount]);
+
+  // --------------------------------------------------------------------------
   // Layer B1A (VELVETY VOLUME CORE — 10,000 ultra-soft stardust-silk motes, 25% of 40k):
   //   Butter-smooth translucent warm-bronze/antique-gold volume inside the spruce cone.
   //   - Eliminates background mountain/forest see-through WITHOUT chunky yellow confetti!
@@ -1062,11 +1246,11 @@ function StardustSculptedBody({
     const rnd = createSeededRandom(7182042);
     const buf = allocateBuffers(count);
 
-    // Crystal-clear luminous champagne & warm-ivory inner dust (rich V4 volume + V3 clarity, zero murky mud!)
+    // Crystal-clear luminous champagne & warm-ivory inner dust (restored V6-B crystal clarity, zero yellow sand!)
     const cInnerChampagne = new THREE.Color('#ecc670'); // warm luminous champagne depth
     const cChampagne = new THREE.Color('#fce29c');      // signature champagne stardust
     const cWarmIvory = new THREE.Color('#fff2cf');      // crisp warm-white inner shimmer
-    const cBaseChampagne = new THREE.Color('#f9d47c');  // clean warm champagne over icy snow (no fog!)
+    const cBaseChampagne = new THREE.Color('#f7df9d');  // clean pale champagne transitioning gently into snow!
     const tmp = new THREE.Color();
     const pt = new THREE.Vector3();
 
@@ -1121,19 +1305,11 @@ function StardustSculptedBody({
         pt.set(Math.cos(theta) * r, TREE_BOTTOM_Y + hNorm * TREE_HEIGHT + yDrape, Math.sin(theta) * r);
       }
 
-      // Tightly bound lower snow skirt inward so zero loose dust spreads outside the gift ring
-      if (hNorm < 0.22) {
-        const maxTightR = sampleSmoothSpruceRadius(hNorm) * profile.lowerSkirtTightness;
-        const curR = Math.hypot(pt.x, pt.z);
-        if (curR > maxTightR) {
-          const k = maxTightR / curR;
-          pt.x *= k;
-          pt.z *= k;
-        }
-      }
+      // Smooth organic soft-knee taper below h = 0.22 (NEVER clamps onto a vertical cylinder wall!)
+      applySoftLowerSkirtTaper(pt, hNorm, profile.lowerSkirtTightness);
 
-      const localSnowFloor = sampleLocalSnowFloorY(pt.x, pt.z, calibration) + (isBaseEnergy ? profile.snowRootFloorOffset : 0.06);
-      if (pt.y < localSnowFloor) pt.y = localSnowFloor + rnd() * (isBaseEnergy ? 0.08 : 0.14);
+      const localSnowFloor = sampleLocalSnowFloorY(pt.x, pt.z, calibration) + (isBaseEnergy ? profile.snowRootFloorOffset : 0.025);
+      if (pt.y < localSnowFloor) pt.y = localSnowFloor + rnd() * (isBaseEnergy ? 0.06 : 0.12);
 
       buf.treePos[i * 3] = pt.x;
       buf.treePos[i * 3 + 1] = pt.y;
@@ -1144,20 +1320,20 @@ function StardustSculptedBody({
 
       assignOrbitParams(buf, i, hNorm, theta, rnd);
 
-      // Fine crystalline inner stardust grains (root anchor uses slightly crisper fine grains -> zero yellow fog!)
+      // Fine crystalline inner stardust grains (root anchor uses crisp fine grains -> zero yellow fog!)
       const hSizeTaper = THREE.MathUtils.lerp(1.04, 0.72, Math.pow(hNorm, 0.88));
       buf.sizes[i] = isBaseEnergy && profile.useClusteredInnerCore
-        ? (0.048 + Math.pow(rnd(), 1.8) * 0.044)
+        ? (0.044 + Math.pow(rnd(), 1.85) * 0.040)
         : (profile.velvetSizeMin + Math.pow(rnd(), 1.65) * profile.velvetSizeRange) * hSizeTaper;
 
-      // Clean luminous champagne-gold to warm-ivory gradient (zero murky bronze, zero yellow fog!)
-      const snowBlend = 1.0 - THREE.MathUtils.smoothstep(hNorm, 0.08, 0.30);
+      // Restored V6-B crystal-clear pale champagne-gold to warm-ivory gradient (zero yellow sand!)
+      const snowBlend = 1.0 - THREE.MathUtils.smoothstep(hNorm, 0.04, 0.24);
       if (isBaseEnergy) {
-        tmp.copy(cBaseChampagne).lerp(cWarmIvory, 0.24 + radialFill * 0.36 + rnd() * 0.18);
+        tmp.copy(cBaseChampagne).lerp(cWarmIvory, 0.24 + radialFill * 0.42 + rnd() * 0.18);
       } else {
         tmp.copy(cInnerChampagne).lerp(cChampagne, radialFill * 0.85 + rnd() * 0.25);
         if (radialFill > 0.56) tmp.lerp(cWarmIvory, (radialFill - 0.56) * 0.78);
-        if (snowBlend > 0.01) tmp.lerp(cBaseChampagne, snowBlend * 0.70);
+        if (snowBlend > 0.01) tmp.lerp(cBaseChampagne, snowBlend * 0.58);
         if (hNorm > 0.74) tmp.lerp(cWarmIvory, THREE.MathUtils.smoothstep(hNorm, 0.74, 0.96) * 0.45);
       }
       buf.colors[i * 3] = tmp.r;
@@ -1167,10 +1343,15 @@ function StardustSculptedBody({
       buf.phases[i] = rnd() * Math.PI * 2;
       buf.speeds[i] = 0.65 + rnd() * 1.15;
       const innerWeight = THREE.MathUtils.lerp(0.92, 0.58, THREE.MathUtils.smoothstep(radialFill, 0.44, 0.86));
-      const baseCalm = isBaseEnergy
-        ? profile.useClusteredInnerCore ? 0.72 : 0.62
-        : THREE.MathUtils.lerp(0.72, 1.0, THREE.MathUtils.smoothstep(hNorm, 0.04, 0.26));
-      buf.brightness[i] = 0.76 * innerWeight * baseCalm * (0.86 + rnd() * 0.24);
+      // Soft radial feather near snow edge so lower body converges organically onto snow with zero hard edge
+      const lowerEdgeSoft =
+        hNorm < 0.14
+          ? THREE.MathUtils.lerp(1.0, 0.55, THREE.MathUtils.smoothstep(radialFill, 0.52, 0.98) * (1.0 - hNorm / 0.14))
+          : 1.0;
+      const baseContinuity = isBaseEnergy
+        ? profile.useClusteredInnerCore ? 0.74 : 0.62
+        : THREE.MathUtils.lerp(0.84, 1.0, THREE.MathUtils.smoothstep(hNorm, 0.03, 0.22));
+      buf.brightness[i] = 0.76 * innerWeight * baseContinuity * lowerEdgeSoft * (0.86 + rnd() * 0.24);
       buf.backDim[i] = 0.60;
     }
 
@@ -1189,7 +1370,7 @@ function StardustSculptedBody({
     const buf = allocateBuffers(count);
 
     const cWarmChampagne = new THREE.Color('#f0ce7c'); // warm luminous champagne inner bough
-    const cSnowChampagne = new THREE.Color('#fad57c'); // warm clean champagne over icy blue snow
+    const cSnowChampagne = new THREE.Color('#f6dc96'); // clean pale champagne transitioning gently into snow
     const cChampagne = new THREE.Color('#fde7ad');     // crisp bright champagne conifer crest
     const cWarmIvory = new THREE.Color('#fff6e0');     // crystalline warm-white needle tips
     const cMoonFrost = new THREE.Color('#eef5ff');     // delicate winter frost accent on farthest tips
@@ -1259,19 +1440,11 @@ function StardustSculptedBody({
         radialNorm = THREE.MathUtils.clamp(Math.hypot(pt.x, pt.z) / envR, 0, 1);
       }
 
-      // Keep lower skirt cleanly tucked inside the gift ring (tighter V6 snow-base perimeter!)
-      if (hNorm < 0.22) {
-        const maxTightR = sampleSmoothSpruceRadius(hNorm) * profile.lowerSkirtTightness;
-        const curR = Math.hypot(pt.x, pt.z);
-        if (curR > maxTightR) {
-          const k = maxTightR / curR;
-          pt.x *= k;
-          pt.z *= k;
-        }
-      }
+      // Smooth organic soft-knee taper below h = 0.22 (NEVER clamps onto a vertical cylinder wall!)
+      applySoftLowerSkirtTaper(pt, hNorm, profile.lowerSkirtTightness);
 
-      const localSnowFloor = sampleLocalSnowFloorY(pt.x, pt.z, calibration) + (isBaseEnergy ? profile.snowRootFloorOffset : 0.055);
-      if (pt.y < localSnowFloor) pt.y = localSnowFloor + rnd() * (isBaseEnergy ? 0.08 : 0.14);
+      const localSnowFloor = sampleLocalSnowFloorY(pt.x, pt.z, calibration) + (isBaseEnergy ? profile.snowRootFloorOffset : 0.022);
+      if (pt.y < localSnowFloor) pt.y = localSnowFloor + rnd() * (isBaseEnergy ? 0.06 : 0.12);
 
       buf.treePos[i * 3] = pt.x;
       buf.treePos[i * 3 + 1] = pt.y;
@@ -1288,11 +1461,12 @@ function StardustSculptedBody({
         ? 0.038 + Math.pow(rnd(), 1.9) * 0.036
         : (0.044 + Math.pow(rnd(), 2.0) * 0.044) * hSizeTaper;
 
-      // Crystal-clear V3 champagne-gold -> warm-white & pearl-frost conifer palette!
+      // Restored V6-B crystal-clear pale champagne-gold -> warm-white & pearl-frost conifer palette!
       const colRoll = rnd();
-      const lowerSnowZone = 1.0 - THREE.MathUtils.smoothstep(hNorm, 0.03, 0.28);
-      if (isBaseEnergy || lowerSnowZone > 0.22) {
-        tmp.copy(cSnowChampagne).lerp(cWarmIvory, 0.26 + radialNorm * 0.44 + rnd() * 0.20);
+      const lowerSnowZone = 1.0 - THREE.MathUtils.smoothstep(hNorm, 0.02, 0.24);
+      if (isBaseEnergy || lowerSnowZone > 0.18) {
+        tmp.copy(cSnowChampagne).lerp(cChampagne, 0.28 + radialNorm * 0.42 + rnd() * 0.20);
+        if (radialNorm > 0.62) tmp.lerp(cWarmIvory, (radialNorm - 0.62) * 1.15);
       } else if (isSpireCrown) {
         tmp.copy(cChampagne).lerp(cWarmIvory, 0.48 + rnd() * 0.40);
       } else if (radialNorm > 0.78 && colRoll < 0.14) {
@@ -1311,12 +1485,15 @@ function StardustSculptedBody({
       buf.phases[i] = rnd() * Math.PI * 2;
       buf.speeds[i] = 0.82 + rnd() * 1.55;
 
-      // Translucent sculptural contrast: airy translucent inside -> gleaming crystal champagne tips!
-      // Gently calm lower base so snow clearing stays crisp and never develops heavy yellow haze!
+      // Seamless natural transition into snow: gently feathers outermost bottom tips without abrupt drop-off
       const tipRim = THREE.MathUtils.smoothstep(radialNorm, 0.16, 0.92);
-      const baseCalm = isBaseEnergy ? 0.78 : THREE.MathUtils.lerp(0.88, 1.0, THREE.MathUtils.smoothstep(hNorm, 0.04, 0.24));
+      const lowerEdgeSoft =
+        hNorm < 0.14
+          ? THREE.MathUtils.lerp(1.0, 0.52, THREE.MathUtils.smoothstep(radialNorm, 0.56, 0.98) * (1.0 - hNorm / 0.14))
+          : 1.0;
+      const baseContinuity = isBaseEnergy ? 0.80 : THREE.MathUtils.lerp(0.88, 1.0, THREE.MathUtils.smoothstep(hNorm, 0.03, 0.22));
       const spireRefine = THREE.MathUtils.lerp(1.0, 0.90, THREE.MathUtils.smoothstep(hNorm, 0.82, 0.99));
-      buf.brightness[i] = THREE.MathUtils.lerp(0.32, 0.94, tipRim) * (0.85 + rnd() * 0.26) * baseCalm * spireRefine;
+      buf.brightness[i] = THREE.MathUtils.lerp(0.36, 0.94, tipRim) * (0.85 + rnd() * 0.26) * baseContinuity * lowerEdgeSoft * spireRefine;
       buf.backDim[i] = THREE.MathUtils.lerp(0.56, 0.38, THREE.MathUtils.smoothstep(hNorm, 0.08, 0.34));
     }
 
@@ -1379,16 +1556,8 @@ function StardustSculptedBody({
         pt.set(Math.cos(theta) * r, TREE_BOTTOM_Y + hNorm * TREE_HEIGHT + (rnd() - 0.5) * 0.20, Math.sin(theta) * r);
       }
 
-      // Keep lower outer sparkle tightly tucked inside the gift ring (eliminates wide snow-skirt scatter!)
-      if (hNorm < 0.22) {
-        const maxTightR = sampleSmoothSpruceRadius(hNorm) * Math.min(0.98, profile.lowerSkirtTightness + 0.02);
-        const curR = Math.hypot(pt.x, pt.z);
-        if (curR > maxTightR) {
-          const k = maxTightR / curR;
-          pt.x *= k;
-          pt.z *= k;
-        }
-      }
+      // Smooth organic soft-knee taper below h = 0.22 (eliminates cylindrical wall & wide hovering saucer!)
+      applySoftLowerSkirtTaper(pt, hNorm, Math.min(0.94, profile.lowerSkirtTightness + 0.02));
 
       const localSnowFloor = sampleLocalSnowFloorY(pt.x, pt.z, calibration) + (profile.useClusteredInnerCore ? 0.045 : 0.10);
       if (pt.y < localSnowFloor) pt.y = localSnowFloor + rnd() * 0.12;
@@ -1416,9 +1585,9 @@ function StardustSculptedBody({
 
       buf.phases[i] = rnd() * Math.PI * 2;
       buf.speeds[i] = 1.35 + rnd() * 2.35;
-      // Crystalline sparkling luminance: vibrant mid-to-upper glisten, restrained calm snow base!
+      // Gently calm additive flare right over bright snow while preserving V6-B crystal brilliance!
       const verticalCurve =
-        THREE.MathUtils.lerp(0.76, 1.12, THREE.MathUtils.smoothstep(hNorm, 0.08, 0.42)) *
+        THREE.MathUtils.lerp(0.64, 1.12, THREE.MathUtils.smoothstep(hNorm, 0.03, 0.32)) *
         THREE.MathUtils.lerp(1.0, 0.90, THREE.MathUtils.smoothstep(hNorm, 0.82, 0.99));
       buf.brightness[i] = (0.48 + Math.pow(rnd(), 1.45) * 0.58) * verticalCurve;
       buf.backDim[i] = 0.28;
@@ -1620,6 +1789,31 @@ function StardustSculptedBody({
     [useBloomComposer]
   );
 
+  // Delicate Snow-Resting Stardust Specks Material (pale champagne-ivory, restrained opacity, zero sand pile!)
+  const rootDepositMat = useMemo(
+    () =>
+      new THREE.ShaderMaterial({
+        uniforms: {
+          uTime: { value: 0 },
+          uPointScale: { value: 420 },
+          uTwinkleAmp: { value: 0.14 },
+          uAudioBoost: { value: 0 },
+          uBloom: { value: 0 },
+          uBloomLumBoost: { value: 1.15 },
+          uSwayAmp: { value: 0.005 },
+          uOpacity: { value: 0.46 },
+          uDirectSrgb: { value: useBloomComposer ? 0.0 : 1.0 },
+        },
+        vertexShader: STARDUST_INNER_CORE_VERTEX_SHADER,
+        fragmentShader: STARDUST_ROOT_DEPOSIT_FRAGMENT_SHADER,
+        transparent: true,
+        depthWrite: false,
+        depthTest: true,
+        blending: THREE.NormalBlending,
+      }),
+    [useBloomComposer]
+  );
+
   // Sub-Layer 1A: Translucent Crystalline Inner Volume Dust (10,000 fine grains -> full volume, zero murky haze!)
   const velvetCoreMat = useMemo(
     () =>
@@ -1765,13 +1959,14 @@ function StardustSculptedBody({
     return () => {
       depthVeilMat.dispose();
       coreMistMat.dispose();
+      rootDepositMat.dispose();
       velvetCoreMat.dispose();
       innerBoughsMat.dispose();
       outerSparkleMat.dispose();
       highlightMat.dispose();
       driftMat.dispose();
     };
-  }, [depthVeilMat, coreMistMat, velvetCoreMat, innerBoughsMat, outerSparkleMat, highlightMat, driftMat]);
+  }, [depthVeilMat, coreMistMat, rootDepositMat, velvetCoreMat, innerBoughsMat, outerSparkleMat, highlightMat, driftMat]);
 
   const updateOrbitalLayer = (
     pts: THREE.Points | null,
@@ -1860,7 +2055,7 @@ function StardustSculptedBody({
     depthVeilMat.uniforms.uDirectSrgb.value = useBloomComposer ? 0.0 : 1.0;
     if (depthVeilRef.current) depthVeilRef.current.visible = ease < 0.52;
 
-    for (const mat of [coreMistMat, velvetCoreMat, innerBoughsMat, outerSparkleMat, highlightMat, driftMat]) {
+    for (const mat of [coreMistMat, rootDepositMat, velvetCoreMat, innerBoughsMat, outerSparkleMat, highlightMat, driftMat]) {
       mat.uniforms.uTime.value = time;
       mat.uniforms.uPointScale.value = pointScale;
       mat.uniforms.uAudioBoost.value = audioLevel + bass * 0.45;
@@ -1869,6 +2064,7 @@ function StardustSculptedBody({
     }
 
     updateOrbitalLayer(coreMistRef.current, coreMistData, ease, transitArc, time);
+    updateOrbitalLayer(rootDepositRef.current, rootDepositData, ease, transitArc, time);
     updateOrbitalLayer(velvetCoreRef.current, velvetCoreData, ease, transitArc, time);
     updateOrbitalLayer(innerBoughsRef.current, innerBoughData, ease, transitArc, time);
     updateOrbitalLayer(outerSparkleRef.current, outerSparkleData, ease, transitArc, time);
@@ -1976,6 +2172,27 @@ function StardustSculptedBody({
           <bufferAttribute attach="attributes-aBackDim" args={[coreMistData.backDim, 1]} />
         </bufferGeometry>
       </points>
+
+      {/* Layer A2: Delicate Irregular Pale-Champagne Snow-Resting Stardust Specks (0 when depositMode=off) */}
+      {depositCount > 0 && (
+        <points
+          key={`root-deposit-${depositCount}`}
+          ref={rootDepositRef}
+          material={rootDepositMat}
+          renderOrder={5}
+          frustumCulled={false}
+        >
+          <bufferGeometry>
+            <bufferAttribute attach="attributes-position" args={[rootDepositData.positions, 3]} />
+            <bufferAttribute attach="attributes-aSize" args={[rootDepositData.sizes, 1]} />
+            <bufferAttribute attach="attributes-aColor" args={[rootDepositData.colors, 3]} />
+            <bufferAttribute attach="attributes-aPhase" args={[rootDepositData.phases, 1]} />
+            <bufferAttribute attach="attributes-aSpeed" args={[rootDepositData.speeds, 1]} />
+            <bufferAttribute attach="attributes-aBrightness" args={[rootDepositData.brightness, 1]} />
+            <bufferAttribute attach="attributes-aBackDim" args={[rootDepositData.backDim, 1]} />
+          </bufferGeometry>
+        </points>
+      )}
 
       {/* Layer B1A: Velvety Inner Volume Core (10,000 smooth non-grainy stardust-silk puffs) */}
       <points
@@ -2290,8 +2507,13 @@ function StardustLightStreams({
                           + cos(u * 3.14159 * (uGapFreq * 1.7) - uSeed * 0.8) * 0.36;
             float continuity = smoothstep(-0.38, 0.20, gapWave);
 
-            // Graceful fade-in/out preserving lively flow without jutting out past the gifts
-            float ends = smoothstep(0.0, uEntryFade, u) * (1.0 - smoothstep(0.86, 1.0, u));
+            // Graceful fade-in/out + organic broken emergence near base (prevents a complete hovering ring!)
+            float baseBreak = mix(
+              smoothstep(-0.08, 0.56, sin(u * 18.0 + uSeed * 1.9) * 0.58 + cos(u * 29.0 - uSeed) * 0.42),
+              1.0,
+              smoothstep(0.06, 0.30, u)
+            );
+            float ends = smoothstep(0.0, uEntryFade, u) * baseBreak * (1.0 - smoothstep(0.86, 1.0, u));
             float upperAiry = mix(0.98, 0.66, pow(u, 1.0));
 
             vec3 outward = normalize(vWorldPos - vAxisPos + vec3(0.0001));
@@ -2385,8 +2607,18 @@ function StardustLightStreams({
         buf.orbitTiltCos[cursor] = Math.cos(0.18);
         buf.swirlSign[cursor] = 1;
 
+        const baseBreak = THREE.MathUtils.lerp(
+          THREE.MathUtils.smoothstep(
+            Math.sin(u * 18.0 + seed * 1.9) * 0.58 + Math.cos(u * 29.0 - seed) * 0.42,
+            -0.08,
+            0.56
+          ),
+          1.0,
+          THREE.MathUtils.smoothstep(u, 0.06, 0.30)
+        );
         const ends =
           THREE.MathUtils.smoothstep(u, 0.0, profile.ribbonEntryFade) *
+          baseBreak *
           (1.0 - THREE.MathUtils.smoothstep(u, 0.84, 1.0));
         const vis = (0.26 + 0.74 * continuity) * ends;
         buf.sizes[cursor] =
@@ -2558,6 +2790,7 @@ interface AdaptedBaseGiftsProps {
 
 interface GroundGiftSpec {
   basePos: THREE.Vector3;
+  snowY: number;
   size: [number, number, number];
   yaw: number;
   slopeQuat: THREE.Quaternion;
@@ -2588,7 +2821,7 @@ function AdaptedBaseGifts({
   const tmpQYaw = useMemo(() => new THREE.Quaternion(), []);
   const tmpQFinal = useMemo(() => new THREE.Quaternion(), []);
   const upVec = useMemo(() => new THREE.Vector3(0, 1, 0), []);
-  const shadowUniforms = useMemo(() => ({ uOpacity: { value: 0.42 } }), []);
+  const shadowUniforms = useMemo(() => ({ uOpacity: { value: 0.58 } }), []);
 
   const paperTextures = useMemo(() => createGiftPaperTextures(), []);
   useEffect(() => {
@@ -2629,20 +2862,21 @@ function AdaptedBaseGifts({
       { angOffset: -1.56, r: 3.72, w: 0.80, h: 0.64, d: 0.74, colIdx: 2 },
     ];
 
-    // Snug +2.0cm world clearance above exact sloped SHARP snow plane (zero slicing, zero floating!)
-    const snowCrestClearanceLocal = 0.020 / calibration.treeScale;
+    // Slightly nestle bottom ~2.2cm of each gift box into fresh powdery snow (real contact, zero 3DGS mid-box slicing!)
+    const snowCrestClearanceLocal = -0.003 / calibration.treeScale;
 
     return curated.map((item, i) => {
       const angle = frontCenter + item.angOffset;
       const lx = Math.cos(angle) * item.r;
       const lz = Math.sin(angle) * item.r;
       const localSnowY = sampleLocalSnowFloorY(lx, lz, calibration);
-      const y = localSnowY + snowCrestClearanceLocal + item.h * 0.46;
+      const y = localSnowY + snowCrestClearanceLocal + item.h * 0.415;
       const bodyColor = palette[item.colIdx % palette.length].clone().offsetHSL(0, 0, (rnd() - 0.5) * 0.02);
       // Fitted lid has a subtle tailored tonal shift (+4% lightness) so the overhanging edge reads crisply!
       const lidColor = bodyColor.clone().offsetHSL(0, -0.02, 0.045);
       return {
         basePos: new THREE.Vector3(lx, y, lz),
+        snowY: localSnowY,
         size: [item.w, item.h, item.d],
         yaw: angle + (rnd() - 0.5) * 0.48,
         slopeQuat,
@@ -2670,25 +2904,27 @@ function AdaptedBaseGifts({
     if (giftShadowRef.current) {
       const qFlat = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), -Math.PI / 2);
       const d = new THREE.Object3D();
+      const snowLiftLocal = 0.024 / calibration.treeScale;
       baseGifts.forEach((g, i) => {
-        const shadowY = g.basePos.y - g.size[1] * 0.455;
+        // Place contact shadow + powdery snow-collar right at the visible snow crest around the buried box base
+        const shadowY = g.snowY + snowLiftLocal;
         d.position.set(g.basePos.x, shadowY, g.basePos.z);
         tmpQYaw.setFromAxisAngle(upVec, g.yaw);
         d.quaternion.copy(g.slopeQuat).multiply(tmpQYaw).multiply(qFlat);
-        d.scale.set(g.size[0] * 1.48, g.size[2] * 1.48, 1);
+        d.scale.set(g.size[0] * 1.62, g.size[2] * 1.62, 1);
         d.updateMatrix();
         giftShadowRef.current!.setMatrixAt(i, d.matrix);
       });
       giftShadowRef.current.instanceMatrix.needsUpdate = true;
     }
-  }, [baseGifts, tmpQYaw, upVec]);
+  }, [baseGifts, calibration.treeScale, tmpQYaw, upVec]);
 
   useFrame((state) => {
     const time = state.clock.getElapsedTime();
     const p = bloomProgressRef.current;
     const ease = p * p * (3 - 2 * p);
     const transitArc = Math.sin(ease * Math.PI);
-    shadowUniforms.uOpacity.value = 0.42 * Math.max(0, 1.0 - ease * 2.2);
+    shadowUniforms.uOpacity.value = 0.58 * Math.max(0, 1.0 - ease * 2.2);
     if (giftShadowRef.current) giftShadowRef.current.visible = ease < 0.48;
 
     if (!giftBodyRef.current) return;
@@ -2810,8 +3046,19 @@ function AdaptedBaseGifts({
               vec2 p = (vUv - 0.5) * 2.0;
               float r2 = dot(p, p);
               if (r2 > 1.0) discard;
-              float ao = exp(-r2 * 3.4) * smoothstep(1.0, 0.22, sqrt(r2)) * uOpacity;
-              gl_FragColor = vec4(0.025, 0.048, 0.125, ao);
+              float r = sqrt(r2);
+              // 1) Deeper tight cool-indigo contact AO directly under the settled box footprint
+              float ao = exp(-r2 * 4.0) * smoothstep(1.0, 0.24, r) * uOpacity;
+              // 2) Subtle powdery moonlit snow-collar bank hugging the buried lower rim of the box!
+              float collarRing = exp(-pow(r - 0.66, 2.0) * 32.0) * smoothstep(0.96, 0.72, r);
+              float frontLight = clamp(0.55 + p.y * 0.45 - p.x * 0.20, 0.25, 1.0);
+              float snowCollar = collarRing * frontLight * uOpacity * 0.52;
+
+              vec3 shadowCol = vec3(0.03, 0.055, 0.14);
+              vec3 snowCol = vec3(0.76, 0.82, 0.96);
+              float outAlpha = clamp(ao + snowCollar, 0.0, 0.62);
+              vec3 outCol = mix(shadowCol, snowCol, clamp(snowCollar / max(outAlpha, 0.001), 0.0, 0.68));
+              gl_FragColor = vec4(outCol, outAlpha);
             }
           `}
         />
@@ -2956,6 +3203,7 @@ export function OutdoorV2HybridTree({
   useBloomComposer,
 }: OutdoorV2HybridTreeProps) {
   const structuralCount = useMemo(() => resolveStructuralDensity(), []);
+  const depositCount = useMemo(() => resolveDepositCount(), []);
   const v6Variant = useMemo(() => resolveV6Variant(), []);
   const v6Profile = STARDUST_V6_PROFILES[v6Variant];
   const freezeTime = useMemo(() => resolveFreezeTime(), []);
@@ -2963,8 +3211,9 @@ export function OutdoorV2HybridTree({
   useEffect(() => {
     const w = window as unknown as Record<string, unknown>;
     w.__outdoorV2TreeDensity = structuralCount;
+    w.__outdoorV2DepositCount = depositCount;
     w.__outdoorV2V6Variant = v6Variant;
-  }, [structuralCount, v6Variant]);
+  }, [structuralCount, depositCount, v6Variant]);
 
   const invisibleSkeleton = useMemo(
     () => buildInvisibleSpruceSkeleton(calibration),
@@ -2977,6 +3226,7 @@ export function OutdoorV2HybridTree({
         skeleton={invisibleSkeleton}
         calibration={calibration}
         structuralCount={structuralCount}
+        depositCount={depositCount}
         profile={v6Profile}
         freezeTime={freezeTime}
         bloomProgressRef={bloomProgressRef}
