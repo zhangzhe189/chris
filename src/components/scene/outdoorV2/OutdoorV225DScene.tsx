@@ -20,6 +20,11 @@ import {
   OutdoorV2Snowfall,
   computeCoverFovDeg,
 } from './outdoorV2Shared';
+import {
+  applyStageOverrideSnapshot,
+  createInitialBloomChoreography,
+  type OutdoorBloomChoreographyState,
+} from './outdoorV2BloomChoreography';
 
 interface OutdoorV225DSceneProps {
   sceneState: SceneState;
@@ -61,11 +66,13 @@ const PRESET_25D: Record<View25DPreset, { px: number; py: number; zoom: number }
 function Synced25DCamera({
   variant,
   sharedRef,
+  bloomChoreoRef,
   bgLayerRef,
   fgLayerRef,
 }: {
   variant: 'desktop' | 'mobile';
   sharedRef: MutableRefObject<ParallaxSharedState>;
+  bloomChoreoRef: MutableRefObject<OutdoorBloomChoreographyState>;
   bgLayerRef: MutableRefObject<HTMLDivElement | null>;
   fgLayerRef: MutableRefObject<HTMLDivElement | null>;
 }) {
@@ -84,6 +91,26 @@ function Synced25DCamera({
       isReady: () => true,
       setPreset: (preset: View25DPreset) => {
         sharedRef.current.preset = preset;
+      },
+      setBloomStage: (stage: number | null) => {
+        if (stage === null) {
+          bloomChoreoRef.current.stageOverride = null;
+        } else {
+          applyStageOverrideSnapshot(bloomChoreoRef.current, stage);
+        }
+      },
+      getBloomState: () => {
+        const c = bloomChoreoRef.current;
+        return {
+          u: Number(c.u.toFixed(4)),
+          stageName: c.stageName,
+          returnCue: Number(c.returnCue.toFixed(3)),
+          wAwaken: Number(c.wAwaken.toFixed(3)),
+          wDeconstruct: Number(c.wDeconstruct.toFixed(3)),
+          wGalaxy: Number(c.wGalaxy.toFixed(3)),
+          wMemories: Number(c.wMemories.toFixed(3)),
+          stageOverride: c.stageOverride,
+        };
       },
       getStats: () => ({
         engine: 'v2-2.5d',
@@ -126,7 +153,8 @@ function Synced25DCamera({
     curPy.current += (tgt.py - curPy.current) * k;
     curZoom.current += (tgt.zoom - curZoom.current) * k;
 
-    const overscan = 1.07 + curZoom.current * 0.16;
+    const bloomBreath = st.preset ? 0 : bloomChoreoRef.current.cameraBreath;
+    const overscan = 1.07 + curZoom.current * 0.16 - bloomBreath * 0.014;
     const bgShiftX = -curPx.current * (variant === 'mobile' ? 14 : 26);
     const bgShiftY = -curPy.current * (variant === 'mobile' ? 10 : 14);
     const fgShiftX = -curPx.current * (variant === 'mobile' ? 28 : 54);
@@ -144,9 +172,9 @@ function Synced25DCamera({
     const vpAspect = size.width / Math.max(1, size.height);
     const fov = computeCoverFovDeg(nativeFovY, vpAspect, overscan, artAspect);
     const camX = curPx.current * (variant === 'mobile' ? 0.55 : 0.95);
-    const camY = -curPy.current * (variant === 'mobile' ? 0.28 : 0.38);
-    camera.position.set(camX, camY, 0);
-    camera.lookAt(camX * 0.32, camY * 0.28, calibration.treeCenter[2]);
+    const camY = -curPy.current * (variant === 'mobile' ? 0.28 : 0.38) + bloomBreath * 0.04;
+    camera.position.set(camX, camY, bloomBreath * 0.15);
+    camera.lookAt(camX * 0.32, camY * 0.28 + bloomBreath * 0.08, calibration.treeCenter[2]);
 
     if (camera instanceof THREE.PerspectiveCamera && Math.abs(camera.fov - fov) > 0.01) {
       camera.fov = fov;
@@ -215,6 +243,9 @@ export function OutdoorV225DScene({
   const bgLayerRef = useRef<HTMLDivElement | null>(null);
   const fgLayerRef = useRef<HTMLDivElement | null>(null);
   const bloomProgressRef = useRef(sceneState === 'BLOOM' ? 1 : 0);
+  const bloomChoreoRef = useRef<OutdoorBloomChoreographyState>(
+    createInitialBloomChoreography(sceneState)
+  );
   const sharedRef = useRef<ParallaxSharedState>({
     px: 0,
     py: 0,
@@ -351,6 +382,7 @@ export function OutdoorV225DScene({
           <Synced25DCamera
             variant={variant}
             sharedRef={sharedRef}
+            bloomChoreoRef={bloomChoreoRef}
             bgLayerRef={bgLayerRef}
             fgLayerRef={fgLayerRef}
           />
@@ -358,6 +390,7 @@ export function OutdoorV225DScene({
           <OutdoorV2ParticleTreeAssembly
             sceneState={sceneState}
             bloomProgressRef={bloomProgressRef}
+            bloomChoreoRef={bloomChoreoRef}
             calibration={calibration}
             appearance={appearance}
             config={config}

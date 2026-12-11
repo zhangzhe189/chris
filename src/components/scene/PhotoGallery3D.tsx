@@ -4,10 +4,16 @@ import { useFrame, useThree } from '@react-three/fiber';
 import type { ThreeEvent } from '@react-three/fiber';
 import * as THREE from 'three';
 import type { AppearanceFeaturesConfig, GalleryPhoto, HandData } from '../../types';
+import {
+  projectCameraGalaxyToTreeLocal,
+  type OutdoorBloomChoreographyState,
+} from './outdoorV2/outdoorV2BloomChoreography';
 
 interface PhotoGallery3DProps {
   photos: GalleryPhoto[];
   bloomProgressRef: MutableRefObject<number>;
+  bloomChoreoRef?: MutableRefObject<OutdoorBloomChoreographyState>;
+  galaxySpinRef?: MutableRefObject<number>;
   handDataRef: MutableRefObject<HandData>;
   focusedPhotoId: string | null;
   onSelectPhoto: (id: string | null) => void;
@@ -41,6 +47,7 @@ interface CardRuntimeHandles {
   frontMat: THREE.MeshStandardMaterial | null;
   backMat: THREE.MeshStandardMaterial | null;
   clipMat: THREE.MeshStandardMaterial | null;
+  glowMat: THREE.MeshBasicMaterial | null;
 }
 
 function createPolaroidFrontTexture(
@@ -155,9 +162,56 @@ function createPolaroidBackTexture(): THREE.CanvasTexture {
   return texture;
 }
 
+/**
+ * Restrained warm champagne-gold paper-edge halo behind each Polaroid so prints softly catch
+ * galaxy starlight along their archival edges and blend organically into the stardust river.
+ */
+function createPolaroidEdgeGlowTexture(): THREE.CanvasTexture {
+  const w = 256;
+  const h = 310;
+  const canvas = document.createElement('canvas');
+  canvas.width = w;
+  canvas.height = h;
+  const ctx = canvas.getContext('2d');
+  if (ctx) {
+    const img = ctx.createImageData(w, h);
+    const data = img.data;
+    // Polaroid card footprint occupies inner ~76% of the halo plane
+    const halfCardX = 0.74;
+    const halfCardY = 0.76;
+    for (let y = 0; y < h; y++) {
+      const ny = (y / (h - 1)) * 2 - 1;
+      for (let x = 0; x < w; x++) {
+        const nx = (x / (w - 1)) * 2 - 1;
+        const dx = Math.max(0, Math.abs(nx) - halfCardX);
+        const dy = Math.max(0, Math.abs(ny) - halfCardY);
+        const outDist = Math.hypot(dx, dy);
+        // Smooth radial falloff outside the card edge, fading cleanly to 0 before plane boundary
+        const edgeFade = Math.max(0, 1 - Math.max(Math.abs(nx), Math.abs(ny)));
+        const windowFade = Math.min(1, edgeFade * 5.2);
+        const rimGlow = Math.exp(-outDist * outDist * 58.0) * windowFade;
+        const softAura = Math.exp(-outDist * outDist * 18.0) * 0.36 * windowFade;
+        const alpha = Math.min(1, (rimGlow + softAura) * 0.92);
+
+        const idx = (y * w + x) * 4;
+        data[idx] = 255;
+        data[idx + 1] = 220;
+        data[idx + 2] = 152;
+        data[idx + 3] = Math.round(alpha * 255);
+      }
+    }
+    ctx.putImageData(img, 0, 0);
+  }
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.needsUpdate = true;
+  return tex;
+}
+
 interface PolaroidCardProps {
   placement: PolaroidPlacement;
   backTexture: THREE.CanvasTexture;
+  edgeGlowTexture: THREE.CanvasTexture;
   accentColor: string;
   polaroidStyle: Pick<
     AppearanceFeaturesConfig,
@@ -172,6 +226,7 @@ interface PolaroidCardProps {
 function PolaroidCard({
   placement,
   backTexture,
+  edgeGlowTexture,
   accentColor,
   polaroidStyle,
   isFocused,
@@ -184,6 +239,7 @@ function PolaroidCard({
   const frontMatRef = useRef<THREE.MeshStandardMaterial | null>(null);
   const backMatRef = useRef<THREE.MeshStandardMaterial | null>(null);
   const clipMatRef = useRef<THREE.MeshStandardMaterial | null>(null);
+  const glowMatRef = useRef<THREE.MeshBasicMaterial | null>(null);
 
   const [frontTexture, setFrontTexture] = useState<THREE.CanvasTexture>(() =>
     createPolaroidFrontTexture(null, placement.photo.caption, polaroidStyle)
@@ -198,6 +254,7 @@ function PolaroidCard({
         frontMat: frontMatRef.current,
         backMat: backMatRef.current,
         clipMat: clipMatRef.current,
+        glowMat: glowMatRef.current,
       });
     }
     return () => registerHandles(placement.photo.id, null);
@@ -263,17 +320,31 @@ function PolaroidCard({
       }}
       onPointerOut={() => setHovered(false)}
     >
+      {/* Restrained warm archival paper-edge glow integrating Polaroid softly into the golden stardust river */}
+      <mesh position={[0, 0, -0.028]}>
+        <planeGeometry args={[1.76, 2.08]} />
+        <meshBasicMaterial
+          ref={glowMatRef}
+          map={edgeGlowTexture}
+          color="#ffd892"
+          transparent
+          opacity={0}
+          depthWrite={false}
+          blending={THREE.AdditiveBlending}
+        />
+      </mesh>
+
       <mesh>
         <boxGeometry args={[1.38, 1.7, 0.036]} />
         <meshStandardMaterial
           ref={bodyMatRef}
-          color="#f6efe0"
+          color="#f2e6cf"
           roughness={0.78}
           metalness={0.04}
           transparent
           opacity={initialHidden ? 0 : 1}
-          emissive={isFocused || hovered ? accentColor : '#000000'}
-          emissiveIntensity={isFocused ? 0.14 : hovered ? 0.09 : 0}
+          emissive={isFocused || hovered ? accentColor : '#f2d399'}
+          emissiveIntensity={isFocused ? 0.26 : hovered ? 0.20 : 0.14}
         />
       </mesh>
 
@@ -281,12 +352,15 @@ function PolaroidCard({
         <planeGeometry args={[1.36, 1.68]} />
         <meshStandardMaterial
           ref={frontMatRef}
+          color="#f4ebd8"
           map={frontTexture}
-          roughness={0.62}
+          emissive="#ffebd0"
+          emissiveMap={frontTexture}
+          emissiveIntensity={isFocused ? 0.80 : hovered ? 0.68 : 0.54}
+          roughness={0.66}
           metalness={0.02}
           transparent
           opacity={initialHidden ? 0 : 1}
-          toneMapped={false}
         />
       </mesh>
 
@@ -326,6 +400,8 @@ function PolaroidCard({
 export function PhotoGallery3D({
   photos,
   bloomProgressRef,
+  bloomChoreoRef,
+  galaxySpinRef,
   handDataRef,
   focusedPhotoId,
   onSelectPhoto,
@@ -334,7 +410,7 @@ export function PhotoGallery3D({
   floatAmp = 0.24,
   revealInBloomOnly = false,
 }: PhotoGallery3DProps) {
-  const { camera } = useThree();
+  const { camera, size: viewportSize } = useThree();
   const containerRef = useRef<THREE.Group | null>(null);
   const handlesMapRef = useRef<Map<string, CardRuntimeHandles>>(new Map());
   const placementCacheRef = useRef<Map<string, { y: number; tiltZ: number; phase: number }>>(
@@ -356,10 +432,14 @@ export function PhotoGallery3D({
   const tmpEuler = useMemo(() => new THREE.Euler(), []);
 
   const backTexture = useMemo(() => createPolaroidBackTexture(), []);
+  const edgeGlowTexture = useMemo(() => createPolaroidEdgeGlowTexture(), []);
 
   useEffect(() => {
-    return () => backTexture.dispose();
-  }, [backTexture]);
+    return () => {
+      backTexture.dispose();
+      edgeGlowTexture.dispose();
+    };
+  }, [backTexture, edgeGlowTexture]);
 
   const placements = useMemo<PolaroidPlacement[]>(() => {
     const count = Math.max(photos.length, 1);
@@ -424,8 +504,12 @@ export function PhotoGallery3D({
     const time = state.clock.getElapsedTime();
     const hand = handDataRef.current;
 
+    const choreo = bloomChoreoRef?.current ?? null;
     const p = bloomProgressRef.current;
-    const ease = p * p * (3 - 2 * p);
+    const ease = choreo ? choreo.wGalaxy : p * p * (3 - 2 * p);
+    const isPortrait = viewportSize.width / Math.max(1, viewportSize.height) < 0.85;
+    const snapInstant = choreo !== null && choreo.stageOverride !== null;
+    const galaxySpin = galaxySpinRef?.current ?? 0;
 
     // Camera gesture PINCH -> cycle/select next Polaroid with anti-double-trigger cooldown
     if (hand.source === 'camera') {
@@ -453,22 +537,25 @@ export function PhotoGallery3D({
 
     container.getWorldQuaternion(tmpContainerQuat);
     const invContainerQuat = tmpContainerQuat.clone().invert();
-    const lerpSpeed = Math.min(1, delta * 5.6);
+    const lerpSpeed = snapInstant ? 1 : Math.min(1, delta * 6.2);
 
+    const cardCount = Math.max(1, placements.length);
     for (let i = 0; i < placements.length; i++) {
       const pl = placements[i];
       const handles = handlesMapRef.current.get(pl.photo.id);
       if (!handles) continue;
 
-      const { group, bodyMat, frontMat, backMat, clipMat } = handles;
+      const { group, bodyMat, frontMat, backMat, clipMat, glowMat } = handles;
       const isFocused = focusedPhotoId === pl.photo.id;
 
       let targetScale = 1;
       let targetOpacity = 1;
+      let targetGlowOpacity = 0;
 
       if (isFocused) {
         group.visible = true;
-        tmpForward.set(0, 0, -5.8).applyQuaternion(camera.quaternion);
+        const focusDist = isPortrait ? -6.5 : -5.8;
+        tmpForward.set(0, 0, focusDist).applyQuaternion(camera.quaternion);
         tmpTargetWorld.copy(camera.position).add(tmpForward);
         tmpTargetLocal.copy(tmpTargetWorld);
         container.worldToLocal(tmpTargetLocal);
@@ -479,63 +566,139 @@ export function PhotoGallery3D({
 
         group.position.lerp(tmpTargetLocal, lerpSpeed);
         group.quaternion.slerp(tmpLocalQuat, lerpSpeed);
-        targetScale = 2.25;
+        targetScale = isPortrait ? 1.62 : 2.15;
         targetOpacity = 1;
+        targetGlowOpacity = 0.28;
       } else {
-        const bloomReveal = revealInBloomOnly
-          ? THREE.MathUtils.smoothstep(ease, 0.08, 0.65)
-          : 1;
-        const bob = Math.sin(time * 1.1 + pl.phase) * floatAmp;
-        const qx = revealInBloomOnly ? pl.quietPos.x * 0.28 : pl.quietPos.x;
-        const qy = pl.quietPos.y * (revealInBloomOnly ? 0.45 : 1) + bob;
-        const qz = revealInBloomOnly ? pl.quietPos.z * 0.28 : pl.quietPos.z;
+        let bloomReveal = 1;
+        if (choreo && revealInBloomOnly) {
+          // Stage 4 staggered emergence (0 during Stages 1-3, fades out FIRST on Stage 5 return!)
+          const staggerSlot = i % 6;
+          const s0 = staggerSlot * 0.08;
+          const s1 = Math.min(1.0, s0 + 0.48);
+          bloomReveal = THREE.MathUtils.smoothstep(choreo.wMemories, s0, s1);
+        } else if (revealInBloomOnly) {
+          bloomReveal = THREE.MathUtils.smoothstep(ease, 0.08, 0.65);
+        }
 
-        if (ease > 0.001) {
-          // Layered orbital placement in Bloom mode
-          const ang = pl.bloomAngle0 + time * pl.bloomOrbitSpeed;
-          const rx = Math.sin(ang) * pl.bloomRadius;
-          const rz = Math.cos(ang) * pl.bloomRadius;
-          const ry = pl.bloomY + bob * 1.35;
+        const bob = Math.sin(time * 0.82 + pl.phase) * (floatAmp * 1.25);
 
-          const sinT = Math.sin(pl.bloomTilt);
-          const cosT = Math.cos(pl.bloomTilt);
-          const ox = rx;
-          const oy = ry * cosT - rz * sinT;
-          const oz = ry * sinT + rz * cosT;
+        if (choreo) {
+          // Outdoor V2 Phase 2.3.4: Desktop keeps validated 2.3.3 size & layout;
+          // Mobile portrait uses independent vertical composition & generous card spacing for tall 9:16 immersion!
+          const slot4 = i % 4;
+          const galaxyScaleXZ = isPortrait ? 0.78 : 1.0;
+          const galaxyRollBoost = isPortrait ? 0.22 : 0.0;
+          const galaxyCenterYOff = isPortrait ? 0.45 : 0.0;
+          const desktopRadii = [4.95, 5.65, 5.95, 6.25];
+          const mobileRadii = [3.25, 3.55, 3.65, 3.70];
+          const desktopYs = [-0.82, 0.36, 1.32, 0.12];
+          const mobileYs = [-2.25, 0.42, 2.85, 1.52];
 
-          tmpTargetLocal.set(
-            qx + (ox - qx) * ease,
-            qy + (oy - qy) * ease,
-            qz + (oz - qz) * ease
+          const orbR = isPortrait ? mobileRadii[slot4] : desktopRadii[slot4];
+          const orbY = (isPortrait ? mobileYs[slot4] : desktopYs[slot4]) + bob;
+          // Harmonized slow orbital drift keeps all 4 quadrants permanently spacious & non-overlapping
+          const baseAng = (i / cardCount) * Math.PI * 2 + 0.78;
+          const ang =
+            baseAng +
+            (snapInstant ? 0.25 : time * 0.085 + Math.sin(time * 0.38 + i * 1.7) * 0.045) +
+            galaxySpin;
+
+          const gx = Math.cos(ang) * orbR * (isPortrait ? 0.96 : 1.16);
+          const gz = Math.sin(ang) * orbR * (isPortrait ? 0.84 : 0.84);
+          const gy = orbY + Math.sin(ang * 2.0) * (isPortrait ? 0.32 : 0.34);
+
+          projectCameraGalaxyToTreeLocal(
+            gx,
+            gy,
+            gz,
+            tmpTargetLocal,
+            galaxyScaleXZ,
+            galaxyRollBoost,
+            galaxyCenterYOff
           );
-          // Gently face outward along current blended orbital angle
-          const blendedAngle = Math.atan2(tmpTargetLocal.x, tmpTargetLocal.z);
-          tmpEuler.set(0, blendedAngle, pl.tiltZ);
+
+          // Gently emerge from slightly deeper inside the spiral stream as each print fades in
+          const riseScale = THREE.MathUtils.lerp(0.86, 1.0, bloomReveal);
+          tmpTargetLocal.multiplyScalar(riseScale);
+          tmpTargetLocal.y -= (1.0 - bloomReveal) * 0.38;
+
+          // Natural organic 3D tilt (roll + subtle yaw & pitch following the galaxy flow — never flat UI billboards!)
+          tmpWorldPos.copy(tmpTargetLocal);
+          container.localToWorld(tmpWorldPos);
+          tmpLookObj.position.copy(tmpWorldPos);
+          tmpLookObj.lookAt(camera.position);
+          tmpLocalQuat.copy(invContainerQuat).multiply(tmpLookObj.quaternion);
+
+          const slotRolls = [-0.145, 0.115, -0.095, 0.15];
+          const slotYaws = [-0.18, 0.16, 0.13, -0.17];
+          const slotPitches = [0.07, -0.06, 0.075, -0.055];
+          const swayRoll = snapInstant ? 0 : Math.sin(time * 0.56 + pl.phase) * 0.045;
+          const swayPitch = snapInstant ? 0 : Math.cos(time * 0.44 + pl.phase) * 0.038;
+          const swayYaw = snapInstant ? 0 : Math.sin(time * 0.38 + pl.phase * 1.3) * 0.042;
+          tmpEuler.set(
+            slotPitches[slot4] + swayPitch,
+            slotYaws[slot4] + swayYaw,
+            slotRolls[slot4] + swayRoll
+          );
           tmpTargetQuat.setFromEuler(tmpEuler);
+          tmpLocalQuat.multiply(tmpTargetQuat);
+          tmpTargetQuat.copy(tmpLocalQuat);
         } else {
-          tmpTargetLocal.set(qx, qy, qz);
-          tmpTargetQuat.setFromEuler(pl.quietRot);
+          const qx = revealInBloomOnly ? pl.quietPos.x * 0.28 : pl.quietPos.x;
+          const qy = pl.quietPos.y * (revealInBloomOnly ? 0.45 : 1) + bob;
+          const qz = revealInBloomOnly ? pl.quietPos.z * 0.28 : pl.quietPos.z;
+
+          if (ease > 0.001) {
+            const ang = pl.bloomAngle0 + time * pl.bloomOrbitSpeed;
+            const rx = Math.sin(ang) * pl.bloomRadius;
+            const rz = Math.cos(ang) * pl.bloomRadius;
+            const ry = pl.bloomY + bob * 1.35;
+
+            const sinT = Math.sin(pl.bloomTilt);
+            const cosT = Math.cos(pl.bloomTilt);
+            const ox = rx;
+            const oy = ry * cosT - rz * sinT;
+            const oz = ry * sinT + rz * cosT;
+
+            tmpTargetLocal.set(
+              qx + (ox - qx) * ease,
+              qy + (oy - qy) * ease,
+              qz + (oz - qz) * ease
+            );
+            const blendedAngle = Math.atan2(tmpTargetLocal.x, tmpTargetLocal.z);
+            tmpEuler.set(0, blendedAngle, pl.tiltZ);
+            tmpTargetQuat.setFromEuler(tmpEuler);
+          } else {
+            tmpTargetLocal.set(qx, qy, qz);
+            tmpTargetQuat.setFromEuler(pl.quietRot);
+          }
         }
 
         group.position.lerp(tmpTargetLocal, lerpSpeed);
         group.quaternion.slerp(tmpTargetQuat, lerpSpeed);
 
-        // Atmospheric depth perception: cards farther behind subtly recede in scale & opacity
+        // Atmospheric depth perception: foreground prints feel larger & warmer; deeper prints recede softly
         group.getWorldPosition(tmpWorldPos);
         const dist = tmpWorldPos.distanceTo(camera.position);
-        const depthT = THREE.MathUtils.clamp((dist - 12) / 22, 0, 1);
-        const depthScale = THREE.MathUtils.lerp(1.06, 0.78, depthT);
-        const depthOpacity = THREE.MathUtils.lerp(1.0, 0.46, depthT);
+        const depthT = THREE.MathUtils.clamp((dist - 10) / 14, 0, 1);
+        const baseCardScale = choreo ? (isPortrait ? 1.18 : 1.54) : 1.0;
+        const depthScale = THREE.MathUtils.lerp(1.14, 0.78, depthT) * baseCardScale;
+        const depthOpacity = THREE.MathUtils.lerp(1.0, 0.76, depthT);
 
-        // Keep Quiet mode mostly solid (or tucked away when revealInBloomOnly); accentuate depth in Bloom
-        targetScale = THREE.MathUtils.lerp(1, depthScale, ease * 0.85) * (0.04 + 0.96 * bloomReveal);
+        // Soft bloom emergence scale (0.76 -> 1.0 when choreo active; never tiny pinprick pop)
+        targetScale = choreo
+          ? depthScale * THREE.MathUtils.lerp(0.76, 1.0, bloomReveal)
+          : THREE.MathUtils.lerp(1, depthScale, ease * 0.85) * (0.04 + 0.96 * bloomReveal);
         targetOpacity =
           THREE.MathUtils.lerp(THREE.MathUtils.lerp(1, 0.78, depthT), depthOpacity, ease) *
           bloomReveal;
+        targetGlowOpacity = choreo ? targetOpacity * 0.24 : 0;
 
         // Dim non-focused cards slightly when another photo is zoomed in
         if (focusedPhotoId !== null) {
-          targetOpacity *= 0.45;
+          targetOpacity *= 0.42;
+          targetGlowOpacity *= 0.35;
         }
       }
 
@@ -550,6 +713,9 @@ export function PhotoGallery3D({
       applyOpacity(frontMat);
       applyOpacity(backMat);
       applyOpacity(clipMat);
+      if (glowMat) {
+        glowMat.opacity = THREE.MathUtils.lerp(glowMat.opacity, targetGlowOpacity, lerpSpeed);
+      }
 
       if (revealInBloomOnly && !isFocused) {
         const curOp = bodyMat ? bodyMat.opacity : targetOpacity;
@@ -567,6 +733,7 @@ export function PhotoGallery3D({
           key={placement.photo.id}
           placement={placement}
           backTexture={backTexture}
+          edgeGlowTexture={edgeGlowTexture}
           accentColor={accentColor}
           polaroidStyle={polaroidStyle}
           isFocused={focusedPhotoId === placement.photo.id}

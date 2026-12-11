@@ -334,7 +334,11 @@ export function App() {
       } else if (e.code === 'Space' && e.target === document.body) {
         if (!appearance.capabilities.supportsBloom) return;
         e.preventDefault();
-        setSceneState((prev) => (prev === 'QUIET' ? 'BLOOM' : 'QUIET'));
+        setSceneState((prev) => {
+          const next = prev === 'QUIET' ? 'BLOOM' : 'QUIET';
+          if (next === 'QUIET') setFocusedPhotoId(null);
+          return next;
+        });
       }
     };
     window.addEventListener('keydown', onKeyDown);
@@ -501,15 +505,21 @@ export function App() {
 
   const handleToggleBloom = useCallback(() => {
     if (!appearance.capabilities.supportsBloom) return;
-    setSceneState((prev) => (prev === 'QUIET' ? 'BLOOM' : 'QUIET'));
+    setSceneState((prev) => {
+      const next = prev === 'QUIET' ? 'BLOOM' : 'QUIET';
+      if (next === 'QUIET') setFocusedPhotoId(null);
+      return next;
+    });
   }, [appearance.capabilities.supportsBloom]);
 
   const handleSceneStateChange = useCallback(
     (nextState: SceneState) => {
       if (!appearance.capabilities.supportsBloom) {
         setSceneState('QUIET');
+        setFocusedPhotoId(null);
         return;
       }
+      if (nextState === 'QUIET') setFocusedPhotoId(null);
       setSceneState(nextState);
     },
     [appearance.capabilities.supportsBloom]

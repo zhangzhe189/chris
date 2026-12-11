@@ -22,6 +22,11 @@ import {
   computeCoverFovDeg,
   type OutdoorV2TreeCalibration,
 } from './outdoorV2Shared';
+import {
+  applyStageOverrideSnapshot,
+  createInitialBloomChoreography,
+  type OutdoorBloomChoreographyState,
+} from './outdoorV2BloomChoreography';
 
 interface OutdoorV2GaussianSceneProps {
   sceneState: SceneState;
@@ -139,6 +144,7 @@ interface SparkGaussianStageProps {
   calibration: OutdoorV2TreeCalibration;
   isMobileHardware: boolean;
   useBloomComposer: boolean;
+  bloomChoreoRef: MutableRefObject<OutdoorBloomChoreographyState>;
   onProgress: (ratio: number) => void;
   onReady: (meta: OutdoorGaussianMeta) => void;
   onError: () => void;
@@ -162,6 +168,7 @@ function SparkGaussianStage({
   calibration,
   isMobileHardware,
   useBloomComposer,
+  bloomChoreoRef,
   onProgress,
   onReady,
   onError,
@@ -294,6 +301,26 @@ function SparkGaussianStage({
         dragStateRef.current.pitch = 0;
         dragStateRef.current.zoom = 0;
       },
+      setBloomStage: (stage: number | null) => {
+        if (stage === null) {
+          bloomChoreoRef.current.stageOverride = null;
+        } else {
+          applyStageOverrideSnapshot(bloomChoreoRef.current, stage);
+        }
+      },
+      getBloomState: () => {
+        const c = bloomChoreoRef.current;
+        return {
+          u: Number(c.u.toFixed(4)),
+          stageName: c.stageName,
+          returnCue: Number(c.returnCue.toFixed(3)),
+          wAwaken: Number(c.wAwaken.toFixed(3)),
+          wDeconstruct: Number(c.wDeconstruct.toFixed(3)),
+          wGalaxy: Number(c.wGalaxy.toFixed(3)),
+          wMemories: Number(c.wMemories.toFixed(3)),
+          stageOverride: c.stageOverride,
+        };
+      },
       setDepthOcclusion: (opts: { sparkDepthTest?: boolean; treeDepthTest?: boolean }) => {
         const spark = sparkRef.current;
         if (spark && typeof opts.sparkDepthTest === 'boolean') {
@@ -358,6 +385,8 @@ function SparkGaussianStage({
     const maxPanY = variant === 'mobile' ? 0.34 : 0.44;
     const idleX = ds.presetOverride ? 0 : Math.sin(t * 0.24) * 0.055;
     const idleY = ds.presetOverride ? 0 : Math.cos(t * 0.19) * 0.032;
+    // Restrained spatial camera breath during Bloom Galaxy (strictly inside SHARP depth cone; off during QA presets)
+    const bloomBreath = ds.presetOverride ? 0 : bloomChoreoRef.current.cameraBreath;
 
     const tx = THREE.MathUtils.clamp(
       pose.pos[0] + ds.yaw * maxPanX + ds.pointerX * (variant === 'mobile' ? 0.14 : 0.26) + idleX,
@@ -365,11 +394,11 @@ function SparkGaussianStage({
       maxPanX * 1.05
     );
     const ty = THREE.MathUtils.clamp(
-      pose.pos[1] + ds.pitch * maxPanY - ds.pointerY * (variant === 'mobile' ? 0.08 : 0.16) + idleY,
+      pose.pos[1] + ds.pitch * maxPanY - ds.pointerY * (variant === 'mobile' ? 0.08 : 0.16) + idleY + bloomBreath * 0.04,
       -maxPanY,
       maxPanY * 1.1
     );
-    const tz = THREE.MathUtils.clamp(pose.pos[2] - ds.zoom * 2.6, -2.85, 0.16);
+    const tz = THREE.MathUtils.clamp(pose.pos[2] - ds.zoom * 2.6 + bloomBreath * 0.16, -2.85, 0.20);
 
     tmpTargetPos.set(tx, ty, tz);
 
@@ -377,7 +406,7 @@ function SparkGaussianStage({
     const pivotZ = calibration.treeCenter[2];
     tmpTargetLook.set(
       pose.lookOffset[0] + ds.yaw * 0.45,
-      pose.lookOffset[1] + ds.pitch * 0.35,
+      pose.lookOffset[1] + ds.pitch * 0.35 + bloomBreath * 0.08,
       pivotZ + pose.lookOffset[2]
     );
 
@@ -439,6 +468,9 @@ export function OutdoorV2GaussianScene({
   const useBloomComposer = !isLite && !isMobileHardware;
 
   const bloomProgressRef = useRef(sceneState === 'BLOOM' ? 1 : 0);
+  const bloomChoreoRef = useRef<OutdoorBloomChoreographyState>(
+    createInitialBloomChoreography(sceneState)
+  );
   const dragStateRef = useRef<{
     yaw: number;
     pitch: number;
@@ -612,6 +644,7 @@ export function OutdoorV2GaussianScene({
           calibration={calibration}
           isMobileHardware={isMobileHardware}
           useBloomComposer={useBloomComposer}
+          bloomChoreoRef={bloomChoreoRef}
           onProgress={setLoadRatio}
           onReady={() => setSplatReady(true)}
           onError={() => onFallbackTo25D?.()}
@@ -622,6 +655,7 @@ export function OutdoorV2GaussianScene({
         <OutdoorV2ParticleTreeAssembly
           sceneState={sceneState}
           bloomProgressRef={bloomProgressRef}
+          bloomChoreoRef={bloomChoreoRef}
           calibration={calibration}
           appearance={appearance}
           config={config}

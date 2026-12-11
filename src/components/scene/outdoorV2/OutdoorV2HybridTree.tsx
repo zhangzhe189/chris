@@ -4,6 +4,10 @@ import { useFrame, useThree } from '@react-three/fiber';
 import * as THREE from 'three';
 import type { AudioMetrics } from '../../../types';
 import { TREE_BOTTOM_Y, TREE_HEIGHT, TREE_RADIUS, TREE_TOP_Y } from '../constants';
+import {
+  projectCameraGalaxyToTreeLocal,
+  type OutdoorBloomChoreographyState,
+} from './outdoorV2BloomChoreography';
 import type { OutdoorV2TreeCalibration } from './outdoorV2Shared';
 
 /** Deterministic PRNG so the invisible spruce skeleton & dual-layer stardust are repeatable */
@@ -452,6 +456,70 @@ function createCelestialStarburstTexture(): THREE.CanvasTexture {
   return tex;
 }
 
+/**
+ * Sculptural 8-Point Bethlehem Starburst exclusively for Bloom Galaxy Heart (Stage 3/4).
+ * Uses tapered diamond blades + luminous pearl-gold heart + soft breathing halo so the central star
+ * reads as an unmistakable iconic focal centerpiece (never visible in Quiet Stage 0 -> zero V6-B regression!).
+ */
+function createGalaxyCenterStarburstTexture(): THREE.CanvasTexture {
+  const size = 512;
+  const canvas = document.createElement('canvas');
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext('2d');
+  if (ctx) {
+    const img = ctx.createImageData(size, size);
+    const data = img.data;
+    const half = size / 2;
+    for (let y = 0; y < size; y++) {
+      for (let x = 0; x < size; x++) {
+        const dx = (x - half + 0.5) / half;
+        const dy = (y - half + 0.5) / half;
+        const r = Math.hypot(dx, dy);
+
+        const rayWindow = r >= 0.96 ? 0 : Math.pow(1 - Math.max(0, (r - 0.02) / 0.94), 1.65);
+        const haloWindow = r >= 0.62 ? 0 : Math.pow(1 - r / 0.62, 3.0);
+
+        // Crisp geometric tapered diamond blades combined via Math.max() so star valleys stay razor-clean (zero white-orb blowout!)
+        const ax = Math.abs(dx);
+        const ay = Math.abs(dy);
+        const vTaper = Math.max(0.006, (1.0 - Math.min(1.0, ay * 1.06)) * 0.068);
+        const hTaper = Math.max(0.006, (1.0 - Math.min(1.0, ax * 1.24)) * 0.060);
+        const vBlade = Math.exp(-Math.pow(ax / vTaper, 1.85)) * Math.exp(-ay * 1.18) * 1.0 * rayWindow;
+        const hBlade = Math.exp(-Math.pow(ay / hTaper, 1.85)) * Math.exp(-ax * 1.48) * 0.94 * rayWindow;
+
+        // Crisp 45-degree secondary diamond blades (~58% reach of primary Bethlehem spikes)
+        const d1 = Math.abs(dx + dy) * 0.7071;
+        const d2 = Math.abs(dx - dy) * 0.7071;
+        const diagTaperA = Math.max(0.005, (1.0 - Math.min(1.0, d2 * 1.68)) * 0.044);
+        const diagTaperB = Math.max(0.005, (1.0 - Math.min(1.0, d1 * 1.68)) * 0.044);
+        const diagA = Math.exp(-Math.pow(d1 / diagTaperA, 1.85)) * Math.exp(-d2 * 2.25) * 0.80 * rayWindow;
+        const diagB = Math.exp(-Math.pow(d2 / diagTaperB, 1.85)) * Math.exp(-d1 * 2.25) * 0.80 * rayWindow;
+
+        const blades = Math.max(vBlade, hBlade, diagA, diagB);
+        const core = Math.exp(-r * r * 280.0) * 1.0;
+        const starShape = Math.max(blades, core);
+        // Subtle champagne breathing mist strictly behind the blades (never fills the dark inter-ray valleys!)
+        const softHalo = Math.exp(-r * r * 18.0) * 0.22 * haloWindow;
+        const intensity = Math.min(1.0, starShape + softHalo * (1.0 - starShape * 0.72));
+        const warmth = Math.min(1.0, Math.pow(r, 0.54) * 1.38);
+
+        const idx = (y * size + x) * 4;
+        // Crisp pearl-ivory pinpoint heart -> warm refined champagne-gold 8-point silhouette
+        data[idx] = Math.round(THREE.MathUtils.lerp(255, 248, warmth));
+        data[idx + 1] = Math.round(THREE.MathUtils.lerp(248, 200, warmth));
+        data[idx + 2] = Math.round(THREE.MathUtils.lerp(226, 108, warmth));
+        data[idx + 3] = Math.round(intensity * 255);
+      }
+    }
+    ctx.putImageData(img, 0, 0);
+  }
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.needsUpdate = true;
+  return tex;
+}
+
 function createStarCoreGeometry(): THREE.BufferGeometry {
   const geo = new THREE.OctahedronGeometry(0.23, 0);
   geo.scale(1.0, 1.36, 1.0);
@@ -529,6 +597,126 @@ function createGiftPaperTextures(): { bumpMap: THREE.CanvasTexture; roughnessMap
 //     - Light, crisp, lively diamond-gold twinkle draping over the sculpted core for magical airiness!
 // ============================================================================
 
+// ============================================================================
+// Shared GPU 5-Stage Bloom Vertex Choreography (Zero CPU Per-Frame Particle Loops!)
+//   Stage 1 (Awakening): descending energy wave along tree height + gentle tip tremor
+//   Stage 2 (Deconstruction): outer-tip staggered helical peel + weakened vertical spine
+//   Stage 3/4 (Galaxy Bloom): volumetric 3D tilted 3-arm spiral galaxy with depth thickness
+//   Stage 5 (Return): smooth converging spiral reconstruction (zero snap on mid-flight reversal)
+// ============================================================================
+
+const STARDUST_GPU_CHOREO_GLSL = /* glsl */ `
+  attribute vec4 aOrbitVec;   // x: radius, y: angle0, z: speed, w: bandY
+  attribute vec4 aOrbitMeta;  // x: releaseOrder (0=tip..1=core), y: spiralCurl, z: swirlSign, w: armWaveAmp
+
+  uniform float uAwaken;
+  uniform float uAwakenWaveH;
+  uniform float uDeconstruct;
+  uniform float uGalaxy;
+  uniform float uReturnCue;
+  uniform float uGalaxySpin;
+  uniform float uGalaxyScaleXZ;
+  uniform float uGalaxyScaleY;
+  uniform float uGalaxyRollBoost;
+  uniform float uGalaxyCenterYOff;
+
+  vec3 projectGalaxyToLocal(vec3 g) {
+    // Matches GALAXY_CENTER_X (-0.52), GALAXY_CENTER_Y (0.18), GALAXY_ROLL_RAD (0.245 + boost), GALAXY_PITCH_RAD (0.375)
+    float roll = 0.245 + uGalaxyRollBoost;
+    float cosR = cos(roll);
+    float sinR = sin(roll);
+    const float COS_P = 0.930508;
+    const float SIN_P = 0.366273;
+    const float INV_SQRT2 = 0.70710678;
+
+    float x1 = g.x * cosR - g.y * sinR - 0.52 * uGalaxyScaleXZ;
+    float y1 = g.x * sinR + g.y * cosR;
+    float y2 = y1 * COS_P - g.z * SIN_P;
+    float z2 = y1 * SIN_P + g.z * COS_P;
+    return vec3(INV_SQRT2 * (x1 + z2), y2 + 0.18 + uGalaxyCenterYOff, INV_SQRT2 * (-x1 + z2));
+  }
+
+  void computeStardustBloomMotion(
+    vec3 treePos,
+    float radialDist,
+    float phase,
+    float tNow,
+    float swayAmp,
+    float swayFreqX,
+    float swayFreqY,
+    out vec3 outPos,
+    out float outLocalT,
+    out float outAwakenGlow,
+    out float outSpineCalm
+  ) {
+    float quietMask = 1.0 - smoothstep(0.0, 0.22, uDeconstruct);
+    float swayX = sin(tNow * swayFreqX + phase + treePos.y * 0.42) * swayAmp * (0.16 + radialDist * 0.11) * quietMask;
+    float swayY = cos(tNow * swayFreqY + phase) * swayAmp * 0.44 * quietMask;
+
+    // Stage 1: Descending energy wave from spire apex (1) -> snow base (0)
+    float hNorm = clamp((treePos.y + 6.75) / 13.5, 0.0, 1.0);
+    float waveBand = exp(-pow(hNorm - uAwakenWaveH, 2.0) * 24.0) * uAwaken;
+    float tipMask = 1.0 - smoothstep(0.04, 0.54, aOrbitMeta.x);
+    float quiver = sin(tNow * 8.2 + phase * 3.1) * 0.030 * waveBand * tipMask;
+    outAwakenGlow = waveBand * (0.50 + 0.50 * tipMask);
+
+    if (uDeconstruct <= 0.0001) {
+      outPos = vec3(treePos.x + swayX + quiver, treePos.y + swayY, treePos.z);
+      outLocalT = 0.0;
+      outSpineCalm = 1.0;
+      return;
+    }
+
+    // Stage 2 / Stage 5 staggered release (outer tips peel first; inner spire condenses first on return)
+    float fwdDelay = aOrbitMeta.x * 0.44;
+    float revDelay = (1.0 - aOrbitMeta.x) * 0.34;
+    float delay = mix(fwdDelay, revDelay, uReturnCue);
+    float tLocal = smoothstep(delay, min(1.0, delay + 0.56), uDeconstruct);
+    outLocalT = tLocal;
+
+    vec3 pStart = vec3(treePos.x + swayX + quiver, treePos.y + swayY, treePos.z);
+    if (tLocal <= 0.0001) {
+      outPos = pStart;
+      outSpineCalm = 1.0;
+      return;
+    }
+
+    // Stage 3/4: Organic sculptural 3-arm tilted spiral galaxy (compact, clear of cabin, zero flat Saturn ring!)
+    float swirlSign = aOrbitMeta.z;
+    float ang = aOrbitVec.y + tNow * aOrbitVec.z * swirlSign + uGalaxySpin;
+    float armBreath = 1.0 + 0.048 * sin(ang * 2.0 - tNow * 0.30 + phase * 0.65);
+    float r = aOrbitVec.x * armBreath;
+    float gx = cos(ang) * r * uGalaxyScaleXZ * 1.16;
+    float gz = sin(ang) * r * uGalaxyScaleXZ * 0.86;
+    float tidalWave = sin(ang * 2.0 - tNow * 0.40 + aOrbitMeta.y * 4.2) * aOrbitMeta.w;
+    float gy = (aOrbitVec.w + tidalWave + sin(tNow * 0.60 + phase) * 0.14) * uGalaxyScaleY;
+    vec3 galaxyPos = projectGalaxyToLocal(vec3(gx, gy, gz));
+
+    // Graceful curved helical transition path (strictly NO straight-line radial explosion!)
+    vec3 blended = mix(pStart, galaxyPos, tLocal);
+    float arcSin = sin(tLocal * 3.14159265);
+    float helicalAngle = arcSin * (1.24 + aOrbitMeta.y * 0.86) * swirlSign * mix(1.0, -0.80, uReturnCue);
+    float cs = cos(helicalAngle);
+    float sn = sin(helicalAngle);
+    vec3 twisted = vec3(
+      blended.x * cs - blended.z * sn,
+      blended.y + arcSin * (0.38 + 0.48 * aOrbitMeta.y),
+      blended.x * sn + blended.z * cs
+    );
+
+    // Weaken central vertical light pillar during mid-deconstruction so spine dissolves organically
+    float axisProx = 1.0 - smoothstep(0.0, 1.22, radialDist);
+    float midDecon = sin(uDeconstruct * 3.14159265);
+    float softPush = axisProx * midDecon * 0.52;
+    twisted.xz += vec2(cos(aOrbitVec.y + helicalAngle), sin(aOrbitVec.y + helicalAngle)) * softPush;
+    outSpineCalm = 1.0 - 0.40 * axisProx * midDecon;
+
+    // Keep transitioning stardust gracefully above snow surface
+    twisted.y = max(twisted.y, -6.48);
+    outPos = twisted;
+  }
+`;
+
 const STARDUST_INNER_CORE_VERTEX_SHADER = /* glsl */ `
   attribute float aSize;
   attribute vec3 aColor;
@@ -545,15 +733,31 @@ const STARDUST_INNER_CORE_VERTEX_SHADER = /* glsl */ `
   uniform float uBloomLumBoost;
   uniform float uSwayAmp;
 
+  ${STARDUST_GPU_CHOREO_GLSL}
+
   varying vec3 vColor;
   varying float vAlpha;
+  varying float vLocalT;
 
   void main() {
-    vec3 pos = position;
-    float radialDist = length(pos.xz);
-    float sway = sin(uTime * 0.72 + aPhase + pos.y * 0.40) * uSwayAmp * (0.16 + radialDist * 0.11) * (1.0 - uBloom);
-    pos.x += sway;
-    pos.y += cos(uTime * 0.58 + aPhase) * uSwayAmp * 0.42 * (1.0 - uBloom);
+    float radialDist = length(position.xz);
+    vec3 pos;
+    float localT;
+    float awakenGlow;
+    float spineCalm;
+    computeStardustBloomMotion(
+      position,
+      radialDist,
+      aPhase,
+      uTime,
+      uSwayAmp,
+      0.72,
+      0.58,
+      pos,
+      localT,
+      awakenGlow,
+      spineCalm
+    );
 
     vec4 mvPos = modelViewMatrix * vec4(pos, 1.0);
     gl_Position = projectionMatrix * mvPos;
@@ -571,18 +775,23 @@ const STARDUST_INNER_CORE_VERTEX_SHADER = /* glsl */ `
     float rimLift = 1.0 + 0.18 * (1.0 - abs(frontDot));
     float sideLight = mix(aBackDim, 1.0, smoothstep(-0.62, 0.58, frontDot)) * rimLift;
 
-    // Color carries subtle warm 3D sculpting (never drops to dark mud!)
+    // Color carries subtle warm 3D sculpting in Quiet + restores pure crystalline champagne-gold in Bloom (zero grey mist!)
     float colTone = mix(0.76, 1.04, clamp(sideLight, 0.0, 1.0)) * (0.95 + 0.08 * twinkle);
-    vColor = aColor * mix(colTone, uBloomLumBoost, uBloom);
+    float bloomTone = mix(colTone, uBloomLumBoost, localT) * (1.0 + awakenGlow * 0.24) * spineCalm;
+    vec3 bloomGoldWarmth = mix(vec3(1.0), vec3(1.16, 0.96, 0.66), localT);
+    vColor = aColor * bloomTone * bloomGoldWarmth;
+    vLocalT = localT;
 
-    // Opacity remains rich & steady across the interior volume to block background bleed-through!
+    // Opacity remains rich & steady in tree mode, clarifying into crisp champagne stardust in Stage 3/4
+    float depthFadeGalaxy = mix(1.0, clamp(1.16 - (-mvPos.z - 10.0) * 0.036, 0.46, 1.08), uGalaxy);
     float alphaWeight = aBrightness * mix(0.78, 1.04, smoothstep(-0.6, 0.6, frontDot)) * (1.0 + uAudioBoost * 0.10);
-    vAlpha = clamp(alphaWeight * (0.86 + 0.14 * twinkle), 0.24, 0.96);
+    vAlpha = clamp(alphaWeight * (0.86 + 0.14 * twinkle) * spineCalm * depthFadeGalaxy * mix(1.0, 0.80, localT), 0.14, 0.96);
 
     float dist = max(1.4, -mvPos.z);
-    float bloomSizeBoost = mix(1.0, 1.24, uBloom);
+    // Slightly refine point size in Bloom so 40k grains stay gem-like & crisp instead of chalky/misty!
+    float bloomSizeBoost = mix(1.0, 0.76, localT) * (1.0 + awakenGlow * 0.14);
     float ptSize = aSize * (uPointScale / dist) * (0.95 + 0.09 * twinkle + uAudioBoost * 0.10) * bloomSizeBoost;
-    gl_PointSize = clamp(ptSize, 1.6, 38.0);
+    gl_PointSize = clamp(ptSize, 1.35, 34.0);
   }
 `;
 
@@ -592,6 +801,7 @@ const STARDUST_ROOT_DEPOSIT_FRAGMENT_SHADER = /* glsl */ `
 
   varying vec3 vColor;
   varying float vAlpha;
+  varying float vLocalT;
 
   void main() {
     vec2 p = (gl_PointCoord - 0.5) * 2.0;
@@ -599,14 +809,15 @@ const STARDUST_ROOT_DEPOSIT_FRAGMENT_SHADER = /* glsl */ `
     if (r > 1.0) discard;
 
     // Delicate, airy snow-settled pale champagne & warm-white stardust specks (zero opaque sand pile!)
-    float core = exp(-r * r * 7.4);
-    float halo = exp(-r * r * 2.8) * 0.28;
+    float core = exp(-r * r * mix(7.4, 12.0, vLocalT));
+    float halo = exp(-r * r * mix(2.8, 4.4, vLocalT)) * mix(0.28, 0.14, vLocalT);
     float mask = clamp(core + halo, 0.0, 1.0) * smoothstep(1.0, 0.34, r);
-    float alpha = clamp(mask * vAlpha * uOpacity, 0.0, 0.56);
+    float alpha = clamp(mask * vAlpha * uOpacity * mix(1.0, 0.38, vLocalT), 0.0, 0.56);
     if (alpha < 0.004) discard;
 
-    // Restrained crystalline pale champagne-ivory ceiling (softer than main tree's 0.96, zero yellow-ochre mud!)
-    vec3 col = min(vColor * (0.92 + 0.12 * core), vec3(0.86, 0.81, 0.70));
+    // Restrained crystalline pale champagne-ivory ceiling (warms gently in Bloom so zero chalky sky specks!)
+    vec3 ceiling = mix(vec3(0.86, 0.81, 0.70), vec3(0.96, 0.84, 0.62), vLocalT);
+    vec3 col = min(vColor * (0.92 + 0.12 * core), ceiling);
     if (uDirectSrgb > 0.5) {
       gl_FragColor = vec4(pow(max(col, vec3(0.0)), vec3(1.0 / 2.2)), alpha);
     } else {
@@ -622,21 +833,23 @@ const STARDUST_VELVET_CORE_FRAGMENT_SHADER = /* glsl */ `
 
   varying vec3 vColor;
   varying float vAlpha;
+  varying float vLocalT;
 
   void main() {
     vec2 p = (gl_PointCoord - 0.5) * 2.0;
     float r = length(p);
     if (r > 1.0) discard;
 
-    // Fine crystalline translucent inner stardust (replaces murky fog puffs -> crystal-clear volume!)
-    float core = exp(-r * r * 4.4);
-    float veil = exp(-r * r * 2.1) * 0.34;
+    // Quiet: soft silky inner volume; Bloom: tightens into crisp, low-haze warm champagne stardust!
+    float core = exp(-r * r * mix(4.4, 13.5, vLocalT));
+    float veil = exp(-r * r * mix(2.1, 5.0, vLocalT)) * mix(0.34, 0.09, vLocalT);
     float mask = clamp(core + veil, 0.0, 1.0) * smoothstep(1.0, 0.28, r);
-    float alpha = clamp(mask * vAlpha * uOpacity, 0.0, 0.56);
+    float alpha = clamp(mask * vAlpha * uOpacity * mix(1.0, 0.30, vLocalT), 0.0, 0.56);
     if (alpha < 0.004) discard;
 
-    // Clean luminous champagne-ivory ceiling (no blue-channel crushing -> zero muddy yellow sand!)
-    vec3 col = min(vColor * (0.94 + 0.14 * core), vec3(0.95, 0.93, 0.88));
+    // Clean luminous champagne-ivory ceiling in Quiet -> rich warm champagne gold in Bloom (zero grey fog!)
+    vec3 ceiling = mix(vec3(0.95, 0.93, 0.88), vec3(1.0, 0.89, 0.66), vLocalT);
+    vec3 col = min(vColor * (0.94 + 0.14 * core), ceiling);
     if (uDirectSrgb > 0.5) {
       gl_FragColor = vec4(pow(max(col, vec3(0.0)), vec3(1.0 / 2.2)), alpha);
     } else {
@@ -655,21 +868,23 @@ const STARDUST_STRUCTURAL_NORMAL_FRAGMENT_SHADER = /* glsl */ `
 
   varying vec3 vColor;
   varying float vAlpha;
+  varying float vLocalT;
 
   void main() {
     vec2 p = (gl_PointCoord - 0.5) * 2.0;
     float r = length(p);
     if (r > 1.0) discard;
 
-    float core = exp(-r * r * uCoreSharpness);
-    float halo = exp(-r * r * uGlowSoftness) * uHaloWeight;
+    float core = exp(-r * r * (uCoreSharpness * mix(1.0, 1.58, vLocalT)));
+    float halo = exp(-r * r * (uGlowSoftness * mix(1.0, 1.45, vLocalT))) * (uHaloWeight * mix(1.0, 0.62, vLocalT));
     float edgeFade = smoothstep(1.0, 0.36, r);
     float mask = clamp(core + halo, 0.0, 1.0) * edgeFade;
-    float alpha = clamp(mask * vAlpha * uOpacity, 0.0, 0.90);
+    float alpha = clamp(mask * vAlpha * uOpacity * mix(1.0, 0.78, vLocalT), 0.0, 0.90);
     if (alpha < 0.004) discard;
 
-    // Crystal-clear champagne & warm-white ceiling strictly below Bloom threshold (0.98) -> restores V3 sparkle!
-    vec3 grainCol = min(vColor * (0.94 + 0.16 * core), vec3(0.96, 0.94, 0.90));
+    // Crystal-clear champagne & warm-white ceiling in Quiet -> luminous golden champagne pinpoints in Bloom!
+    vec3 ceiling = mix(vec3(0.96, 0.94, 0.90), vec3(1.0, 0.91, 0.70), vLocalT);
+    vec3 grainCol = min(vColor * (0.94 + 0.16 * core), ceiling);
     if (uDirectSrgb > 0.5) {
       // Exact linear -> sRGB parity with Desktop NoToneMapping EffectComposer!
       gl_FragColor = vec4(pow(max(grainCol, vec3(0.0)), vec3(1.0 / 2.2)), alpha);
@@ -696,15 +911,30 @@ const STARDUST_VERTEX_SHADER = /* glsl */ `
   uniform float uBloomLumBoost;
   uniform float uSwayAmp;
 
+  ${STARDUST_GPU_CHOREO_GLSL}
+
   varying vec3 vColor;
   varying float vAlpha;
 
   void main() {
-    vec3 pos = position;
-    float radialDist = length(pos.xz);
-    float sway = sin(uTime * 0.88 + aPhase + pos.y * 0.48) * uSwayAmp * (0.2 + radialDist * 0.13) * (1.0 - uBloom);
-    pos.x += sway;
-    pos.y += cos(uTime * 0.70 + aPhase) * uSwayAmp * 0.50 * (1.0 - uBloom);
+    float radialDist = length(position.xz);
+    vec3 pos;
+    float localT;
+    float awakenGlow;
+    float spineCalm;
+    computeStardustBloomMotion(
+      position,
+      radialDist,
+      aPhase,
+      uTime,
+      uSwayAmp,
+      0.88,
+      0.70,
+      pos,
+      localT,
+      awakenGlow,
+      spineCalm
+    );
 
     vec4 mvPos = modelViewMatrix * vec4(pos, 1.0);
     gl_Position = projectionMatrix * mvPos;
@@ -719,16 +949,65 @@ const STARDUST_VERTEX_SHADER = /* glsl */ `
     float frontDot = dot(outward, toCam);
     float rimGlow = 1.0 + 0.28 * (1.0 - abs(frontDot));
     float sideShade = mix(aBackDim, 1.0, smoothstep(-0.55, 0.55, frontDot)) * rimGlow;
-    float finalShade = mix(sideShade, uBloomLumBoost, uBloom);
+    float finalShade = mix(sideShade, uBloomLumBoost, localT);
 
-    float lum = aBrightness * twinkle * finalShade * (1.0 + uAudioBoost * 0.18);
+    float depthFadeGalaxy = mix(1.0, clamp(1.22 - (-mvPos.z - 10.0) * 0.038, 0.46, 1.15), uGalaxy);
+    float lum = aBrightness * twinkle * finalShade * (1.0 + uAudioBoost * 0.18 + awakenGlow * 0.34) * spineCalm * depthFadeGalaxy;
+    vec3 bloomSparkleGold = mix(vec3(1.0), vec3(1.10, 0.95, 0.72), localT);
+    vColor = aColor * lum * bloomSparkleGold;
+    vAlpha = clamp((0.60 + 0.40 * twinkle) * spineCalm, 0.0, 1.0);
+
+    float dist = max(1.4, -mvPos.z);
+    float bloomSizeBoost = mix(1.0, 0.95, localT) * (1.0 + awakenGlow * 0.18);
+    float ptSize = aSize * (uPointScale / dist) * (0.90 + 0.16 * twinkle + uAudioBoost * 0.12) * bloomSizeBoost;
+    gl_PointSize = clamp(ptSize, 1.15, 36.0);
+  }
+`;
+
+const STARDUST_DRIFT_VERTEX_SHADER = /* glsl */ `
+  attribute float aSize;
+  attribute vec3 aColor;
+  attribute float aPhase;
+  attribute float aSpeed;
+  attribute float aBrightness;
+  attribute float aBackDim;
+  attribute vec4 aDriftMeta; // x: baseR, y: baseAngle, z: baseH, w: riseSpeed
+  attribute float aDriftSpeed;
+
+  uniform float uTime;
+  uniform float uPointScale;
+  uniform float uTwinkleAmp;
+  uniform float uAudioBoost;
+  uniform float uBloom;
+  uniform float uBloomLumBoost;
+  uniform float uGalaxyScaleXZ;
+
+  varying vec3 vColor;
+  varying float vAlpha;
+
+  void main() {
+    float h = 0.12 + mod(aDriftMeta.z - 0.12 + uTime * aDriftMeta.w, 0.82);
+    float ang = aDriftMeta.y + uTime * aDriftSpeed;
+    float expand = mix(1.0, 1.22 * uGalaxyScaleXZ, uBloom);
+    float r = aDriftMeta.x * mix(1.0, 0.58, h * 0.65) * expand;
+    vec3 pos = vec3(
+      cos(ang) * r,
+      -6.57 + h * 13.5 + sin(uTime * 0.9 + aPhase) * 0.10,
+      sin(ang) * r
+    );
+
+    vec4 mvPos = modelViewMatrix * vec4(pos, 1.0);
+    gl_Position = projectionMatrix * mvPos;
+
+    float wave = sin(uTime * aSpeed + aPhase);
+    float twinkle = (1.0 - uTwinkleAmp) + uTwinkleAmp * (0.5 + 0.5 * wave);
+    float lum = aBrightness * twinkle * mix(1.0, uBloomLumBoost, uBloom) * (1.0 + uAudioBoost * 0.16);
     vColor = aColor * lum;
     vAlpha = clamp(0.60 + 0.40 * twinkle, 0.0, 1.0);
 
     float dist = max(1.4, -mvPos.z);
-    float bloomSizeBoost = mix(1.0, 1.25, uBloom);
-    float ptSize = aSize * (uPointScale / dist) * (0.90 + 0.16 * twinkle + uAudioBoost * 0.12) * bloomSizeBoost;
-    gl_PointSize = clamp(ptSize, 1.15, 40.0);
+    float ptSize = aSize * (uPointScale / dist) * (0.90 + 0.16 * twinkle);
+    gl_PointSize = clamp(ptSize, 1.15, 36.0);
   }
 `;
 
@@ -813,14 +1092,8 @@ const WARM_DEPTH_VEIL_FRAGMENT_SHADER = /* glsl */ `
 interface StardustTreeBuffers {
   count: number;
   positions: Float32Array;
-  treePos: Float32Array;
-  orbitRadius: Float32Array;
-  orbitAngle0: Float32Array;
-  orbitSpeed: Float32Array;
-  orbitBandY: Float32Array;
-  orbitTiltSin: Float32Array;
-  orbitTiltCos: Float32Array;
-  swirlSign: Float32Array;
+  orbitVec: Float32Array; // vec4: radius, angle0, speed, bandY
+  orbitMeta: Float32Array; // vec4: releaseOrder, spiralCurl, swirlSign, armWaveAmp
   sizes: Float32Array;
   colors: Float32Array;
   phases: Float32Array;
@@ -833,14 +1106,8 @@ function allocateBuffers(count: number): StardustTreeBuffers {
   return {
     count,
     positions: new Float32Array(count * 3),
-    treePos: new Float32Array(count * 3),
-    orbitRadius: new Float32Array(count),
-    orbitAngle0: new Float32Array(count),
-    orbitSpeed: new Float32Array(count),
-    orbitBandY: new Float32Array(count),
-    orbitTiltSin: new Float32Array(count),
-    orbitTiltCos: new Float32Array(count),
-    swirlSign: new Float32Array(count),
+    orbitVec: new Float32Array(count * 4),
+    orbitMeta: new Float32Array(count * 4),
     sizes: new Float32Array(count),
     colors: new Float32Array(count * 3),
     phases: new Float32Array(count),
@@ -850,25 +1117,108 @@ function allocateBuffers(count: number): StardustTreeBuffers {
   };
 }
 
+/**
+ * Computes organic 3D volumetric 3-arm spiral galaxy orbit parameters + branch-tip-first peel order.
+ * Avoids flat Saturn rings or concentric discs via sweeping logarithmic arms, trailing comet wakes,
+ * vertical tidal thickness, and differential orbital velocities.
+ */
 function assignOrbitParams(
   buf: StardustTreeBuffers,
   i: number,
   hNorm: number,
   theta: number,
-  rnd: () => number
+  rnd: () => number,
+  layerDelayBias = 0.0
 ) {
-  const orbitTilts = [0.24, -0.19, 0.12];
-  const layer = i % 10 < 3 ? 0 : i % 10 < 7 ? 1 : 2;
-  const armOffset = ((i % 3) / 3) * Math.PI * 2;
-  const oR = (layer === 0 ? 5.2 : layer === 1 ? 8.2 : 11.8) + rnd() * (layer === 0 ? 2.8 : 4.2);
-  buf.orbitRadius[i] = oR;
-  buf.orbitAngle0[i] = armOffset + oR * 0.34 + theta * 0.15 + (rnd() - 0.5) * 0.6;
-  buf.orbitSpeed[i] = layer === 0 ? 0.22 : layer === 1 ? 0.14 : 0.085;
-  buf.orbitBandY[i] = (hNorm - 0.5) * (layer === 0 ? 4.2 : 3.4) + (rnd() - 0.5) * 0.85;
-  const tilt = orbitTilts[layer];
-  buf.orbitTiltSin[i] = Math.sin(tilt);
-  buf.orbitTiltCos[i] = Math.cos(tilt);
-  buf.swirlSign[i] = layer === 1 ? -1 : 1;
+  const px = buf.positions[i * 3];
+  const pz = buf.positions[i * 3 + 2];
+  const envR = Math.max(0.35, sampleSmoothSpruceRadius(hNorm));
+  const radialNorm = THREE.MathUtils.clamp(Math.hypot(px, pz) / envR, 0, 1);
+
+  // Outer branch tips & upper outer crown peel FIRST (low releaseOrder ~0.0..0.28);
+  // inner core & snow root follow smoothly layer by layer (0.45..0.88).
+  const tipFirst = 1.0 - radialNorm;
+  const topBias = (1.0 - hNorm) * 0.16;
+  const releaseOrder = THREE.MathUtils.clamp(
+    tipFirst * 0.54 + topBias + layerDelayBias + (rnd() - 0.5) * 0.10,
+    0.0,
+    0.92
+  );
+
+  // 3 sculptural sweeping champagne spiral arms (97.5%) + whisper-light confined sparkles (2.5%)
+  // Strong main-vein clustering with clean dark midnight-blue valleys between arms (ordered, crystalline, never flat!)
+  const isHaloWisp = rnd() < 0.025;
+  const armIdx = i % 3;
+  const armPhases = [0.28, 2.38, 4.47];
+  const armMaxR = [7.65, 6.95, 5.85];
+  const armTurns = [1.58, 1.52, 1.42];
+  const armBase = armPhases[armIdx];
+  const maxArmSpan = armMaxR[armIdx] - 1.54;
+  let oR = 5.0;
+  let oAng = 0;
+  let bandY = 0;
+  let armWaveAmp = 0.30;
+
+  if (!isHaloWisp) {
+    const isSpine = rnd() < 0.76;
+    const rawS = Math.pow(rnd(), isSpine ? 0.90 : 0.84);
+    // Natural rhythmic clumping along each spiral arm creates luminous stardust pockets & breathing intervals
+    const s = THREE.MathUtils.clamp(
+      rawS + 0.048 * Math.sin(rawS * 16.0 + armIdx * 2.15),
+      0.0,
+      1.0
+    );
+    const radialSpread = isSpine ? 0.15 + s * 0.32 : 0.42 + s * 0.68;
+    oR = 1.54 + s * maxArmSpan + (rnd() - 0.5) * radialSpread;
+    // Sleek asymmetric comet-tail wake peeling gently behind each luminous spiral ridge
+    const wakeDrag = isSpine
+      ? -Math.pow(rnd(), 2.15) * (0.28 + s * 0.42) + (rnd() - 0.5) * 0.09
+      : -Math.pow(rnd(), 1.55) * (0.46 + s * 0.66) + (rnd() - 0.5) * 0.16;
+    oAng = armBase + s * Math.PI * 2.0 * armTurns[armIdx] + wakeDrag + theta * 0.03;
+    // Sculpted 3D volumetric thickness: crisp ribbon core + soft feathery 3D wake (clean dark sky gaps!)
+    const thickness = isSpine ? 0.16 + s * 0.34 : 0.38 + s * 0.64;
+    bandY = (rnd() - 0.5) * 2.0 * thickness * (0.64 + 0.36 * Math.abs(hNorm - 0.5) * 2.0);
+    armWaveAmp = isSpine ? 0.20 + s * 0.34 : 0.26 + s * 0.42;
+  } else {
+    // Whisper-light confined stardust sparkles weaving softly around the spiral heart
+    const s = Math.pow(rnd(), 0.85);
+    oR = 1.85 + s * 5.2;
+    oAng = rnd() * Math.PI * 2;
+    bandY = (rnd() - 0.5) * 2.0 * (0.48 + s * 0.58);
+    armWaveAmp = 0.18 + s * 0.28;
+  }
+
+  // Differential Keplerian-like drift speed: inner currents glide gracefully faster than outer spiral tails
+  const rNorm = THREE.MathUtils.clamp((oR - 1.54) / 6.6, 0, 1);
+  const oSpeed = THREE.MathUtils.lerp(0.22, 0.085, Math.pow(rNorm, 0.78));
+  const swirlSign = 1.0; // Unified serene counterclockwise celestial drift (no chaotic colliding bands!)
+  const spiralCurl = 0.45 + rnd() * 0.75;
+
+  const vIdx = i * 4;
+  buf.orbitVec[vIdx] = oR;
+  buf.orbitVec[vIdx + 1] = oAng;
+  buf.orbitVec[vIdx + 2] = oSpeed;
+  buf.orbitVec[vIdx + 3] = bandY;
+
+  buf.orbitMeta[vIdx] = releaseOrder;
+  buf.orbitMeta[vIdx + 1] = spiralCurl;
+  buf.orbitMeta[vIdx + 2] = swirlSign;
+  buf.orbitMeta[vIdx + 3] = armWaveAmp;
+}
+
+function createChoreoUniforms() {
+  return {
+    uAwaken: { value: 0 },
+    uAwakenWaveH: { value: 1 },
+    uDeconstruct: { value: 0 },
+    uGalaxy: { value: 0 },
+    uReturnCue: { value: 0 },
+    uGalaxySpin: { value: 0 },
+    uGalaxyScaleXZ: { value: 1 },
+    uGalaxyScaleY: { value: 1 },
+    uGalaxyRollBoost: { value: 0 },
+    uGalaxyCenterYOff: { value: 0 },
+  };
 }
 
 interface StardustSculptedBodyProps {
@@ -878,7 +1228,8 @@ interface StardustSculptedBodyProps {
   depositCount: number;
   profile: StardustV6Profile;
   freezeTime: number | null;
-  bloomProgressRef: MutableRefObject<number>;
+  bloomChoreoRef: MutableRefObject<OutdoorBloomChoreographyState>;
+  galaxySpinRef: MutableRefObject<number>;
   audioMetricsRef: MutableRefObject<AudioMetrics>;
   color1: string;
   color2: string;
@@ -894,7 +1245,8 @@ function StardustSculptedBody({
   depositCount,
   profile,
   freezeTime,
-  bloomProgressRef,
+  bloomChoreoRef,
+  galaxySpinRef,
   audioMetricsRef,
   color1,
   color2,
@@ -912,18 +1264,25 @@ function StardustSculptedBody({
   const highlightRef = useRef<THREE.Points | null>(null);
   const driftRef = useRef<THREE.Points | null>(null);
   const starCoreRef = useRef<THREE.Mesh | null>(null);
+  const starCoreMatRef = useRef<THREE.MeshStandardMaterial | null>(null);
   const starFlareRef = useRef<THREE.Sprite | null>(null);
+  const starFlareMatRef = useRef<THREE.SpriteMaterial | null>(null);
+  const galaxyStarFlareRef = useRef<THREE.Sprite | null>(null);
+  const galaxyStarMatRef = useRef<THREE.SpriteMaterial | null>(null);
   const starLightRef = useRef<THREE.PointLight | null>(null);
+  const tmpGalaxyCenterLocal = useMemo(() => new THREE.Vector3(), []);
 
   const starCoreGeo = useMemo(() => createStarCoreGeometry(), []);
   const starFlareTex = useMemo(() => createCelestialStarburstTexture(), []);
+  const galaxyStarFlareTex = useMemo(() => createGalaxyCenterStarburstTexture(), []);
 
   useEffect(() => {
     return () => {
       starCoreGeo.dispose();
       starFlareTex.dispose();
+      galaxyStarFlareTex.dispose();
     };
-  }, [starCoreGeo, starFlareTex]);
+  }, [starCoreGeo, starFlareTex, galaxyStarFlareTex]);
 
   // Exact 40,000 structural partition:
   //  - 10,000 (25%) Smooth Velvety Inner Volume Core (silky non-grainy depth veiling background mountains/forest)
@@ -1034,14 +1393,11 @@ function StardustSculptedBody({
       const ty = TREE_BOTTOM_Y + hNorm * TREE_HEIGHT + (rnd() - 0.5) * 0.24;
       const tz = Math.sin(theta) * r;
 
-      buf.treePos[i * 3] = tx;
-      buf.treePos[i * 3 + 1] = ty;
-      buf.treePos[i * 3 + 2] = tz;
       buf.positions[i * 3] = tx;
       buf.positions[i * 3 + 1] = ty;
       buf.positions[i * 3 + 2] = tz;
 
-      assignOrbitParams(buf, i, hNorm, theta, rnd);
+      assignOrbitParams(buf, i, hNorm, theta, rnd, 0.24);
 
       buf.sizes[i] = (0.58 + rnd() * 0.42) * THREE.MathUtils.lerp(0.95, 0.36, hNorm);
       tmp.copy(cDeepAmber).lerp(cWarmGold, 0.25 + rnd() * 0.55);
@@ -1106,14 +1462,11 @@ function StardustSculptedBody({
       const localSnowFloor = sampleLocalSnowFloorY(tx, tz, calibration) + 0.14;
       if (ty < localSnowFloor) ty = localSnowFloor + rnd() * 0.16;
 
-      buf.treePos[i * 3] = tx;
-      buf.treePos[i * 3 + 1] = ty;
-      buf.treePos[i * 3 + 2] = tz;
       buf.positions[i * 3] = tx;
       buf.positions[i * 3 + 1] = ty;
       buf.positions[i * 3 + 2] = tz;
 
-      assignOrbitParams(buf, i, hNorm, theta, rnd);
+      assignOrbitParams(buf, i, hNorm, theta, rnd, 0.24);
 
       buf.sizes[i] = (isRootEnergy ? 0.50 + rnd() * 0.38 : 0.44 + rnd() * 0.34) * THREE.MathUtils.lerp(1.0, 0.40, hNorm);
       tmp.copy(cAmberHeart).lerp(cChampagne, isRootEnergy ? 0.25 + rnd() * 0.35 : 0.42 + rnd() * 0.48);
@@ -1201,15 +1554,12 @@ function StardustSculptedBody({
       const snowY = sampleLocalSnowFloorY(lx, lz, calibration);
       const ty = snowY + liftAboveSnow;
 
-      buf.treePos[i * 3] = lx;
-      buf.treePos[i * 3 + 1] = ty;
-      buf.treePos[i * 3 + 2] = lz;
       buf.positions[i * 3] = lx;
       buf.positions[i * 3 + 1] = ty;
       buf.positions[i * 3 + 2] = lz;
 
       const theta = Math.atan2(lz, lx);
-      assignOrbitParams(buf, i, hNorm, theta, rnd);
+      assignOrbitParams(buf, i, hNorm, theta, rnd, 0.28);
 
       // Ultra-delicate pinpoint snow-resting stardust specks (0.026..0.052)
       buf.sizes[i] = 0.026 + Math.pow(rnd(), 1.9) * 0.026;
@@ -1311,14 +1661,11 @@ function StardustSculptedBody({
       const localSnowFloor = sampleLocalSnowFloorY(pt.x, pt.z, calibration) + (isBaseEnergy ? profile.snowRootFloorOffset : 0.025);
       if (pt.y < localSnowFloor) pt.y = localSnowFloor + rnd() * (isBaseEnergy ? 0.06 : 0.12);
 
-      buf.treePos[i * 3] = pt.x;
-      buf.treePos[i * 3 + 1] = pt.y;
-      buf.treePos[i * 3 + 2] = pt.z;
       buf.positions[i * 3] = pt.x;
       buf.positions[i * 3 + 1] = pt.y;
       buf.positions[i * 3 + 2] = pt.z;
 
-      assignOrbitParams(buf, i, hNorm, theta, rnd);
+      assignOrbitParams(buf, i, hNorm, theta, rnd, isBaseEnergy ? 0.22 : 0.14);
 
       // Fine crystalline inner stardust grains (root anchor uses crisp fine grains -> zero yellow fog!)
       const hSizeTaper = THREE.MathUtils.lerp(1.04, 0.72, Math.pow(hNorm, 0.88));
@@ -1446,14 +1793,11 @@ function StardustSculptedBody({
       const localSnowFloor = sampleLocalSnowFloorY(pt.x, pt.z, calibration) + (isBaseEnergy ? profile.snowRootFloorOffset : 0.022);
       if (pt.y < localSnowFloor) pt.y = localSnowFloor + rnd() * (isBaseEnergy ? 0.06 : 0.12);
 
-      buf.treePos[i * 3] = pt.x;
-      buf.treePos[i * 3 + 1] = pt.y;
-      buf.treePos[i * 3 + 2] = pt.z;
       buf.positions[i * 3] = pt.x;
       buf.positions[i * 3 + 1] = pt.y;
       buf.positions[i * 3 + 2] = pt.z;
 
-      assignOrbitParams(buf, i, hNorm, theta, rnd);
+      assignOrbitParams(buf, i, hNorm, theta, rnd, isBaseEnergy ? 0.18 : 0.0);
 
       // RAZOR-FINE sculptural stardust grains (0.042..0.086) — zero chunky confetti dots!
       const hSizeTaper = THREE.MathUtils.lerp(1.02, 0.78, Math.pow(hNorm, 0.90));
@@ -1562,14 +1906,11 @@ function StardustSculptedBody({
       const localSnowFloor = sampleLocalSnowFloorY(pt.x, pt.z, calibration) + (profile.useClusteredInnerCore ? 0.045 : 0.10);
       if (pt.y < localSnowFloor) pt.y = localSnowFloor + rnd() * 0.12;
 
-      buf.treePos[i * 3] = pt.x;
-      buf.treePos[i * 3 + 1] = pt.y;
-      buf.treePos[i * 3 + 2] = pt.z;
       buf.positions[i * 3] = pt.x;
       buf.positions[i * 3 + 1] = pt.y;
       buf.positions[i * 3 + 2] = pt.z;
 
-      assignOrbitParams(buf, i, hNorm, theta, rnd);
+      assignOrbitParams(buf, i, hNorm, theta, rnd, -0.10);
 
       // Ultra-fine, delicate sparkling micro-dust (significantly finer & lighter than the sculpted boughs!)
       buf.sizes[i] = (0.030 + Math.pow(rnd(), 2.1) * 0.036) * THREE.MathUtils.lerp(1.02, 0.80, hNorm);
@@ -1634,15 +1975,12 @@ function StardustSculptedBody({
       const localSnowFloor = sampleLocalSnowFloorY(pt.x, pt.z, calibration) + 0.14;
       if (pt.y < localSnowFloor) pt.y = localSnowFloor + rnd() * 0.12;
 
-      buf.treePos[i * 3] = pt.x;
-      buf.treePos[i * 3 + 1] = pt.y;
-      buf.treePos[i * 3 + 2] = pt.z;
       buf.positions[i * 3] = pt.x;
       buf.positions[i * 3 + 1] = pt.y;
       buf.positions[i * 3 + 2] = pt.z;
 
       const theta = Math.atan2(pt.z, pt.x);
-      assignOrbitParams(buf, i, hNorm, theta, rnd);
+      assignOrbitParams(buf, i, hNorm, theta, rnd, -0.08);
 
       buf.sizes[i] = (0.105 + Math.pow(rnd(), 1.9) * 0.120) * THREE.MathUtils.lerp(1.04, 0.76, hNorm);
 
@@ -1667,16 +2005,13 @@ function StardustSculptedBody({
   }, [skeleton, calibration, samplers, profile]);
 
   // --------------------------------------------------------------------------
-  // Layer D: Tightly Contained Ambient Stardust Whisper (No Wide Bottom Scatter!)
+  // Layer D: Tightly Contained Ambient Stardust Whisper (100% GPU Vertex Shader!)
   // --------------------------------------------------------------------------
   const driftData = useMemo(() => {
     const count = 84;
     const rnd = createSeededRandom(7402041);
     const positions = new Float32Array(count * 3);
-    const baseR = new Float32Array(count);
-    const baseAngle = new Float32Array(count);
-    const baseH = new Float32Array(count);
-    const riseSpeed = new Float32Array(count);
+    const driftMeta = new Float32Array(count * 4); // baseR, baseAngle, baseH, riseSpeed
     const driftSpeed = new Float32Array(count);
     const sizes = new Float32Array(count);
     const colors = new Float32Array(count * 3);
@@ -1696,10 +2031,10 @@ function StardustSculptedBody({
       // Stays intimately close to the sculpted silhouette for dreamy airiness without muddying the base!
       const r = envR * (1.02 + rnd() * 0.16) + 0.12;
 
-      baseR[i] = r;
-      baseAngle[i] = theta;
-      baseH[i] = hNorm;
-      riseSpeed[i] = 0.012 + rnd() * 0.018;
+      driftMeta[i * 4] = r;
+      driftMeta[i * 4 + 1] = theta;
+      driftMeta[i * 4 + 2] = hNorm;
+      driftMeta[i * 4 + 3] = 0.012 + rnd() * 0.018;
       driftSpeed[i] = (rnd() > 0.5 ? 1 : -1) * (0.032 + rnd() * 0.06);
 
       positions[i * 3] = Math.cos(theta) * r;
@@ -1721,10 +2056,7 @@ function StardustSculptedBody({
     return {
       count,
       positions,
-      baseR,
-      baseAngle,
-      baseH,
-      riseSpeed,
+      driftMeta,
       driftSpeed,
       sizes,
       colors,
@@ -1735,7 +2067,7 @@ function StardustSculptedBody({
     };
   }, []);
 
-  // Materials
+  // Materials (All 5-stage Bloom kinematics computed 100% on GPU!)
   const depthVeilMat = useMemo(
     () =>
       new THREE.ShaderMaterial({
@@ -1749,6 +2081,7 @@ function StardustSculptedBody({
           uSwayAmp: { value: 0.010 },
           uOpacity: { value: 0.045 },
           uDirectSrgb: { value: useBloomComposer ? 0.0 : 1.0 },
+          ...createChoreoUniforms(),
         },
         vertexShader: STARDUST_VERTEX_SHADER,
         fragmentShader: WARM_DEPTH_VEIL_FRAGMENT_SHADER,
@@ -1769,7 +2102,7 @@ function StardustSculptedBody({
           uTwinkleAmp: { value: 0.10 },
           uAudioBoost: { value: 0 },
           uBloom: { value: 0 },
-          uBloomLumBoost: { value: 0.28 },
+          uBloomLumBoost: { value: 0.26 },
           uSwayAmp: { value: 0.014 },
           uCoreSharpness: { value: 2.8 },
           uGlowSoftness: { value: 1.55 },
@@ -1778,6 +2111,7 @@ function StardustSculptedBody({
           uOpacity: { value: 0.085 },
           uDirectSrgb: { value: useBloomComposer ? 0.0 : 1.0 },
           uSrgbGain: { value: 0.58 },
+          ...createChoreoUniforms(),
         },
         vertexShader: STARDUST_VERTEX_SHADER,
         fragmentShader: STARDUST_ADDITIVE_FRAGMENT_SHADER,
@@ -1799,10 +2133,11 @@ function StardustSculptedBody({
           uTwinkleAmp: { value: 0.14 },
           uAudioBoost: { value: 0 },
           uBloom: { value: 0 },
-          uBloomLumBoost: { value: 1.15 },
+          uBloomLumBoost: { value: 1.12 },
           uSwayAmp: { value: 0.005 },
           uOpacity: { value: 0.46 },
           uDirectSrgb: { value: useBloomComposer ? 0.0 : 1.0 },
+          ...createChoreoUniforms(),
         },
         vertexShader: STARDUST_INNER_CORE_VERTEX_SHADER,
         fragmentShader: STARDUST_ROOT_DEPOSIT_FRAGMENT_SHADER,
@@ -1824,10 +2159,11 @@ function StardustSculptedBody({
           uTwinkleAmp: { value: 0.14 },
           uAudioBoost: { value: 0 },
           uBloom: { value: 0 },
-          uBloomLumBoost: { value: 1.28 },
+          uBloomLumBoost: { value: 1.18 },
           uSwayAmp: { value: 0.020 },
           uOpacity: { value: profile.velvetOpacity },
           uDirectSrgb: { value: useBloomComposer ? 0.0 : 1.0 },
+          ...createChoreoUniforms(),
         },
         vertexShader: STARDUST_INNER_CORE_VERTEX_SHADER,
         fragmentShader: STARDUST_VELVET_CORE_FRAGMENT_SHADER,
@@ -1849,13 +2185,14 @@ function StardustSculptedBody({
           uTwinkleAmp: { value: Math.min(0.24, twinkleIntensity * 0.72) },
           uAudioBoost: { value: 0 },
           uBloom: { value: 0 },
-          uBloomLumBoost: { value: 1.32 },
+          uBloomLumBoost: { value: 1.24 },
           uSwayAmp: { value: 0.026 },
           uCoreSharpness: { value: 6.4 },
           uGlowSoftness: { value: 2.5 },
           uHaloWeight: { value: 0.40 },
           uOpacity: { value: profile.boughOpacity },
           uDirectSrgb: { value: useBloomComposer ? 0.0 : 1.0 },
+          ...createChoreoUniforms(),
         },
         vertexShader: STARDUST_INNER_CORE_VERTEX_SHADER,
         fragmentShader: STARDUST_STRUCTURAL_NORMAL_FRAGMENT_SHADER,
@@ -1877,7 +2214,7 @@ function StardustSculptedBody({
           uTwinkleAmp: { value: Math.min(0.48, twinkleIntensity * 1.50) },
           uAudioBoost: { value: 0 },
           uBloom: { value: 0 },
-          uBloomLumBoost: { value: 1.38 },
+          uBloomLumBoost: { value: 1.48 },
           uSwayAmp: { value: 0.044 },
           uCoreSharpness: { value: 10.6 },
           uGlowSoftness: { value: 3.3 },
@@ -1886,6 +2223,7 @@ function StardustSculptedBody({
           uOpacity: { value: profile.outerSparkleOpacity },
           uDirectSrgb: { value: useBloomComposer ? 0.0 : 1.0 },
           uSrgbGain: { value: 1.0 },
+          ...createChoreoUniforms(),
         },
         vertexShader: STARDUST_VERTEX_SHADER,
         fragmentShader: STARDUST_ADDITIVE_FRAGMENT_SHADER,
@@ -1906,7 +2244,7 @@ function StardustSculptedBody({
           uTwinkleAmp: { value: Math.min(0.50, twinkleIntensity * 1.60) },
           uAudioBoost: { value: 0 },
           uBloom: { value: 0 },
-          uBloomLumBoost: { value: 1.38 },
+          uBloomLumBoost: { value: 1.58 },
           uSwayAmp: { value: 0.038 },
           uCoreSharpness: { value: 24.0 },
           uGlowSoftness: { value: 3.8 },
@@ -1915,6 +2253,7 @@ function StardustSculptedBody({
           uOpacity: { value: 0.95 },
           uDirectSrgb: { value: useBloomComposer ? 0.0 : 1.0 },
           uSrgbGain: { value: 1.02 },
+          ...createChoreoUniforms(),
         },
         vertexShader: STARDUST_VERTEX_SHADER,
         fragmentShader: STARDUST_ADDITIVE_FRAGMENT_SHADER,
@@ -1935,8 +2274,8 @@ function StardustSculptedBody({
           uTwinkleAmp: { value: 0.36 },
           uAudioBoost: { value: 0 },
           uBloom: { value: 0 },
-          uBloomLumBoost: { value: 1.2 },
-          uSwayAmp: { value: 0.02 },
+          uBloomLumBoost: { value: 1.18 },
+          uGalaxyScaleXZ: { value: 1.0 },
           uCoreSharpness: { value: 7.2 },
           uGlowSoftness: { value: 2.5 },
           uHaloWeight: { value: 0.34 },
@@ -1945,7 +2284,7 @@ function StardustSculptedBody({
           uDirectSrgb: { value: useBloomComposer ? 0.0 : 1.0 },
           uSrgbGain: { value: 0.76 },
         },
-        vertexShader: STARDUST_VERTEX_SHADER,
+        vertexShader: STARDUST_DRIFT_VERTEX_SHADER,
         fragmentShader: STARDUST_ADDITIVE_FRAGMENT_SHADER,
         transparent: true,
         depthWrite: false,
@@ -1968,76 +2307,13 @@ function StardustSculptedBody({
     };
   }, [depthVeilMat, coreMistMat, rootDepositMat, velvetCoreMat, innerBoughsMat, outerSparkleMat, highlightMat, driftMat]);
 
-  const updateOrbitalLayer = (
-    pts: THREE.Points | null,
-    buf: StardustTreeBuffers,
-    ease: number,
-    transitArc: number,
-    time: number
-  ) => {
-    if (!pts) return;
-    const attr = pts.geometry.attributes.position as THREE.BufferAttribute;
-    const arr = attr.array as Float32Array;
-    if (ease <= 0.0005) {
-      if (pts.userData.wasBloomed) {
-        arr.set(buf.treePos);
-        attr.needsUpdate = true;
-        pts.userData.wasBloomed = false;
-      }
-      return;
-    }
-
-    pts.userData.wasBloomed = true;
-    const {
-      count,
-      treePos,
-      orbitRadius,
-      orbitAngle0,
-      orbitSpeed,
-      orbitBandY,
-      orbitTiltSin,
-      orbitTiltCos,
-      swirlSign,
-      phases,
-    } = buf;
-    for (let i = 0; i < count; i++) {
-      const idx = i * 3;
-      const tx = treePos[idx];
-      const ty = treePos[idx + 1];
-      const tz = treePos[idx + 2];
-
-      const ang = orbitAngle0[i] + time * orbitSpeed[i] * swirlSign[i];
-      const r = orbitRadius[i];
-      const rawX = Math.cos(ang) * r;
-      const rawZ = Math.sin(ang) * r;
-      const rawY = orbitBandY[i] + Math.sin(time * 0.65 + phases[i]) * 0.25;
-
-      const ox = rawX;
-      const oy = rawY * orbitTiltCos[i] - rawZ * orbitTiltSin[i];
-      const oz = rawY * orbitTiltSin[i] + rawZ * orbitTiltCos[i];
-
-      const bx = tx + (ox - tx) * ease;
-      const by = ty + (oy - ty) * ease;
-      const bz = tz + (oz - tz) * ease;
-
-      const swirl = transitArc * 0.92 * swirlSign[i];
-      const cs = Math.cos(swirl);
-      const sn = Math.sin(swirl);
-      arr[idx] = bx * cs - bz * sn;
-      arr[idx + 1] = by;
-      arr[idx + 2] = bx * sn + bz * cs;
-    }
-    attr.needsUpdate = true;
-  };
-
   useFrame((state, rawDelta) => {
     const delta = Math.min(rawDelta, 0.05);
     const time = freezeTime !== null ? freezeTime : state.clock.getElapsedTime();
     const audioLevel = audioMetricsRef.current.level;
     const bass = audioMetricsRef.current.bassEnergy;
-    const p = bloomProgressRef.current;
-    const ease = p * p * (3 - 2 * p);
-    const transitArc = Math.sin(ease * Math.PI);
+    const choreo = bloomChoreoRef.current;
+    const galaxySpin = galaxySpinRef.current;
 
     const pr = gl.getPixelRatio();
     const fovRad =
@@ -2048,66 +2324,123 @@ function StardustSculptedBody({
     const isPortraitViewport = viewportSize.width / Math.max(1, viewportSize.height) < 0.85;
     // Matched pixel footprint across Desktop & Mobile so 40k particles feel equally lush on both!
     const pointScale = focalPixels * (isPortraitViewport ? 0.47 : 0.40);
+    // Independent Mobile portrait composition: taller vertical spread + steeper diagonal sweep for 9:16 immersion!
+    const galaxyScaleXZ = isPortraitViewport ? 0.78 : 1.0;
+    const galaxyScaleY = isPortraitViewport ? 1.52 : 1.0;
+    const galaxyRollBoost = isPortraitViewport ? 0.22 : 0.0;
+    const galaxyCenterYOff = isPortraitViewport ? 0.45 : 0.0;
 
     depthVeilMat.uniforms.uTime.value = time;
     depthVeilMat.uniforms.uPointScale.value = pointScale;
-    depthVeilMat.uniforms.uBloom.value = ease;
+    depthVeilMat.uniforms.uBloom.value = choreo.wDeconstruct;
+    depthVeilMat.uniforms.uAwaken.value = choreo.wAwaken;
+    depthVeilMat.uniforms.uAwakenWaveH.value = choreo.awakenWaveH;
+    depthVeilMat.uniforms.uDeconstruct.value = choreo.wDeconstruct;
+    depthVeilMat.uniforms.uGalaxy.value = choreo.wGalaxy;
+    depthVeilMat.uniforms.uReturnCue.value = choreo.returnCue * Math.sin(choreo.u * Math.PI);
+    depthVeilMat.uniforms.uGalaxySpin.value = galaxySpin;
+    depthVeilMat.uniforms.uGalaxyScaleXZ.value = galaxyScaleXZ;
+    depthVeilMat.uniforms.uGalaxyScaleY.value = galaxyScaleY;
+    depthVeilMat.uniforms.uGalaxyRollBoost.value = galaxyRollBoost;
+    depthVeilMat.uniforms.uGalaxyCenterYOff.value = galaxyCenterYOff;
     depthVeilMat.uniforms.uDirectSrgb.value = useBloomComposer ? 0.0 : 1.0;
-    if (depthVeilRef.current) depthVeilRef.current.visible = ease < 0.52;
+    if (depthVeilRef.current) depthVeilRef.current.visible = choreo.wDeconstruct < 0.48;
 
-    for (const mat of [coreMistMat, rootDepositMat, velvetCoreMat, innerBoughsMat, outerSparkleMat, highlightMat, driftMat]) {
+    const returnEnv = choreo.returnCue * Math.sin(choreo.u * Math.PI);
+    for (const mat of [coreMistMat, rootDepositMat, velvetCoreMat, innerBoughsMat, outerSparkleMat, highlightMat]) {
       mat.uniforms.uTime.value = time;
       mat.uniforms.uPointScale.value = pointScale;
       mat.uniforms.uAudioBoost.value = audioLevel + bass * 0.45;
-      mat.uniforms.uBloom.value = ease;
+      mat.uniforms.uBloom.value = choreo.wDeconstruct;
+      mat.uniforms.uAwaken.value = choreo.wAwaken;
+      mat.uniforms.uAwakenWaveH.value = choreo.awakenWaveH;
+      mat.uniforms.uDeconstruct.value = choreo.wDeconstruct;
+      mat.uniforms.uGalaxy.value = choreo.wGalaxy;
+      mat.uniforms.uReturnCue.value = returnEnv;
+      mat.uniforms.uGalaxySpin.value = galaxySpin;
+      mat.uniforms.uGalaxyScaleXZ.value = galaxyScaleXZ;
+      mat.uniforms.uGalaxyScaleY.value = galaxyScaleY;
+      mat.uniforms.uGalaxyRollBoost.value = galaxyRollBoost;
+      mat.uniforms.uGalaxyCenterYOff.value = galaxyCenterYOff;
       mat.uniforms.uDirectSrgb.value = useBloomComposer ? 0.0 : 1.0;
     }
 
-    updateOrbitalLayer(coreMistRef.current, coreMistData, ease, transitArc, time);
-    updateOrbitalLayer(rootDepositRef.current, rootDepositData, ease, transitArc, time);
-    updateOrbitalLayer(velvetCoreRef.current, velvetCoreData, ease, transitArc, time);
-    updateOrbitalLayer(innerBoughsRef.current, innerBoughData, ease, transitArc, time);
-    updateOrbitalLayer(outerSparkleRef.current, outerSparkleData, ease, transitArc, time);
-    updateOrbitalLayer(highlightRef.current, highlightData, ease, transitArc, time);
+    driftMat.uniforms.uTime.value = time;
+    driftMat.uniforms.uPointScale.value = pointScale;
+    driftMat.uniforms.uAudioBoost.value = audioLevel + bass * 0.45;
+    driftMat.uniforms.uBloom.value = choreo.wGalaxy;
+    driftMat.uniforms.uGalaxyScaleXZ.value = galaxyScaleXZ;
+    driftMat.uniforms.uDirectSrgb.value = useBloomComposer ? 0.0 : 1.0;
 
-    if (driftRef.current) {
-      const attr = driftRef.current.geometry.attributes.position as THREE.BufferAttribute;
-      const arr = attr.array as Float32Array;
-      const { count, baseR, baseAngle, baseH, riseSpeed, driftSpeed, phases } = driftData;
-      const expand = 1.0 + ease * 1.45;
-      for (let i = 0; i < count; i++) {
-        const idx = i * 3;
-        const h = 0.12 + ((baseH[i] - 0.12 + time * riseSpeed[i]) % 0.82);
-        const ang = baseAngle[i] + time * driftSpeed[i];
-        const r = baseR[i] * THREE.MathUtils.lerp(1.0, 0.58, h * 0.65) * expand;
-        arr[idx] = Math.cos(ang) * r;
-        arr[idx + 1] = TREE_BOTTOM_Y + 0.18 + h * TREE_HEIGHT + Math.sin(time * 0.9 + phases[i]) * 0.10;
-        arr[idx + 2] = Math.sin(ang) * r;
-      }
-      attr.needsUpdate = true;
-    }
+    // 8-Point Celestial Starburst: Stage 1 awakening flare -> Stage 2 lift -> Stage 3/4 razor-sharp 8-point heart -> Stage 5 return
+    projectCameraGalaxyToTreeLocal(
+      0,
+      0,
+      0,
+      tmpGalaxyCenterLocal,
+      galaxyScaleXZ,
+      galaxyRollBoost,
+      galaxyCenterYOff
+    );
+    const targetStarX = THREE.MathUtils.lerp(0, tmpGalaxyCenterLocal.x, choreo.starCenterT);
+    const targetStarY =
+      THREE.MathUtils.lerp(TREE_TOP_Y + 0.28, tmpGalaxyCenterLocal.y, choreo.starCenterT) + choreo.starLiftY;
+    const targetStarZ = THREE.MathUtils.lerp(0, tmpGalaxyCenterLocal.z, choreo.starCenterT);
+    const breathWave = Math.sin(time * 1.55);
 
-    // Restored V3 radiant 8-Point Celestial Starburst seated seamlessly on V4's tapered spire
-    const targetStarY = THREE.MathUtils.lerp(TREE_TOP_Y + 0.28, 0.35, ease);
     if (starCoreRef.current) {
-      if (freezeTime !== null) {
-        starCoreRef.current.rotation.y = freezeTime * 0.65;
-        starCoreRef.current.position.y = targetStarY;
+      if (freezeTime !== null || choreo.stageOverride !== null) {
+        starCoreRef.current.rotation.y = time * 0.65;
+        starCoreRef.current.position.set(targetStarX, targetStarY, targetStarZ);
       } else {
         starCoreRef.current.rotation.y += delta * 0.65;
-        starCoreRef.current.position.y += (targetStarY - starCoreRef.current.position.y) * Math.min(1, delta * 4.5);
+        const starLerp = Math.min(1, delta * 7.5);
+        starCoreRef.current.position.x += (targetStarX - starCoreRef.current.position.x) * starLerp;
+        starCoreRef.current.position.y += (targetStarY - starCoreRef.current.position.y) * starLerp;
+        starCoreRef.current.position.z += (targetStarZ - starCoreRef.current.position.z) * starLerp;
       }
-      const s = (0.94 + Math.sin(time * 2.2) * 0.06 + bass * 0.16) * (1 - ease * 0.1);
+      const awakenBoost = 1.0 + choreo.wAwaken * 0.22;
+      // Keep 3D octahedron gem compact & below HDR bloom blowout threshold in Galaxy so 8 sharp points shine cleanly!
+      const galaxyPresence = THREE.MathUtils.lerp(1.0, 0.56 + 0.05 * breathWave, choreo.wGalaxy);
+      const s = (0.94 + Math.sin(time * 2.2) * 0.06 + bass * 0.16) * awakenBoost * galaxyPresence;
       starCoreRef.current.scale.setScalar(s);
+      if (starCoreMatRef.current) {
+        const quietEmissive = useBloomComposer ? 2.35 : 1.68;
+        starCoreMatRef.current.emissiveIntensity = THREE.MathUtils.lerp(quietEmissive, 0.88, choreo.wGalaxy);
+      }
     }
+    const curStarPos = starCoreRef.current?.position;
+    const sx = curStarPos ? curStarPos.x : targetStarX;
+    const sy = curStarPos ? curStarPos.y : targetStarY;
+    const sz = curStarPos ? curStarPos.z : targetStarZ;
+
     if (starFlareRef.current) {
-      starFlareRef.current.position.y = starCoreRef.current ? starCoreRef.current.position.y : targetStarY;
-      const flareScale = (5.35 + 0.30 * Math.sin(time * 2.1) + bass * 0.50) * (1 - ease * 0.16);
+      starFlareRef.current.position.set(sx, sy, sz);
+      const awakenFlare = 1.0 + choreo.wAwaken * 0.26;
+      const flareScale = (5.35 + 0.30 * Math.sin(time * 2.1) + bass * 0.50) * awakenFlare;
       starFlareRef.current.scale.setScalar(flareScale);
+      if (starFlareMatRef.current) {
+        // Complete clean handoff from V6-B tree topper flare -> sculpted 8-point Bethlehem star (zero round white orb!)
+        starFlareMatRef.current.opacity = THREE.MathUtils.lerp(
+          0.95,
+          0.0,
+          THREE.MathUtils.smoothstep(choreo.wGalaxy, 0.04, 0.62)
+        );
+      }
+    }
+    if (galaxyStarFlareRef.current && galaxyStarMatRef.current) {
+      const galStarOp = THREE.MathUtils.smoothstep(choreo.wGalaxy, 0.04, 0.78);
+      galaxyStarFlareRef.current.visible = galStarOp > 0.004;
+      galaxyStarFlareRef.current.position.set(sx, sy, sz);
+      const baseGalSize = isPortraitViewport ? 5.8 : 7.2;
+      const breathScale = 1.0 + 0.075 * breathWave + bass * 0.12;
+      galaxyStarFlareRef.current.scale.setScalar(baseGalSize * THREE.MathUtils.lerp(0.68, 1.0, galStarOp) * breathScale);
+      galaxyStarMatRef.current.opacity = galStarOp * (0.94 + 0.06 * (0.5 + 0.5 * breathWave));
     }
     if (starLightRef.current) {
-      starLightRef.current.position.y = (starCoreRef.current ? starCoreRef.current.position.y : targetStarY) + 0.15;
-      starLightRef.current.intensity = 9.8 + Math.sin(time * 2.3) * 1.5 + bass * 5.5;
+      starLightRef.current.position.set(sx, sy + 0.15, sz);
+      starLightRef.current.intensity =
+        (9.8 + Math.sin(time * 2.3) * 1.5 + bass * 5.5) * (1.0 + choreo.wAwaken * 0.35 + choreo.wGalaxy * 0.28);
     }
   });
 
@@ -2125,6 +2458,7 @@ function StardustSculptedBody({
       {/* Restored V3 Radiant Pearl-Champagne Star Core */}
       <mesh ref={starCoreRef} position={[0, TREE_TOP_Y + 0.28, 0]} geometry={starCoreGeo} renderOrder={4}>
         <meshStandardMaterial
+          ref={starCoreMatRef}
           color="#fffdf6"
           emissive={starColor}
           emissiveIntensity={useBloomComposer ? 2.35 : 1.68}
@@ -2137,6 +2471,7 @@ function StardustSculptedBody({
       {/* Restored V3 Radiant 8-Point Celestial Starburst Flare */}
       <sprite ref={starFlareRef} position={[0, TREE_TOP_Y + 0.28, 0]} scale={5.35} renderOrder={7}>
         <spriteMaterial
+          ref={starFlareMatRef}
           map={starFlareTex}
           color="#fff9ea"
           transparent
@@ -2147,10 +2482,32 @@ function StardustSculptedBody({
         />
       </sprite>
 
+      {/* Bloom-Exclusive Sculpted 8-Point Bethlehem Star Centerpiece (0 opacity in Quiet -> zero V6-B regression!) */}
+      <sprite
+        ref={galaxyStarFlareRef}
+        position={[0, TREE_TOP_Y + 0.28, 0]}
+        scale={7.3}
+        visible={false}
+        renderOrder={8}
+      >
+        <spriteMaterial
+          ref={galaxyStarMatRef}
+          map={galaxyStarFlareTex}
+          color="#fff6dc"
+          transparent
+          opacity={0}
+          depthWrite={false}
+          depthTest
+          blending={THREE.AdditiveBlending}
+        />
+      </sprite>
+
       {/* Layer 0: Sky-Zone Warm Bronze Optical Core Veil (suppresses mountain/pine bleed-through) */}
       <points ref={depthVeilRef} material={depthVeilMat} renderOrder={4} frustumCulled={false}>
         <bufferGeometry>
           <bufferAttribute attach="attributes-position" args={[depthVeilData.positions, 3]} />
+          <bufferAttribute attach="attributes-aOrbitVec" args={[depthVeilData.orbitVec, 4]} />
+          <bufferAttribute attach="attributes-aOrbitMeta" args={[depthVeilData.orbitMeta, 4]} />
           <bufferAttribute attach="attributes-aSize" args={[depthVeilData.sizes, 1]} />
           <bufferAttribute attach="attributes-aColor" args={[depthVeilData.colors, 3]} />
           <bufferAttribute attach="attributes-aPhase" args={[depthVeilData.phases, 1]} />
@@ -2164,6 +2521,8 @@ function StardustSculptedBody({
       <points ref={coreMistRef} material={coreMistMat} renderOrder={4} frustumCulled={false}>
         <bufferGeometry>
           <bufferAttribute attach="attributes-position" args={[coreMistData.positions, 3]} />
+          <bufferAttribute attach="attributes-aOrbitVec" args={[coreMistData.orbitVec, 4]} />
+          <bufferAttribute attach="attributes-aOrbitMeta" args={[coreMistData.orbitMeta, 4]} />
           <bufferAttribute attach="attributes-aSize" args={[coreMistData.sizes, 1]} />
           <bufferAttribute attach="attributes-aColor" args={[coreMistData.colors, 3]} />
           <bufferAttribute attach="attributes-aPhase" args={[coreMistData.phases, 1]} />
@@ -2184,6 +2543,8 @@ function StardustSculptedBody({
         >
           <bufferGeometry>
             <bufferAttribute attach="attributes-position" args={[rootDepositData.positions, 3]} />
+            <bufferAttribute attach="attributes-aOrbitVec" args={[rootDepositData.orbitVec, 4]} />
+            <bufferAttribute attach="attributes-aOrbitMeta" args={[rootDepositData.orbitMeta, 4]} />
             <bufferAttribute attach="attributes-aSize" args={[rootDepositData.sizes, 1]} />
             <bufferAttribute attach="attributes-aColor" args={[rootDepositData.colors, 3]} />
             <bufferAttribute attach="attributes-aPhase" args={[rootDepositData.phases, 1]} />
@@ -2204,6 +2565,8 @@ function StardustSculptedBody({
       >
         <bufferGeometry>
           <bufferAttribute attach="attributes-position" args={[velvetCoreData.positions, 3]} />
+          <bufferAttribute attach="attributes-aOrbitVec" args={[velvetCoreData.orbitVec, 4]} />
+          <bufferAttribute attach="attributes-aOrbitMeta" args={[velvetCoreData.orbitMeta, 4]} />
           <bufferAttribute attach="attributes-aSize" args={[velvetCoreData.sizes, 1]} />
           <bufferAttribute attach="attributes-aColor" args={[velvetCoreData.colors, 3]} />
           <bufferAttribute attach="attributes-aPhase" args={[velvetCoreData.phases, 1]} />
@@ -2223,6 +2586,8 @@ function StardustSculptedBody({
       >
         <bufferGeometry>
           <bufferAttribute attach="attributes-position" args={[innerBoughData.positions, 3]} />
+          <bufferAttribute attach="attributes-aOrbitVec" args={[innerBoughData.orbitVec, 4]} />
+          <bufferAttribute attach="attributes-aOrbitMeta" args={[innerBoughData.orbitMeta, 4]} />
           <bufferAttribute attach="attributes-aSize" args={[innerBoughData.sizes, 1]} />
           <bufferAttribute attach="attributes-aColor" args={[innerBoughData.colors, 3]} />
           <bufferAttribute attach="attributes-aPhase" args={[innerBoughData.phases, 1]} />
@@ -2242,6 +2607,8 @@ function StardustSculptedBody({
       >
         <bufferGeometry>
           <bufferAttribute attach="attributes-position" args={[outerSparkleData.positions, 3]} />
+          <bufferAttribute attach="attributes-aOrbitVec" args={[outerSparkleData.orbitVec, 4]} />
+          <bufferAttribute attach="attributes-aOrbitMeta" args={[outerSparkleData.orbitMeta, 4]} />
           <bufferAttribute attach="attributes-aSize" args={[outerSparkleData.sizes, 1]} />
           <bufferAttribute attach="attributes-aColor" args={[outerSparkleData.colors, 3]} />
           <bufferAttribute attach="attributes-aPhase" args={[outerSparkleData.phases, 1]} />
@@ -2261,6 +2628,8 @@ function StardustSculptedBody({
       >
         <bufferGeometry>
           <bufferAttribute attach="attributes-position" args={[highlightData.positions, 3]} />
+          <bufferAttribute attach="attributes-aOrbitVec" args={[highlightData.orbitVec, 4]} />
+          <bufferAttribute attach="attributes-aOrbitMeta" args={[highlightData.orbitMeta, 4]} />
           <bufferAttribute attach="attributes-aSize" args={[highlightData.sizes, 1]} />
           <bufferAttribute attach="attributes-aColor" args={[highlightData.colors, 3]} />
           <bufferAttribute attach="attributes-aPhase" args={[highlightData.phases, 1]} />
@@ -2270,10 +2639,12 @@ function StardustSculptedBody({
         </bufferGeometry>
       </points>
 
-      {/* Layer D: Tightly Contained Ambient Aura Whisper */}
+      {/* Layer D: Tightly Contained Ambient Aura Whisper (100% GPU Vertex Shader) */}
       <points ref={driftRef} material={driftMat} renderOrder={7} frustumCulled={false}>
         <bufferGeometry>
           <bufferAttribute attach="attributes-position" args={[driftData.positions, 3]} />
+          <bufferAttribute attach="attributes-aDriftMeta" args={[driftData.driftMeta, 4]} />
+          <bufferAttribute attach="attributes-aDriftSpeed" args={[driftData.driftSpeed, 1]} />
           <bufferAttribute attach="attributes-aSize" args={[driftData.sizes, 1]} />
           <bufferAttribute attach="attributes-aColor" args={[driftData.colors, 3]} />
           <bufferAttribute attach="attributes-aPhase" args={[driftData.phases, 1]} />
@@ -2361,12 +2732,23 @@ function buildRibbonStrands(profile: StardustV6Profile): RibbonStrandConfig[] {
 
 function buildGossamerRibbonGeometry(
   strand: RibbonStrandConfig,
+  strandIndex: number,
   calibration: OutdoorV2TreeCalibration,
   segs = 180
 ): THREE.BufferGeometry {
   const positions: number[] = [];
+  const galaxyPolar: number[] = []; // vec4: r, angle0, speed, bandY
+  const ribbonEdge: number[] = [];  // vec3: halfW, edgeSign (-1/+1), heightNorm
   const uvs: number[] = [];
   const indices: number[] = [];
+
+  // Target 3D tilted galaxy main-vein parameters aligned directly with the 3 contracted spiral stardust arms
+  const veinConfigs = [
+    { r0: 1.52, r1: 7.65, turns: 1.58, phase: 0.28, speed: 0.14, waveAmp: 0.40, yBias: -0.06 },
+    { r0: 1.62, r1: 6.95, turns: 1.52, phase: 2.38, speed: 0.155, waveAmp: 0.44, yBias: 0.12 },
+    { r0: 1.42, r1: 5.85, turns: 1.42, phase: 4.47, speed: 0.18, waveAmp: 0.32, yBias: 0.04 },
+  ];
+  const vc = veinConfigs[strandIndex % veinConfigs.length];
 
   for (let i = 0; i <= segs; i++) {
     const u = i / segs;
@@ -2390,6 +2772,19 @@ function buildGossamerRibbonGeometry(
     const nz = Math.sin(theta) * halfW * 0.30;
     positions.push(cx - nx, y - halfW, cz - nz);
     positions.push(cx + nx, y + halfW, cz + nz);
+
+    // Sweeping spiral galaxy main vein polar target (smooth u=0 inner -> u=1 outer or reverse)
+    const galU = 1.0 - u; // apex u=1 flows to inner galaxy heart, base u=0 sweeps to outer arm!
+    const galR = THREE.MathUtils.lerp(vc.r0, vc.r1, Math.pow(galU, 0.90));
+    const galAng0 = vc.phase + galU * vc.turns * Math.PI * 2;
+    const galBandY = vc.yBias + Math.sin(galU * Math.PI * 2.4 + strandIndex * 1.4) * vc.waveAmp;
+    const galHalfW = THREE.MathUtils.lerp(0.11, 0.24, Math.sin(u * Math.PI));
+
+    galaxyPolar.push(galR, galAng0, vc.speed, galBandY);
+    galaxyPolar.push(galR, galAng0, vc.speed, galBandY);
+    ribbonEdge.push(galHalfW, -1.0, hNorm);
+    ribbonEdge.push(galHalfW, 1.0, hNorm);
+
     uvs.push(u, 0);
     uvs.push(u, 1);
 
@@ -2404,6 +2799,8 @@ function buildGossamerRibbonGeometry(
 
   const geo = new THREE.BufferGeometry();
   geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+  geo.setAttribute('aGalaxyPolar', new THREE.Float32BufferAttribute(galaxyPolar, 4));
+  geo.setAttribute('aRibbonEdge', new THREE.Float32BufferAttribute(ribbonEdge, 3));
   geo.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
   geo.setIndex(indices);
   return geo;
@@ -2413,7 +2810,8 @@ interface StardustLightStreamsProps {
   calibration: OutdoorV2TreeCalibration;
   profile: StardustV6Profile;
   freezeTime: number | null;
-  bloomProgressRef: MutableRefObject<number>;
+  bloomChoreoRef: MutableRefObject<OutdoorBloomChoreographyState>;
+  galaxySpinRef: MutableRefObject<number>;
   audioMetricsRef: MutableRefObject<AudioMetrics>;
   colors: [string, string, string];
   flowSpeed: number;
@@ -2424,7 +2822,8 @@ function StardustLightStreams({
   calibration,
   profile,
   freezeTime,
-  bloomProgressRef,
+  bloomChoreoRef,
+  galaxySpinRef,
   audioMetricsRef,
   colors,
   flowSpeed,
@@ -2437,7 +2836,7 @@ function StardustLightStreams({
   const ribbons = useMemo(() => buildRibbonStrands(profile), [profile]);
 
   const streamGeos = useMemo(
-    () => ribbons.map((st) => buildGossamerRibbonGeometry(st, calibration, 180)),
+    () => ribbons.map((st, sIdx) => buildGossamerRibbonGeometry(st, sIdx, calibration, 180)),
     [ribbons, calibration]
   );
 
@@ -2454,6 +2853,15 @@ function StardustLightStreams({
           uTime: { value: 0 },
           uColor: { value: baseCol },
           uBloom: { value: 0 },
+          uAwaken: { value: 0 },
+          uAwakenWaveH: { value: 1 },
+          uRibbonGalaxyT: { value: 0 },
+          uReturnCue: { value: 0 },
+          uGalaxySpin: { value: 0 },
+          uGalaxyScaleXZ: { value: 1 },
+          uGalaxyScaleY: { value: 1 },
+          uGalaxyRollBoost: { value: 0 },
+          uGalaxyCenterYOff: { value: 0 },
           uGapFreq: { value: st.gapFreq },
           uSeed: { value: sIdx * 2.15 + 0.5 },
           uLumScale: { value: st.lumScale },
@@ -2467,14 +2875,74 @@ function StardustLightStreams({
         depthTest: true,
         blending: THREE.AdditiveBlending,
         vertexShader: /* glsl */ `
+          attribute vec4 aGalaxyPolar; // r, ang0, speed, bandY
+          attribute vec3 aRibbonEdge;  // galHalfW, edgeSign, heightNorm
+
+          uniform float uTime;
+          uniform float uRibbonGalaxyT;
+          uniform float uReturnCue;
+          uniform float uGalaxySpin;
+          uniform float uGalaxyScaleXZ;
+          uniform float uGalaxyScaleY;
+          uniform float uGalaxyRollBoost;
+          uniform float uGalaxyCenterYOff;
+
           varying vec2 vUv;
           varying vec3 vWorldPos;
           varying vec3 vAxisPos;
+          varying float vHeightNorm;
+
+          vec3 projectGalaxyToLocal(vec3 g) {
+            float roll = 0.245 + uGalaxyRollBoost;
+            float cosR = cos(roll);
+            float sinR = sin(roll);
+            const float COS_P = 0.930508;
+            const float SIN_P = 0.366273;
+            const float INV_SQRT2 = 0.70710678;
+
+            float x1 = g.x * cosR - g.y * sinR - 0.52 * uGalaxyScaleXZ;
+            float y1 = g.x * sinR + g.y * cosR;
+            float y2 = y1 * COS_P - g.z * SIN_P;
+            float z2 = y1 * SIN_P + g.z * COS_P;
+            return vec3(INV_SQRT2 * (x1 + z2), y2 + 0.18 + uGalaxyCenterYOff, INV_SQRT2 * (-x1 + z2));
+          }
+
           void main() {
             vUv = uv;
-            vec4 wp = modelMatrix * vec4(position, 1.0);
+            vHeightNorm = aRibbonEdge.z;
+
+            vec3 pos = position;
+            if (uRibbonGalaxyT > 0.0001) {
+              float ang = aGalaxyPolar.y + uTime * aGalaxyPolar.z + uGalaxySpin;
+              float r = aGalaxyPolar.x * (1.0 + 0.042 * sin(ang * 2.0 - uTime * 0.30));
+              float gx = cos(ang) * r * uGalaxyScaleXZ * 1.16;
+              float gz = sin(ang) * r * uGalaxyScaleXZ * 0.86;
+              float tidal = sin(ang * 2.0 - uTime * 0.40) * 0.34;
+              float gy = (aGalaxyPolar.w + tidal) * uGalaxyScaleY;
+
+              // Ribbon edge ribbon width aligned vertically + subtly radially in galaxy plane
+              float hw = aRibbonEdge.x * aRibbonEdge.y;
+              vec3 gPt = vec3(gx + cos(ang) * hw * 0.35, gy + hw, gz + sin(ang) * hw * 0.35);
+              vec3 galPos = projectGalaxyToLocal(gPt);
+
+              // Smooth staggered flow along ribbon length so outer coils peel smoothly into galaxy veins
+              float segDelay = mix((1.0 - uv.x) * 0.22, uv.x * 0.22, uReturnCue);
+              float tSeg = smoothstep(segDelay, min(1.0, segDelay + 0.78), uRibbonGalaxyT);
+              vec3 blended = mix(position, galPos, tSeg);
+              float arcSin = sin(tSeg * 3.14159265);
+              float twist = arcSin * 1.05 * mix(1.0, -0.78, uReturnCue);
+              float cs = cos(twist);
+              float sn = sin(twist);
+              pos = vec3(
+                blended.x * cs - blended.z * sn,
+                max(-6.45, blended.y + arcSin * 0.35),
+                blended.x * sn + blended.z * cs
+              );
+            }
+
+            vec4 wp = modelMatrix * vec4(pos, 1.0);
             vWorldPos = wp.xyz;
-            vAxisPos = (modelMatrix * vec4(0.0, position.y, 0.0, 1.0)).xyz;
+            vAxisPos = (modelMatrix * vec4(0.0, pos.y, 0.0, 1.0)).xyz;
             gl_Position = projectionMatrix * viewMatrix * wp;
           }
         `,
@@ -2482,6 +2950,9 @@ function StardustLightStreams({
           uniform float uTime;
           uniform vec3 uColor;
           uniform float uBloom;
+          uniform float uAwaken;
+          uniform float uAwakenWaveH;
+          uniform float uRibbonGalaxyT;
           uniform float uGapFreq;
           uniform float uSeed;
           uniform float uLumScale;
@@ -2492,41 +2963,58 @@ function StardustLightStreams({
           varying vec2 vUv;
           varying vec3 vWorldPos;
           varying vec3 vAxisPos;
+          varying float vHeightNorm;
 
           void main() {
             float u = vUv.x;
             float v = abs(vUv.y - 0.5) * 2.0;
 
-            // Luminous sparkling champagne-ivory silk ribbon (lively V3 fluidity hugging V4 contour!)
-            float softCore = exp(-v * v * 4.4) * 0.68;
-            float veil = exp(-v * v * 1.50) * 0.38;
+            // Luminous sparkling champagne-ivory silk ribbon -> gossamer stardust galaxy main vein
+            float coreExp = mix(4.4, 3.2, uRibbonGalaxyT);
+            float softCore = exp(-v * v * coreExp) * mix(0.68, 0.44, uRibbonGalaxyT);
+            float veil = exp(-v * v * mix(1.50, 1.35, uRibbonGalaxyT)) * mix(0.38, 0.46, uRibbonGalaxyT);
             float grain = 0.74 + 0.26 * sin(u * 150.0 - uTime * uFlowSpeed * 3.4 + v * 6.0);
-            float crossMask = (softCore + veil) * smoothstep(1.0, 0.22, v) * grain;
+            float crossMask = (softCore + veil) * smoothstep(1.0, 0.16, v) * grain;
 
             float gapWave = sin(u * 3.14159 * uGapFreq + uSeed) * 0.64
                           + cos(u * 3.14159 * (uGapFreq * 1.7) - uSeed * 0.8) * 0.36;
-            float continuity = smoothstep(-0.38, 0.20, gapWave);
+            float continuity = mix(smoothstep(-0.38, 0.20, gapWave), 0.18 + 0.82 * smoothstep(-0.42, 0.42, gapWave), uRibbonGalaxyT);
 
-            // Graceful fade-in/out + organic broken emergence near base (prevents a complete hovering ring!)
+            // Graceful fade-in/out + organic broken emergence near base in tree mode; smooth feathered veins in galaxy
             float baseBreak = mix(
               smoothstep(-0.08, 0.56, sin(u * 18.0 + uSeed * 1.9) * 0.58 + cos(u * 29.0 - uSeed) * 0.42),
               1.0,
               smoothstep(0.06, 0.30, u)
             );
-            float ends = smoothstep(0.0, uEntryFade, u) * baseBreak * (1.0 - smoothstep(0.86, 1.0, u));
-            float upperAiry = mix(0.98, 0.66, pow(u, 1.0));
+            float treeEnds = smoothstep(0.0, uEntryFade, u) * baseBreak * (1.0 - smoothstep(0.86, 1.0, u));
+            float galaxyEnds = smoothstep(0.0, 0.14, u) * (1.0 - smoothstep(0.84, 1.0, u));
+            float ends = mix(treeEnds, galaxyEnds, uRibbonGalaxyT);
+            float upperAiry = mix(mix(0.98, 0.66, pow(u, 1.0)), 0.88, uRibbonGalaxyT);
 
             vec3 outward = normalize(vWorldPos - vAxisPos + vec3(0.0001));
             vec3 toCam = normalize(cameraPosition - vWorldPos);
-            float wrapDepth = mix(0.20, 1.0, smoothstep(-0.34, 0.46, dot(outward, toCam)));
+            float wrapDepth = mix(
+              mix(0.20, 1.0, smoothstep(-0.34, 0.46, dot(outward, toCam))),
+              mix(0.46, 1.0, smoothstep(-0.50, 0.55, dot(outward, toCam))),
+              uRibbonGalaxyT
+            );
+
+            // Stage 1 descending golden awakening energy wave (flows top -> bottom along ribbon!)
+            float awakenWave = exp(-pow(vHeightNorm - uAwakenWaveH, 2.0) * 16.0) * uAwaken;
+            float awakenTail = smoothstep(uAwakenWaveH - 0.08, uAwakenWaveH + 0.26, vHeightNorm) *
+                               (1.0 - smoothstep(uAwakenWaveH + 0.26, uAwakenWaveH + 0.58, vHeightNorm)) *
+                               uAwaken * 0.35;
+            float awakenBoost = awakenWave + awakenTail;
 
             float travel = 0.64 + 0.36 * (0.5 + 0.5 * sin(uTime * uFlowSpeed - u * 10.2 + uSeed));
-            float quietVis = 1.0 - smoothstep(0.04, 0.42, uBloom);
-
-            float alpha = crossMask * continuity * ends * upperAiry * wrapDepth * quietVis * 0.80;
+            float veinFlow = 0.70 + 0.30 * sin(uTime * 1.85 - u * 15.0 + uSeed * 1.7);
+            float mobileVeinLift = mix(1.0, 1.48, uDirectSrgb * uRibbonGalaxyT);
+            float baseOpacity = mix(0.80, 0.44 * veinFlow * mobileVeinLift, uRibbonGalaxyT);
+            float alpha = crossMask * continuity * ends * upperAiry * wrapDepth * baseOpacity * (1.0 + awakenBoost * 0.65);
             if (alpha < 0.004) discard;
 
-            vec3 col = uColor * uLumScale * travel * (0.90 + 0.60 * softCore);
+            vec3 galaxyWarmCol = mix(vec3(1.0), vec3(1.12, 0.96, 0.72), uRibbonGalaxyT);
+            vec3 col = uColor * galaxyWarmCol * uLumScale * travel * (0.90 + 0.60 * softCore) * (1.0 + awakenBoost * 1.05);
             if (uDirectSrgb > 0.5) {
               vec3 c = col * vec3(1.06, 0.97, 0.82);
               float lum = max(dot(c, vec3(0.2126, 0.7152, 0.0722)), 0.0001);
@@ -2560,10 +3048,17 @@ function StardustLightStreams({
     const cWarm = new THREE.Color('#ffe29c');
     const tmp = new THREE.Color();
 
+    const veinConfigs = [
+      { r0: 1.52, r1: 7.65, turns: 1.58, phase: 0.28, speed: 0.14, waveAmp: 0.40, yBias: -0.06 },
+      { r0: 1.62, r1: 6.95, turns: 1.52, phase: 2.38, speed: 0.155, waveAmp: 0.44, yBias: 0.12 },
+      { r0: 1.42, r1: 5.85, turns: 1.42, phase: 4.47, speed: 0.18, waveAmp: 0.32, yBias: 0.04 },
+    ];
+
     let cursor = 0;
     ribbons.forEach((st, sIdx) => {
       const n = st.trailSparks;
       const seed = sIdx * 2.15 + 0.5;
+      const vc = veinConfigs[sIdx % veinConfigs.length];
       for (let i = 0; i < n; i++) {
         const u = i / Math.max(1, n - 1);
         const hNorm = THREE.MathUtils.lerp(st.hStart, st.hEnd, u);
@@ -2592,20 +3087,26 @@ function StardustLightStreams({
         const yWakeDrop = isWakeDrift ? -Math.pow(rnd(), 1.45) * wakeSpan * 1.0 : (rnd() - 0.5) * wakeSpan;
         const ty = Math.max(snowClearY, TREE_BOTTOM_Y + hNorm * TREE_HEIGHT + yWave + yWakeDrop);
 
-        buf.treePos[cursor * 3] = tx;
-        buf.treePos[cursor * 3 + 1] = ty;
-        buf.treePos[cursor * 3 + 2] = tz;
         buf.positions[cursor * 3] = tx;
         buf.positions[cursor * 3 + 1] = ty;
         buf.positions[cursor * 3 + 2] = tz;
 
-        buf.orbitRadius[cursor] = 6.2 + u * 7.0 + sIdx * 0.85;
-        buf.orbitAngle0[cursor] = theta * 0.58 + sIdx * 1.05;
-        buf.orbitSpeed[cursor] = 0.16;
-        buf.orbitBandY[cursor] = Math.sin(u * Math.PI * 2.5 + sIdx) * 1.8;
-        buf.orbitTiltSin[cursor] = Math.sin(0.18);
-        buf.orbitTiltCos[cursor] = Math.cos(0.18);
-        buf.swirlSign[cursor] = 1;
+        // Bind each ribbon trail spark directly to its host ribbon's sweeping 3D galaxy vein (GPU-driven!)
+        const galU = 1.0 - u;
+        const galR = THREE.MathUtils.lerp(vc.r0, vc.r1, Math.pow(galU, 0.90)) + (rnd() - 0.5) * (isWakeDrift ? 1.15 : 0.42);
+        const galAng0 = vc.phase + galU * vc.turns * Math.PI * 2 - (isWakeDrift ? rnd() * 0.28 : (rnd() - 0.5) * 0.12);
+        const galBandY = vc.yBias + Math.sin(galU * Math.PI * 2.4 + sIdx * 1.4) * vc.waveAmp + (rnd() - 0.5) * (isWakeDrift ? 0.85 : 0.34);
+
+        const vIdx = cursor * 4;
+        buf.orbitVec[vIdx] = galR;
+        buf.orbitVec[vIdx + 1] = galAng0;
+        buf.orbitVec[vIdx + 2] = vc.speed * (0.92 + rnd() * 0.16);
+        buf.orbitVec[vIdx + 3] = galBandY;
+
+        buf.orbitMeta[vIdx] = THREE.MathUtils.clamp((1.0 - u) * 0.34 + (isWakeDrift ? 0.04 : 0.14), 0, 0.72);
+        buf.orbitMeta[vIdx + 1] = 0.55 + rnd() * 0.55;
+        buf.orbitMeta[vIdx + 2] = 1.0;
+        buf.orbitMeta[vIdx + 3] = 0.42 + galU * 0.38;
 
         const baseBreak = THREE.MathUtils.lerp(
           THREE.MathUtils.smoothstep(
@@ -2653,7 +3154,7 @@ function StardustLightStreams({
           uTwinkleAmp: { value: 0.38 },
           uAudioBoost: { value: 0 },
           uBloom: { value: 0 },
-          uBloomLumBoost: { value: 1.4 },
+          uBloomLumBoost: { value: 1.54 },
           uSwayAmp: { value: 0.024 },
           uCoreSharpness: { value: 9.2 },
           uGlowSoftness: { value: 2.8 },
@@ -2662,6 +3163,7 @@ function StardustLightStreams({
           uOpacity: { value: 0.86 },
           uDirectSrgb: { value: useBloomComposer ? 0.0 : 1.0 },
           uSrgbGain: { value: 0.98 },
+          ...createChoreoUniforms(),
         },
         vertexShader: STARDUST_VERTEX_SHADER,
         fragmentShader: STARDUST_ADDITIVE_FRAGMENT_SHADER,
@@ -2678,9 +3180,9 @@ function StardustLightStreams({
   useFrame((state) => {
     const time = freezeTime !== null ? freezeTime : state.clock.getElapsedTime();
     const audioLevel = audioMetricsRef.current.level;
-    const p = bloomProgressRef.current;
-    const ease = p * p * (3 - 2 * p);
-    const transitArc = Math.sin(ease * Math.PI);
+    const choreo = bloomChoreoRef.current;
+    const galaxySpin = galaxySpinRef.current;
+    const returnEnv = choreo.returnCue * Math.sin(choreo.u * Math.PI);
 
     const pr = gl.getPixelRatio();
     const fovRad =
@@ -2690,77 +3192,55 @@ function StardustLightStreams({
     const isPortraitViewport = viewportSize.width / Math.max(1, viewportSize.height) < 0.85;
     const pointScale =
       ((viewportSize.height * pr) / (2 * Math.tan(fovRad * 0.5))) * (isPortraitViewport ? 0.47 : 0.40);
+    const galaxyScaleXZ = isPortraitViewport ? 0.78 : 1.0;
+    const galaxyScaleY = isPortraitViewport ? 1.52 : 1.0;
+    const galaxyRollBoost = isPortraitViewport ? 0.22 : 0.0;
+    const galaxyCenterYOff = isPortraitViewport ? 0.45 : 0.0;
 
     for (const mat of streamMaterials) {
       mat.uniforms.uTime.value = time;
-      mat.uniforms.uBloom.value = ease;
+      mat.uniforms.uBloom.value = choreo.wDeconstruct;
+      mat.uniforms.uAwaken.value = choreo.wAwaken;
+      mat.uniforms.uAwakenWaveH.value = choreo.awakenWaveH;
+      mat.uniforms.uRibbonGalaxyT.value = choreo.ribbonGalaxyT;
+      mat.uniforms.uReturnCue.value = returnEnv;
+      mat.uniforms.uGalaxySpin.value = galaxySpin;
+      mat.uniforms.uGalaxyScaleXZ.value = galaxyScaleXZ;
+      mat.uniforms.uGalaxyScaleY.value = galaxyScaleY;
+      mat.uniforms.uGalaxyRollBoost.value = galaxyRollBoost;
+      mat.uniforms.uGalaxyCenterYOff.value = galaxyCenterYOff;
       mat.uniforms.uDirectSrgb.value = useBloomComposer ? 0.0 : 1.0;
-    }
-    if (meshGroupRef.current) {
-      meshGroupRef.current.visible = ease < 0.45;
     }
 
     sparkMat.uniforms.uTime.value = time;
     sparkMat.uniforms.uPointScale.value = pointScale;
     sparkMat.uniforms.uAudioBoost.value = audioLevel;
-    sparkMat.uniforms.uBloom.value = ease;
+    sparkMat.uniforms.uBloom.value = choreo.wDeconstruct;
+    sparkMat.uniforms.uAwaken.value = choreo.wAwaken;
+    sparkMat.uniforms.uAwakenWaveH.value = choreo.awakenWaveH;
+    sparkMat.uniforms.uDeconstruct.value = choreo.wDeconstruct;
+    sparkMat.uniforms.uGalaxy.value = choreo.wGalaxy;
+    sparkMat.uniforms.uReturnCue.value = returnEnv;
+    sparkMat.uniforms.uGalaxySpin.value = galaxySpin;
+    sparkMat.uniforms.uGalaxyScaleXZ.value = galaxyScaleXZ;
+    sparkMat.uniforms.uGalaxyScaleY.value = galaxyScaleY;
+    sparkMat.uniforms.uGalaxyRollBoost.value = galaxyRollBoost;
+    sparkMat.uniforms.uGalaxyCenterYOff.value = galaxyCenterYOff;
     sparkMat.uniforms.uDirectSrgb.value = useBloomComposer ? 0.0 : 1.0;
-
-    const pts = ptsRef.current;
-    if (!pts) return;
-    const attr = pts.geometry.attributes.position as THREE.BufferAttribute;
-    const arr = attr.array as Float32Array;
-    if (ease <= 0.0005) {
-      if (pts.userData.wasBloomed) {
-        arr.set(sparkData.treePos);
-        attr.needsUpdate = true;
-        pts.userData.wasBloomed = false;
-      }
-      return;
-    }
-
-    pts.userData.wasBloomed = true;
-    const { count, treePos, orbitRadius, orbitAngle0, orbitBandY, orbitTiltSin, orbitTiltCos } = sparkData;
-    for (let i = 0; i < count; i++) {
-      const idx = i * 3;
-      const tx = treePos[idx];
-      const ty = treePos[idx + 1];
-      const tz = treePos[idx + 2];
-
-      const ang = orbitAngle0[i] + time * 0.16;
-      const r = orbitRadius[i];
-      const rx = Math.cos(ang) * r;
-      const rz = Math.sin(ang) * r;
-      const ry = orbitBandY[i];
-
-      const ox = rx;
-      const oy = ry * orbitTiltCos[i] - rz * orbitTiltSin[i];
-      const oz = ry * orbitTiltSin[i] + rz * orbitTiltCos[i];
-
-      const bx = tx + (ox - tx) * ease;
-      const by = ty + (oy - ty) * ease;
-      const bz = tz + (oz - tz) * ease;
-
-      const swirl = transitArc * 0.72;
-      const cs = Math.cos(swirl);
-      const sn = Math.sin(swirl);
-      arr[idx] = bx * cs - bz * sn;
-      arr[idx + 1] = by;
-      arr[idx + 2] = bx * sn + bz * cs;
-    }
-    attr.needsUpdate = true;
   });
 
   return (
     <group name="StardustLightStreams">
       <group ref={meshGroupRef}>
         {streamGeos.map((geo, idx) => (
-          <mesh key={idx} geometry={geo} material={streamMaterials[idx]} renderOrder={7} />
+          <mesh key={idx} geometry={geo} material={streamMaterials[idx]} renderOrder={7} frustumCulled={false} />
         ))}
       </group>
       <points ref={ptsRef} material={sparkMat} renderOrder={7} frustumCulled={false}>
         <bufferGeometry>
           <bufferAttribute attach="attributes-position" args={[sparkData.positions, 3]} />
+          <bufferAttribute attach="attributes-aOrbitVec" args={[sparkData.orbitVec, 4]} />
+          <bufferAttribute attach="attributes-aOrbitMeta" args={[sparkData.orbitMeta, 4]} />
           <bufferAttribute attach="attributes-aSize" args={[sparkData.sizes, 1]} />
           <bufferAttribute attach="attributes-aColor" args={[sparkData.colors, 3]} />
           <bufferAttribute attach="attributes-aPhase" args={[sparkData.phases, 1]} />
@@ -2782,7 +3262,7 @@ function StardustLightStreams({
 
 interface AdaptedBaseGiftsProps {
   calibration: OutdoorV2TreeCalibration;
-  bloomProgressRef: MutableRefObject<number>;
+  bloomChoreoRef: MutableRefObject<OutdoorBloomChoreographyState>;
   boxColor1: string;
   boxColor2: string;
   ribbonColor: string;
@@ -2796,17 +3276,11 @@ interface GroundGiftSpec {
   slopeQuat: THREE.Quaternion;
   bodyColor: THREE.Color;
   lidColor: THREE.Color;
-  orbitRadius: number;
-  orbitAngle0: number;
-  orbitSpeed: number;
-  orbitY: number;
-  orbitTilt: number;
-  swirlSign: number;
 }
 
 function AdaptedBaseGifts({
   calibration,
-  bloomProgressRef,
+  bloomChoreoRef,
   boxColor1,
   boxColor2,
   ribbonColor,
@@ -2817,6 +3291,8 @@ function AdaptedBaseGifts({
   const giftRibBRef = useRef<THREE.InstancedMesh | null>(null);
   const giftBowRef = useRef<THREE.InstancedMesh | null>(null);
   const giftShadowRef = useRef<THREE.InstancedMesh | null>(null);
+  const bodyMatRef = useRef<THREE.MeshStandardMaterial | null>(null);
+  const lidMatRef = useRef<THREE.MeshStandardMaterial | null>(null);
   const dummy = useMemo(() => new THREE.Object3D(), []);
   const tmpQYaw = useMemo(() => new THREE.Quaternion(), []);
   const tmpQFinal = useMemo(() => new THREE.Quaternion(), []);
@@ -2865,7 +3341,7 @@ function AdaptedBaseGifts({
     // Slightly nestle bottom ~2.2cm of each gift box into fresh powdery snow (real contact, zero 3DGS mid-box slicing!)
     const snowCrestClearanceLocal = -0.003 / calibration.treeScale;
 
-    return curated.map((item, i) => {
+    return curated.map((item) => {
       const angle = frontCenter + item.angOffset;
       const lx = Math.cos(angle) * item.r;
       const lz = Math.sin(angle) * item.r;
@@ -2882,16 +3358,11 @@ function AdaptedBaseGifts({
         slopeQuat,
         bodyColor,
         lidColor,
-        orbitRadius: 6.4 + rnd() * 4.5,
-        orbitAngle0: angle,
-        orbitSpeed: i % 2 === 0 ? 0.14 : -0.1,
-        orbitY: -1.6 + rnd() * 3.6,
-        orbitTilt: i % 2 === 0 ? 0.18 : -0.14,
-        swirlSign: i % 2 === 0 ? 1 : -1,
       };
     });
   }, [calibration, boxColor1, boxColor2]);
 
+  // All 8 gift boxes remain permanently nestled on the snow across all 5 Bloom stages (zero per-frame matrix churn!)
   useEffect(() => {
     if (giftBodyRef.current) {
       baseGifts.forEach((g, i) => giftBodyRef.current!.setColorAt(i, g.bodyColor));
@@ -2917,101 +3388,66 @@ function AdaptedBaseGifts({
       });
       giftShadowRef.current.instanceMatrix.needsUpdate = true;
     }
-  }, [baseGifts, calibration.treeScale, tmpQYaw, upVec]);
 
-  useFrame((state) => {
-    const time = state.clock.getElapsedTime();
-    const p = bloomProgressRef.current;
-    const ease = p * p * (3 - 2 * p);
-    const transitArc = Math.sin(ease * Math.PI);
-    shadowUniforms.uOpacity.value = 0.58 * Math.max(0, 1.0 - ease * 2.2);
-    if (giftShadowRef.current) giftShadowRef.current.visible = ease < 0.48;
+    if (giftBodyRef.current) {
+      for (let i = 0; i < baseGifts.length; i++) {
+        const g = baseGifts[i];
+        const px = g.basePos.x;
+        const py = g.basePos.y;
+        const pz = g.basePos.z;
+        const [sx, sy, sz] = g.size;
 
-    if (!giftBodyRef.current) return;
-    for (let i = 0; i < baseGifts.length; i++) {
-      const g = baseGifts[i];
-      let px = g.basePos.x;
-      let py = g.basePos.y;
-      let pz = g.basePos.z;
-
-      if (ease > 0.0005) {
-        const ang = g.orbitAngle0 + time * g.orbitSpeed;
-        const ox0 = Math.cos(ang) * g.orbitRadius;
-        const oz0 = Math.sin(ang) * g.orbitRadius;
-        const oy0 = g.orbitY + Math.sin(time * 0.65 + g.orbitAngle0) * 0.24;
-        const sinT = Math.sin(g.orbitTilt);
-        const cosT = Math.cos(g.orbitTilt);
-        const ox = ox0;
-        const oy = oy0 * cosT - oz0 * sinT;
-        const oz = oy0 * sinT + oz0 * cosT;
-
-        const bx = px + (ox - px) * ease;
-        const by = py + (oy - py) * ease;
-        const bz = pz + (oz - pz) * ease;
-        const sw = transitArc * 0.85 * g.swirlSign;
-        const cs = Math.cos(sw);
-        const sn = Math.sin(sw);
-        px = bx * cs - bz * sn;
-        py = by;
-        pz = bx * sn + bz * cs;
-
-        dummy.rotation.set(
-          ease * Math.sin(time * 0.5 + i) * 0.42,
-          g.yaw + ease * time * 0.25,
-          ease * Math.cos(time * 0.45 + i) * 0.30
-        );
-      } else {
         tmpQYaw.setFromAxisAngle(upVec, g.yaw);
         tmpQFinal.copy(g.slopeQuat).multiply(tmpQYaw);
         dummy.quaternion.copy(tmpQFinal);
-      }
 
-      const scaleMul = THREE.MathUtils.lerp(1.0, 0.36, ease);
-      const sx = g.size[0] * scaleMul;
-      const sy = g.size[1] * scaleMul;
-      const sz = g.size[2] * scaleMul;
-
-      // 1. Lower velvet-satin box body
-      dummy.position.set(px, py - sy * 0.04, pz);
-      dummy.scale.set(sx, sy * 0.88, sz);
-      dummy.updateMatrix();
-      giftBodyRef.current.setMatrixAt(i, dummy.matrix);
-
-      // 2. Fitted overhanging boutique gift lid (gives crisp architectural silhouette!)
-      if (giftLidRef.current) {
-        dummy.position.set(px, py + sy * 0.39, pz);
-        dummy.scale.set(sx * 1.06, sy * 0.22, sz * 1.06);
+        // 1. Lower velvet-satin box body
+        dummy.position.set(px, py - sy * 0.04, pz);
+        dummy.scale.set(sx, sy * 0.88, sz);
         dummy.updateMatrix();
-        giftLidRef.current.setMatrixAt(i, dummy.matrix);
-      }
+        giftBodyRef.current.setMatrixAt(i, dummy.matrix);
 
-      // 3. Satin champagne cross ribbons wrapping cleanly over body + lid
-      dummy.position.set(px, py + sy * 0.01, pz);
-      dummy.scale.set(sx * 1.072, sy * 1.02, sz * 1.072);
-      dummy.updateMatrix();
-      giftRibARef.current?.setMatrixAt(i, dummy.matrix);
-      giftRibBRef.current?.setMatrixAt(i, dummy.matrix);
+        // 2. Fitted overhanging boutique gift lid
+        if (giftLidRef.current) {
+          dummy.position.set(px, py + sy * 0.39, pz);
+          dummy.scale.set(sx * 1.06, sy * 0.22, sz * 1.06);
+          dummy.updateMatrix();
+          giftLidRef.current.setMatrixAt(i, dummy.matrix);
+        }
 
-      // 4. Sculpted satin rosette bow centered on top of the lid
-      if (giftBowRef.current) {
-        const bowY = sy * 0.56;
-        dummy.position.set(px, py + bowY * (1 - ease * 0.45), pz);
-        if (ease <= 0.0005) {
+        // 3. Satin champagne cross ribbons wrapping cleanly over body + lid
+        dummy.position.set(px, py + sy * 0.01, pz);
+        dummy.scale.set(sx * 1.072, sy * 1.02, sz * 1.072);
+        dummy.updateMatrix();
+        giftRibARef.current?.setMatrixAt(i, dummy.matrix);
+        giftRibBRef.current?.setMatrixAt(i, dummy.matrix);
+
+        // 4. Sculpted satin rosette bow centered on top of the lid
+        if (giftBowRef.current) {
+          dummy.position.set(px, py + sy * 0.56, pz);
           tmpQYaw.setFromAxisAngle(upVec, g.yaw + Math.PI / 4);
           tmpQFinal.copy(g.slopeQuat).multiply(tmpQYaw);
           dummy.quaternion.copy(tmpQFinal);
+          const bowS = Math.min(sx, sz) * 0.25;
+          dummy.scale.set(bowS * 1.48, bowS * 0.72, bowS * 0.96);
+          dummy.updateMatrix();
+          giftBowRef.current.setMatrixAt(i, dummy.matrix);
         }
-        const bowS = Math.min(g.size[0], g.size[2]) * 0.25 * scaleMul;
-        dummy.scale.set(bowS * 1.48, bowS * 0.72, bowS * 0.96);
-        dummy.updateMatrix();
-        giftBowRef.current.setMatrixAt(i, dummy.matrix);
       }
+      giftBodyRef.current.instanceMatrix.needsUpdate = true;
+      if (giftLidRef.current) giftLidRef.current.instanceMatrix.needsUpdate = true;
+      if (giftRibARef.current) giftRibARef.current.instanceMatrix.needsUpdate = true;
+      if (giftRibBRef.current) giftRibBRef.current.instanceMatrix.needsUpdate = true;
+      if (giftBowRef.current) giftBowRef.current.instanceMatrix.needsUpdate = true;
     }
-    giftBodyRef.current.instanceMatrix.needsUpdate = true;
-    if (giftLidRef.current) giftLidRef.current.instanceMatrix.needsUpdate = true;
-    if (giftRibARef.current) giftRibARef.current.instanceMatrix.needsUpdate = true;
-    if (giftRibBRef.current) giftRibBRef.current.instanceMatrix.needsUpdate = true;
-    if (giftBowRef.current) giftBowRef.current.instanceMatrix.needsUpdate = true;
+  }, [baseGifts, calibration.treeScale, dummy, tmpQYaw, tmpQFinal, upVec]);
+
+  useFrame(() => {
+    const reflect = bloomChoreoRef.current.snowStarlightReflect;
+    // Gently catch overhead warm champagne galaxy reflection while remaining grounded in snow
+    shadowUniforms.uOpacity.value = 0.58;
+    if (bodyMatRef.current) bodyMatRef.current.emissiveIntensity = 0.07 + reflect * 0.055;
+    if (lidMatRef.current) lidMatRef.current.emissiveIntensity = 0.08 + reflect * 0.075;
   });
 
   const satinGold = ribbonColor || '#e2c07a';
@@ -3074,6 +3510,7 @@ function AdaptedBaseGifts({
       >
         <boxGeometry args={[1, 1, 1]} />
         <meshStandardMaterial
+          ref={bodyMatRef}
           roughness={0.58}
           roughnessMap={paperTextures.roughnessMap}
           bumpMap={paperTextures.bumpMap}
@@ -3095,6 +3532,7 @@ function AdaptedBaseGifts({
       >
         <boxGeometry args={[1, 1, 1]} />
         <meshStandardMaterial
+          ref={lidMatRef}
           roughness={0.50}
           roughnessMap={paperTextures.roughnessMap}
           bumpMap={paperTextures.bumpMap}
@@ -3170,7 +3608,8 @@ function AdaptedBaseGifts({
 // ============================================================================
 
 export interface OutdoorV2HybridTreeProps {
-  bloomProgressRef: MutableRefObject<number>;
+  bloomChoreoRef: MutableRefObject<OutdoorBloomChoreographyState>;
+  galaxySpinRef: MutableRefObject<number>;
   audioMetricsRef: MutableRefObject<AudioMetrics>;
   calibration: OutdoorV2TreeCalibration;
   color1: string;
@@ -3188,7 +3627,8 @@ export interface OutdoorV2HybridTreeProps {
 }
 
 export function OutdoorV2HybridTree({
-  bloomProgressRef,
+  bloomChoreoRef,
+  galaxySpinRef,
   audioMetricsRef,
   calibration,
   color1,
@@ -3229,7 +3669,8 @@ export function OutdoorV2HybridTree({
         depositCount={depositCount}
         profile={v6Profile}
         freezeTime={freezeTime}
-        bloomProgressRef={bloomProgressRef}
+        bloomChoreoRef={bloomChoreoRef}
+        galaxySpinRef={galaxySpinRef}
         audioMetricsRef={audioMetricsRef}
         color1={color1}
         color2={color2}
@@ -3241,7 +3682,8 @@ export function OutdoorV2HybridTree({
         calibration={calibration}
         profile={v6Profile}
         freezeTime={freezeTime}
-        bloomProgressRef={bloomProgressRef}
+        bloomChoreoRef={bloomChoreoRef}
+        galaxySpinRef={galaxySpinRef}
         audioMetricsRef={audioMetricsRef}
         colors={garlandColors}
         flowSpeed={garlandFlowSpeed}
@@ -3249,7 +3691,7 @@ export function OutdoorV2HybridTree({
       />
       <AdaptedBaseGifts
         calibration={calibration}
-        bloomProgressRef={bloomProgressRef}
+        bloomChoreoRef={bloomChoreoRef}
         boxColor1={boxColor1}
         boxColor2={boxColor2}
         ribbonColor={ribbonColor}

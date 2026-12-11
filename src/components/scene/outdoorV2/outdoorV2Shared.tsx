@@ -12,6 +12,10 @@ import type {
 } from '../../../types';
 import { PhotoGallery3D } from '../PhotoGallery3D';
 import { OutdoorV2HybridTree } from './OutdoorV2HybridTree';
+import {
+  stepBloomChoreography,
+  type OutdoorBloomChoreographyState,
+} from './outdoorV2BloomChoreography';
 
 export interface OutdoorV2TreeCalibration {
   /** Metric 3D position of the tree assembly center in SHARP/Three.js camera space */
@@ -81,7 +85,7 @@ export function computeCoverFovDeg(
 
 interface SnowContactGlowProxyProps {
   calibration: OutdoorV2TreeCalibration;
-  bloomProgressRef: MutableRefObject<number>;
+  bloomChoreoRef: MutableRefObject<OutdoorBloomChoreographyState>;
   groundCoreColor: string;
   isLite: boolean;
 }
@@ -89,13 +93,13 @@ interface SnowContactGlowProxyProps {
 /**
  * Ground Contact Fusion Proxy placed directly on SHARP's reconstructed clearing snow plane.
  * Combines:
- * 1. Subtle soft base-contact shadow (grounds the tree skirt into the snow with zero floating feel)
- * 2. Multi-lobe additive warm champagne golden contact illumination radiating across the snow drifts
- * 3. Gentle snow-hugging champagne shimmer motes reacting smoothly to Quiet <-> Bloom
+ * 1. Subtle soft base-contact shadow (grounds the tree skirt in Quiet, releases gracefully in Galaxy)
+ * 2. Restrained snow-hugging broken stardust shimmer in Quiet + wide low-glow warm reflection in Galaxy (zero disc!)
+ * 3. Warm point light softly illuminating the snow-nestled gift boxes across all 5 Bloom stages
  */
 export function SnowContactGlowProxy({
   calibration,
-  bloomProgressRef,
+  bloomChoreoRef,
   groundCoreColor,
   isLite,
 }: SnowContactGlowProxyProps) {
@@ -109,6 +113,7 @@ export function SnowContactGlowProxy({
       uColorCore: { value: new THREE.Color(groundCoreColor) },
       uColorWarm: { value: new THREE.Color('#ffbe66') },
       uStrength: { value: 1.0 },
+      uGalaxyReflect: { value: 0.0 },
       uTime: { value: 0 },
     }),
     []
@@ -195,25 +200,29 @@ export function SnowContactGlowProxy({
 
   useFrame((state) => {
     const t = state.clock.getElapsedTime();
-    const bloom = bloomProgressRef.current;
-    const treePresence = THREE.MathUtils.lerp(1.0, 0.32, bloom);
+    const choreo = bloomChoreoRef.current;
+    const quietTreeStrength = choreo.rootShadowRetention;
+    const galaxyReflect = choreo.snowStarlightReflect;
     const breath = 0.93 + 0.07 * Math.sin(t * 1.15);
 
     glowUniforms.uTime.value = t;
-    glowUniforms.uStrength.value = treePresence * breath;
-    shadowUniforms.uOpacity.value = 0.42 * Math.max(0, 1.0 - bloom * 1.6);
+    glowUniforms.uStrength.value = quietTreeStrength * breath;
+    glowUniforms.uGalaxyReflect.value = galaxyReflect * breath;
+    shadowUniforms.uOpacity.value = 0.42 * quietTreeStrength;
 
     if (baseLightRef.current) {
-      baseLightRef.current.intensity = 5.0 * treePresence * breath;
+      // Gifts remain on snow: warm overhead starlight gently lifts gift satin sheen in Stage 3/4!
+      baseLightRef.current.intensity = (5.0 + choreo.wAwaken * 0.8 + galaxyReflect * 1.3) * breath;
     }
 
     if (motesRef.current) {
       const attr = motesRef.current.geometry.attributes.color as THREE.BufferAttribute;
       const arr = attr.array as Float32Array;
       const { baseColors, phases } = moteData;
+      const moteVis = Math.max(quietTreeStrength, galaxyReflect * 0.42);
       for (let i = 0; i < moteCount; i++) {
         const idx = i * 3;
-        const sh = (0.45 + 0.55 * (0.5 + 0.5 * Math.sin(t * 1.65 + phases[i]))) * treePresence;
+        const sh = (0.45 + 0.55 * (0.5 + 0.5 * Math.sin(t * 1.65 + phases[i]))) * moteVis;
         arr[idx] = baseColors[idx] * sh;
         arr[idx + 1] = baseColors[idx + 1] * sh;
         arr[idx + 2] = baseColors[idx + 2] * sh;
@@ -297,6 +306,7 @@ export function SnowContactGlowProxy({
             uniform vec3 uColorCore;
             uniform vec3 uColorWarm;
             uniform float uStrength;
+            uniform float uGalaxyReflect;
             uniform float uTime;
             varying vec2 vUv;
             void main() {
@@ -327,8 +337,14 @@ export function SnowContactGlowProxy({
               float dustGrain = 0.70 + 0.30 * sin(p.x * 38.0 + p.y * 29.0 - uTime * 0.7);
               float driftTrails = (strand1 * break1 * flow1 * 0.095 + strand2 * break2 * flow2 * 0.062) * dustGrain;
 
-              float borderFade = 1.0 - smoothstep(0.58, 0.90, r);
-              float intensity = (rootBounce + snowLipRim + driftTrails) * borderFade * uStrength;
+              // D) Stage 3/4 Restrained Wide Warm Champagne Reflection on Snowdrifts from Overhead Galaxy
+              //    (broad, soft, non-circular snow-ripple wash — strictly capped <= 0.13 so ZERO bright disc!)
+              float rippleMod = 0.76 + 0.24 * sin(p.x * 7.5 + p.y * 5.2 + 0.6);
+              float galaxySnowWash = exp(-r2 * 2.65) * rippleMod * 0.115 * uGalaxyReflect;
+
+              float borderFade = 1.0 - smoothstep(0.58, 0.94, r);
+              float quietPart = (rootBounce + snowLipRim + driftTrails) * uStrength;
+              float intensity = (quietPart + galaxySnowWash) * borderFade;
 
               // Crisp pale champagne & warm ivory tint (zero heavy yellow fog!)
               vec3 col = mix(
@@ -544,6 +560,7 @@ export function OutdoorV2Snowfall({ calibration, isLite }: OutdoorV2SnowfallProp
 interface OutdoorV2ParticleTreeAssemblyProps {
   sceneState: SceneState;
   bloomProgressRef: MutableRefObject<number>;
+  bloomChoreoRef: MutableRefObject<OutdoorBloomChoreographyState>;
   calibration: OutdoorV2TreeCalibration;
   appearance: AppearanceConfig;
   config: SceneConfig;
@@ -557,13 +574,14 @@ interface OutdoorV2ParticleTreeAssemblyProps {
 }
 
 /**
- * Midnight Glow Outdoor V2 Hybrid Spruce-Particle Tree Assembly mounted in SHARP metric 3D space:
- * Combines a sculpted snow-kissed semi-solid evergreen body, 4-tier luminous particle hierarchy,
- * 3 intermittent sweeping golden ribbons, grounded snow-base gifts, and Bloom-primary 3D Polaroids.
+ * Midnight Glow Outdoor V2 Stardust-Sculpted Tree Assembly mounted in SHARP metric 3D space:
+ * Drives the reversible 5-stage Bloom choreography (3.8s forward / 2.4s return),
+ * GPU-accelerated 40k particles + galaxy main-vein ribbons, snow-grounded gifts, and mobile-adaptive Polaroids.
  */
 export function OutdoorV2ParticleTreeAssembly({
   sceneState,
   bloomProgressRef,
+  bloomChoreoRef,
   calibration,
   appearance,
   config,
@@ -576,25 +594,27 @@ export function OutdoorV2ParticleTreeAssembly({
   isLite,
 }: OutdoorV2ParticleTreeAssemblyProps) {
   const spinGroupRef = useRef<THREE.Group | null>(null);
+  const galaxySpinRef = useRef(0);
   const rotVelYRef = useRef(0);
   const pitchRef = useRef(0);
   const pinchLockUntilRef = useRef(0);
 
+  // Cleanly release any residual hand spin & stage override on unmount / scene exit
+  useEffect(() => {
+    return () => {
+      rotVelYRef.current = 0;
+      pitchRef.current = 0;
+    };
+  }, []);
+
   useFrame((_state, rawDelta) => {
     const delta = Math.min(rawDelta, 0.05);
 
-    // Smooth Quiet <-> Bloom morph
-    const bloomTarget = sceneState === 'BLOOM' ? 1 : 0;
-    const morphSpeed = bloomTarget > bloomProgressRef.current ? 1.45 : 1.7;
-    const diff = bloomTarget - bloomProgressRef.current;
-    if (Math.abs(diff) > 0.0005) {
-      bloomProgressRef.current += Math.sign(diff) * Math.min(Math.abs(diff), delta * morphSpeed);
-    } else {
-      bloomProgressRef.current = bloomTarget;
-    }
-
-    const group = spinGroupRef.current;
-    if (!group) return;
+    // Advance continuous reversible 5-stage Bloom timeline (3.8s forward / 2.4s return)
+    // Pass unclamped rawDelta so stepBloomChoreography's 100ms spike guard keeps wall-clock pacing accurate down to 10 FPS
+    const choreo = bloomChoreoRef.current;
+    stepBloomChoreography(choreo, sceneState, rawDelta);
+    bloomProgressRef.current = choreo.u;
 
     const hand = handDataRef.current;
     const nowMs = performance.now();
@@ -611,7 +631,7 @@ export function OutdoorV2ParticleTreeAssembly({
 
     if (allowHandExplore) {
       if (Math.abs(hand.vx) > 0.0001) {
-        const gain = sceneState === 'BLOOM' ? 3.8 : 2.9;
+        const gain = choreo.wGalaxy > 0.3 ? 3.8 : 2.9;
         rotVelYRef.current = THREE.MathUtils.clamp(rotVelYRef.current + hand.vx * gain, -2.4, 2.4);
       }
       if (Math.abs(hand.vy) > 0.0001) {
@@ -625,28 +645,39 @@ export function OutdoorV2ParticleTreeAssembly({
       pitchRef.current *= Math.exp(-delta * 1.8);
     }
 
-    // Keep the grounded spruce & snow-base gifts firmly rooted in Quiet mode; spin smoothly in Bloom galaxy mode
-    const baseSpin = focusedPhotoId
-      ? 0
-      : sceneState === 'BLOOM'
-        ? appearance.motion.treeRotationSpeed * 0.58
-        : 0;
+    // In Bloom galaxy mode, hand swipe & calm orbital drift spin directly along the tilted galaxy normal
+    // (preserving the diagonal galaxy plane without wobbling the grounded gift ring!)
+    if (choreo.wGalaxy > 0.02 && !focusedPhotoId && choreo.stageOverride === null) {
+      const calmDrift = appearance.motion.treeRotationSpeed * 0.18 * choreo.wGalaxy;
+      galaxySpinRef.current += (calmDrift + rotVelYRef.current * 0.72) * delta;
+    } else if (choreo.u <= 0.002) {
+      galaxySpinRef.current = 0;
+    }
 
-    group.rotation.y += (baseSpin + rotVelYRef.current) * delta;
-    group.rotation.x += (pitchRef.current - group.rotation.x) * Math.min(1, delta * 4.5);
+    const group = spinGroupRef.current;
+    if (!group) return;
+    // Subtle hand pitch tilt only; keep tree & grounded gifts firmly anchored to snow clearing orientation
+    const quietSpin = choreo.wGalaxy < 0.15 ? rotVelYRef.current * 0.45 : 0;
+    if (Math.abs(quietSpin) > 0.0005) {
+      group.rotation.y += quietSpin * delta;
+    } else if (Math.abs(group.rotation.y) > 0.0005) {
+      // Gently recenter toward 0 when returning to Quiet so default framing stays pristine
+      group.rotation.y *= Math.exp(-delta * 3.5);
+    }
+    group.rotation.x += (pitchRef.current * (1.0 - choreo.wGalaxy * 0.6) - group.rotation.x) * Math.min(1, delta * 4.5);
   });
 
   return (
     <group name="OutdoorV2ParticleTreeWorld">
-      {/* Grounded Contact Shadow & Restrained Golden Snow Glow aligned to reconstructed snow plane */}
+      {/* Grounded Contact Shadow & Restrained Golden Snow Reflection aligned to reconstructed snow plane */}
       <SnowContactGlowProxy
         calibration={calibration}
-        bloomProgressRef={bloomProgressRef}
+        bloomChoreoRef={bloomChoreoRef}
         groundCoreColor={config.ringColor}
         isLite={isLite}
       />
 
-      {/* Metric-Positioned & Scaled Midnight Glow Hybrid Spruce-Particle Tree */}
+      {/* Metric-Positioned & Scaled Midnight Glow Stardust Tree + Tilted Galaxy Polaroids */}
       <group
         position={calibration.treeCenter}
         scale={calibration.treeScale}
@@ -654,7 +685,8 @@ export function OutdoorV2ParticleTreeAssembly({
       >
         <group ref={spinGroupRef}>
           <OutdoorV2HybridTree
-            bloomProgressRef={bloomProgressRef}
+            bloomChoreoRef={bloomChoreoRef}
+            galaxySpinRef={galaxySpinRef}
             audioMetricsRef={audioMetricsRef}
             calibration={calibration}
             color1={config.particleColor1}
@@ -673,6 +705,8 @@ export function OutdoorV2ParticleTreeAssembly({
           <PhotoGallery3D
             photos={photos}
             bloomProgressRef={bloomProgressRef}
+            bloomChoreoRef={bloomChoreoRef}
+            galaxySpinRef={galaxySpinRef}
             handDataRef={handDataRef}
             focusedPhotoId={focusedPhotoId}
             onSelectPhoto={onSelectPhoto}

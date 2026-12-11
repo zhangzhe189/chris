@@ -10,7 +10,7 @@ export const DEFAULT_POSTCARDS: GalleryPhoto[] = [
     caption: 'Winter Starlight',
     isDefault: true,
     url: svgToDataUrl(`
-      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 600">
+      <svg xmlns="http://www.w3.org/2000/svg" width="600" height="600" viewBox="0 0 600 600">
         <defs>
           <linearGradient id="sky1" x1="0" y1="0" x2="0" y2="1">
             <stop offset="0%" stop-color="#0b1530"/>
@@ -57,7 +57,7 @@ export const DEFAULT_POSTCARDS: GalleryPhoto[] = [
     caption: 'Merry Christmas',
     isDefault: true,
     url: svgToDataUrl(`
-      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 600">
+      <svg xmlns="http://www.w3.org/2000/svg" width="600" height="600" viewBox="0 0 600 600">
         <defs>
           <radialGradient id="bg2" cx="50%" cy="46%" r="65%">
             <stop offset="0%" stop-color="#3a1622"/>
@@ -91,7 +91,7 @@ export const DEFAULT_POSTCARDS: GalleryPhoto[] = [
     caption: 'Aurora Eve',
     isDefault: true,
     url: svgToDataUrl(`
-      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 600">
+      <svg xmlns="http://www.w3.org/2000/svg" width="600" height="600" viewBox="0 0 600 600">
         <defs>
           <linearGradient id="sky3" x1="0" y1="0" x2="0" y2="1">
             <stop offset="0%" stop-color="#071226"/>
@@ -130,7 +130,7 @@ export const DEFAULT_POSTCARDS: GalleryPhoto[] = [
     caption: 'Warm Wishes',
     isDefault: true,
     url: svgToDataUrl(`
-      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 600">
+      <svg xmlns="http://www.w3.org/2000/svg" width="600" height="600" viewBox="0 0 600 600">
         <defs>
           <radialGradient id="lanternGlow" cx="50%" cy="46%" r="54%">
             <stop offset="0%" stop-color="#fff0c2"/>
