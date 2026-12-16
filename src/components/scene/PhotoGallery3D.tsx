@@ -25,6 +25,10 @@ interface PhotoGallery3DProps {
   floatAmp?: number;
   /** When true, Polaroids stay neatly tucked away in Quiet mode and blossom out in Bloom or when focused */
   revealInBloomOnly?: boolean;
+  /** Optional scene-calibrated horizontal center for Bloom galaxy (defaults to V2 GALAXY_CENTER_X) */
+  galaxyCenterX?: number;
+  /** Optional scene-calibrated vertical offset for Bloom galaxy */
+  galaxyCenterYOff?: number;
 }
 
 interface PolaroidPlacement {
@@ -409,6 +413,8 @@ export function PhotoGallery3D({
   polaroidStyle,
   floatAmp = 0.24,
   revealInBloomOnly = false,
+  galaxyCenterX,
+  galaxyCenterYOff,
 }: PhotoGallery3DProps) {
   const { camera, size: viewportSize } = useThree();
   const containerRef = useRef<THREE.Group | null>(null);
@@ -589,7 +595,8 @@ export function PhotoGallery3D({
           const slot4 = i % 4;
           const galaxyScaleXZ = isPortrait ? 0.78 : 1.0;
           const galaxyRollBoost = isPortrait ? 0.22 : 0.0;
-          const galaxyCenterYOff = isPortrait ? 0.45 : 0.0;
+          const resolvedGalaxyCenterYOff =
+            typeof galaxyCenterYOff === 'number' ? galaxyCenterYOff : isPortrait ? 0.45 : 0.0;
           const desktopRadii = [4.95, 5.65, 5.95, 6.25];
           const mobileRadii = [3.25, 3.55, 3.65, 3.70];
           const desktopYs = [-0.82, 0.36, 1.32, 0.12];
@@ -615,7 +622,8 @@ export function PhotoGallery3D({
             tmpTargetLocal,
             galaxyScaleXZ,
             galaxyRollBoost,
-            galaxyCenterYOff
+            resolvedGalaxyCenterYOff,
+            galaxyCenterX
           );
 
           // Gently emerge from slightly deeper inside the spiral stream as each print fades in

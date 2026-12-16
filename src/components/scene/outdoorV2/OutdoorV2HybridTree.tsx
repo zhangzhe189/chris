@@ -5,6 +5,7 @@ import * as THREE from 'three';
 import type { AudioMetrics } from '../../../types';
 import { TREE_BOTTOM_Y, TREE_HEIGHT, TREE_RADIUS, TREE_TOP_Y } from '../constants';
 import {
+  GALAXY_CENTER_X,
   projectCameraGalaxyToTreeLocal,
   type OutdoorBloomChoreographyState,
 } from './outdoorV2BloomChoreography';
@@ -618,10 +619,11 @@ const STARDUST_GPU_CHOREO_GLSL = /* glsl */ `
   uniform float uGalaxyScaleXZ;
   uniform float uGalaxyScaleY;
   uniform float uGalaxyRollBoost;
+  uniform float uGalaxyCenterX;
   uniform float uGalaxyCenterYOff;
 
   vec3 projectGalaxyToLocal(vec3 g) {
-    // Matches GALAXY_CENTER_X (-0.52), GALAXY_CENTER_Y (0.18), GALAXY_ROLL_RAD (0.245 + boost), GALAXY_PITCH_RAD (0.375)
+    // Matches GALAXY_CENTER_X (scene-calibrated, default -0.52), GALAXY_CENTER_Y (0.18), GALAXY_ROLL_RAD (0.245 + boost), GALAXY_PITCH_RAD (0.375)
     float roll = 0.245 + uGalaxyRollBoost;
     float cosR = cos(roll);
     float sinR = sin(roll);
@@ -629,7 +631,7 @@ const STARDUST_GPU_CHOREO_GLSL = /* glsl */ `
     const float SIN_P = 0.366273;
     const float INV_SQRT2 = 0.70710678;
 
-    float x1 = g.x * cosR - g.y * sinR - 0.52 * uGalaxyScaleXZ;
+    float x1 = g.x * cosR - g.y * sinR + uGalaxyCenterX * uGalaxyScaleXZ;
     float y1 = g.x * sinR + g.y * cosR;
     float y2 = y1 * COS_P - g.z * SIN_P;
     float z2 = y1 * SIN_P + g.z * COS_P;
@@ -1217,6 +1219,7 @@ function createChoreoUniforms() {
     uGalaxyScaleXZ: { value: 1 },
     uGalaxyScaleY: { value: 1 },
     uGalaxyRollBoost: { value: 0 },
+    uGalaxyCenterX: { value: GALAXY_CENTER_X },
     uGalaxyCenterYOff: { value: 0 },
   };
 }
@@ -2328,7 +2331,13 @@ function StardustSculptedBody({
     const galaxyScaleXZ = isPortraitViewport ? 0.78 : 1.0;
     const galaxyScaleY = isPortraitViewport ? 1.52 : 1.0;
     const galaxyRollBoost = isPortraitViewport ? 0.22 : 0.0;
-    const galaxyCenterYOff = isPortraitViewport ? 0.45 : 0.0;
+    const galaxyCenterX = calibration.galaxyCenterX ?? GALAXY_CENTER_X;
+    const galaxyCenterYOff =
+      typeof calibration.galaxyCenterYOff === 'number'
+        ? calibration.galaxyCenterYOff
+        : isPortraitViewport
+          ? 0.45
+          : 0.0;
 
     depthVeilMat.uniforms.uTime.value = time;
     depthVeilMat.uniforms.uPointScale.value = pointScale;
@@ -2342,6 +2351,7 @@ function StardustSculptedBody({
     depthVeilMat.uniforms.uGalaxyScaleXZ.value = galaxyScaleXZ;
     depthVeilMat.uniforms.uGalaxyScaleY.value = galaxyScaleY;
     depthVeilMat.uniforms.uGalaxyRollBoost.value = galaxyRollBoost;
+    depthVeilMat.uniforms.uGalaxyCenterX.value = galaxyCenterX;
     depthVeilMat.uniforms.uGalaxyCenterYOff.value = galaxyCenterYOff;
     depthVeilMat.uniforms.uDirectSrgb.value = useBloomComposer ? 0.0 : 1.0;
     if (depthVeilRef.current) depthVeilRef.current.visible = choreo.wDeconstruct < 0.48;
@@ -2361,6 +2371,7 @@ function StardustSculptedBody({
       mat.uniforms.uGalaxyScaleXZ.value = galaxyScaleXZ;
       mat.uniforms.uGalaxyScaleY.value = galaxyScaleY;
       mat.uniforms.uGalaxyRollBoost.value = galaxyRollBoost;
+      mat.uniforms.uGalaxyCenterX.value = galaxyCenterX;
       mat.uniforms.uGalaxyCenterYOff.value = galaxyCenterYOff;
       mat.uniforms.uDirectSrgb.value = useBloomComposer ? 0.0 : 1.0;
     }
@@ -2380,7 +2391,8 @@ function StardustSculptedBody({
       tmpGalaxyCenterLocal,
       galaxyScaleXZ,
       galaxyRollBoost,
-      galaxyCenterYOff
+      galaxyCenterYOff,
+      galaxyCenterX
     );
     const targetStarX = THREE.MathUtils.lerp(0, tmpGalaxyCenterLocal.x, choreo.starCenterT);
     const targetStarY =
@@ -2861,6 +2873,7 @@ function StardustLightStreams({
           uGalaxyScaleXZ: { value: 1 },
           uGalaxyScaleY: { value: 1 },
           uGalaxyRollBoost: { value: 0 },
+          uGalaxyCenterX: { value: GALAXY_CENTER_X },
           uGalaxyCenterYOff: { value: 0 },
           uGapFreq: { value: st.gapFreq },
           uSeed: { value: sIdx * 2.15 + 0.5 },
@@ -2885,6 +2898,7 @@ function StardustLightStreams({
           uniform float uGalaxyScaleXZ;
           uniform float uGalaxyScaleY;
           uniform float uGalaxyRollBoost;
+          uniform float uGalaxyCenterX;
           uniform float uGalaxyCenterYOff;
 
           varying vec2 vUv;
@@ -2900,7 +2914,7 @@ function StardustLightStreams({
             const float SIN_P = 0.366273;
             const float INV_SQRT2 = 0.70710678;
 
-            float x1 = g.x * cosR - g.y * sinR - 0.52 * uGalaxyScaleXZ;
+            float x1 = g.x * cosR - g.y * sinR + uGalaxyCenterX * uGalaxyScaleXZ;
             float y1 = g.x * sinR + g.y * cosR;
             float y2 = y1 * COS_P - g.z * SIN_P;
             float z2 = y1 * SIN_P + g.z * COS_P;
@@ -3195,7 +3209,13 @@ function StardustLightStreams({
     const galaxyScaleXZ = isPortraitViewport ? 0.78 : 1.0;
     const galaxyScaleY = isPortraitViewport ? 1.52 : 1.0;
     const galaxyRollBoost = isPortraitViewport ? 0.22 : 0.0;
-    const galaxyCenterYOff = isPortraitViewport ? 0.45 : 0.0;
+    const galaxyCenterX = calibration.galaxyCenterX ?? GALAXY_CENTER_X;
+    const galaxyCenterYOff =
+      typeof calibration.galaxyCenterYOff === 'number'
+        ? calibration.galaxyCenterYOff
+        : isPortraitViewport
+          ? 0.45
+          : 0.0;
 
     for (const mat of streamMaterials) {
       mat.uniforms.uTime.value = time;
@@ -3208,6 +3228,7 @@ function StardustLightStreams({
       mat.uniforms.uGalaxyScaleXZ.value = galaxyScaleXZ;
       mat.uniforms.uGalaxyScaleY.value = galaxyScaleY;
       mat.uniforms.uGalaxyRollBoost.value = galaxyRollBoost;
+      mat.uniforms.uGalaxyCenterX.value = galaxyCenterX;
       mat.uniforms.uGalaxyCenterYOff.value = galaxyCenterYOff;
       mat.uniforms.uDirectSrgb.value = useBloomComposer ? 0.0 : 1.0;
     }
@@ -3225,6 +3246,7 @@ function StardustLightStreams({
     sparkMat.uniforms.uGalaxyScaleXZ.value = galaxyScaleXZ;
     sparkMat.uniforms.uGalaxyScaleY.value = galaxyScaleY;
     sparkMat.uniforms.uGalaxyRollBoost.value = galaxyRollBoost;
+    sparkMat.uniforms.uGalaxyCenterX.value = galaxyCenterX;
     sparkMat.uniforms.uGalaxyCenterYOff.value = galaxyCenterYOff;
     sparkMat.uniforms.uDirectSrgb.value = useBloomComposer ? 0.0 : 1.0;
   });

@@ -15,10 +15,11 @@ import type {
 } from '../../../types';
 import { SnowBurstSystem } from '../SnowBurstSystem';
 import {
-  OUTDOOR_V2_CALIBRATION,
   OutdoorV2ParticleTreeAssembly,
   OutdoorV2Snowfall,
   computeCoverFovDeg,
+  getOutdoorCalibration,
+  type OutdoorEdition,
 } from './outdoorV2Shared';
 import {
   applyStageOverrideSnapshot,
@@ -38,6 +39,7 @@ interface OutdoorV225DSceneProps {
   onSelectPhoto: (id: string | null) => void;
   onTriggerSkyBurst: (nx: number, ny: number) => void;
   isLite: boolean;
+  edition?: OutdoorEdition;
 }
 
 type View25DPreset = 'hero' | 'left' | 'right' | 'zoom';
@@ -64,12 +66,14 @@ const PRESET_25D: Record<View25DPreset, { px: number; py: number; zoom: number }
  * central snowy clearing with zero horizontal/vertical drift!
  */
 function Synced25DCamera({
+  edition,
   variant,
   sharedRef,
   bloomChoreoRef,
   bgLayerRef,
   fgLayerRef,
 }: {
+  edition: OutdoorEdition;
   variant: 'desktop' | 'mobile';
   sharedRef: MutableRefObject<ParallaxSharedState>;
   bloomChoreoRef: MutableRefObject<OutdoorBloomChoreographyState>;
@@ -82,11 +86,21 @@ function Synced25DCamera({
   const curZoom = useRef(0);
   const nativeFovY = variant === 'mobile' ? 64.299 : 38.94;
   const artAspect = variant === 'mobile' ? 576 / 1024 : 1024 / 576;
-  const calibration = OUTDOOR_V2_CALIBRATION[variant];
+  const calibration = getOutdoorCalibration(edition, variant);
 
   useEffect(() => {
+    const engineId = edition === 'v3' ? 'v3-2.5d' : 'v2-2.5d';
+    const activeAssetKB =
+      edition === 'v3'
+        ? variant === 'mobile'
+          ? 434.7
+          : 512.5
+        : variant === 'mobile'
+          ? 452.6
+          : 491.5;
     const handle = {
-      engine: 'v2-2.5d',
+      engine: engineId,
+      edition,
       variant,
       isReady: () => true,
       setPreset: (preset: View25DPreset) => {
@@ -113,10 +127,11 @@ function Synced25DCamera({
         };
       },
       getStats: () => ({
-        engine: 'v2-2.5d',
+        engine: engineId,
+        edition,
         variant,
         ready: true,
-        activeAssetKB: variant === 'mobile' ? 452.6 : 491.5,
+        activeAssetKB,
         geometries: gl.info.memory.geometries,
         textures: gl.info.memory.textures,
         pixelRatio: gl.getPixelRatio(),
@@ -133,7 +148,7 @@ function Synced25DCamera({
     return () => {
       delete (window as unknown as Record<string, unknown>).__outdoorV2Debug;
     };
-  }, [variant, gl, camera, size.width, size.height, sharedRef]);
+  }, [edition, variant, gl, camera, size.width, size.height, sharedRef]);
 
   useFrame((state, rawDelta) => {
     const dt = Math.min(rawDelta, 0.05);
@@ -205,6 +220,7 @@ export function OutdoorV225DScene({
   onSelectPhoto,
   onTriggerSkyBurst,
   isLite,
+  edition = 'v3',
 }: OutdoorV225DSceneProps) {
   const [viewport, setViewport] = useState(() => ({
     w: typeof window !== 'undefined' ? window.innerWidth : 1280,
@@ -219,7 +235,7 @@ export function OutdoorV225DScene({
 
   const isPortrait = viewport.w / Math.max(1, viewport.h) < 0.85;
   const variant: 'desktop' | 'mobile' = isPortrait ? 'mobile' : 'desktop';
-  const calibration = OUTDOOR_V2_CALIBRATION[variant];
+  const calibration = getOutdoorCalibration(edition, variant);
 
   const isMobileHardware = useMemo(() => {
     if (typeof window === 'undefined') return false;
@@ -229,16 +245,16 @@ export function OutdoorV225DScene({
   const bgUrl =
     variant === 'mobile'
       ? isLite
-        ? './scenes/outdoor_v2/25d/outdoor_mobile_lite.webp'
-        : './scenes/outdoor_v2/25d/outdoor_mobile_hd.webp'
+        ? `./scenes/outdoor_${edition}/25d/outdoor_mobile_lite.webp`
+        : `./scenes/outdoor_${edition}/25d/outdoor_mobile_hd.webp`
       : isLite
-        ? './scenes/outdoor_v2/25d/outdoor_desktop_lite.webp'
-        : './scenes/outdoor_v2/25d/outdoor_desktop_hd.webp';
+        ? `./scenes/outdoor_${edition}/25d/outdoor_desktop_lite.webp`
+        : `./scenes/outdoor_${edition}/25d/outdoor_desktop_hd.webp`;
 
   const fgUrl =
     variant === 'mobile'
-      ? './scenes/outdoor_v2/25d/outdoor_mobile_fg.webp'
-      : './scenes/outdoor_v2/25d/outdoor_desktop_fg.webp';
+      ? `./scenes/outdoor_${edition}/25d/outdoor_mobile_fg.webp`
+      : `./scenes/outdoor_${edition}/25d/outdoor_desktop_fg.webp`;
 
   const bgLayerRef = useRef<HTMLDivElement | null>(null);
   const fgLayerRef = useRef<HTMLDivElement | null>(null);
@@ -268,7 +284,8 @@ export function OutdoorV225DScene({
     <div
       className="w-full h-full relative overflow-hidden select-none touch-none"
       style={{ backgroundColor: '#050b18' }}
-      data-outdoor-engine="v2-2.5d"
+      data-outdoor-engine={edition === 'v3' ? 'v3-2.5d' : 'v2-2.5d'}
+      data-outdoor-edition={edition}
       data-outdoor-variant={variant}
       onPointerDown={(e) => {
         if (e.button !== 0 && e.pointerType === 'mouse') return;
@@ -380,6 +397,7 @@ export function OutdoorV225DScene({
           </Environment>
 
           <Synced25DCamera
+            edition={edition}
             variant={variant}
             sharedRef={sharedRef}
             bloomChoreoRef={bloomChoreoRef}

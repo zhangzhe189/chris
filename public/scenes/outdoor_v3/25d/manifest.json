@@ -1,0 +1,13 @@
+{
+  "edition": "outdoor-v3-25d-fallback",
+  "filesKB": {
+    "outdoor_desktop_hd.webp": 438.9,
+    "outdoor_desktop_lite.webp": 149.8,
+    "outdoor_desktop_fg.webp": 73.0,
+    "outdoor_mobile_hd.webp": 368.6,
+    "outdoor_mobile_lite.webp": 122.8,
+    "outdoor_mobile_fg.webp": 66.2
+  },
+  "desktopActiveKB": 511.9,
+  "mobileActiveKB": 434.8
+}

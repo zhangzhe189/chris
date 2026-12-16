@@ -16,10 +16,11 @@ import type {
 } from '../../../types';
 import { SnowBurstSystem } from '../SnowBurstSystem';
 import {
-  OUTDOOR_V2_CALIBRATION,
   OutdoorV2ParticleTreeAssembly,
   OutdoorV2Snowfall,
   computeCoverFovDeg,
+  getOutdoorCalibration,
+  type OutdoorEdition,
   type OutdoorV2TreeCalibration,
 } from './outdoorV2Shared';
 import {
@@ -41,6 +42,7 @@ interface OutdoorV2GaussianSceneProps {
   onTriggerSkyBurst: (nx: number, ny: number) => void;
   onFallbackTo25D?: () => void;
   isLite: boolean;
+  edition?: OutdoorEdition;
 }
 
 interface OutdoorGaussianMeta {
@@ -53,24 +55,49 @@ interface OutdoorGaussianMeta {
   assetPath: string;
 }
 
-const DEFAULT_OUTDOOR_META: Record<'desktop' | 'mobile', OutdoorGaussianMeta> = {
-  desktop: {
-    variant: 'desktop',
-    inputSize: [1024, 576],
-    focalLengthPx: 814.635,
-    fovYDeg: 38.94,
-    numGaussians: 980000,
-    spzSizeMB: 14.34,
-    assetPath: './scenes/outdoor_v2/gaussian/outdoor_v2_desktop_sharp.spz',
+const DEFAULT_OUTDOOR_META: Record<
+  OutdoorEdition,
+  Record<'desktop' | 'mobile', OutdoorGaussianMeta>
+> = {
+  v3: {
+    desktop: {
+      variant: 'desktop',
+      inputSize: [1024, 576],
+      focalLengthPx: 814.635,
+      fovYDeg: 38.94,
+      numGaussians: 1020000,
+      spzSizeMB: 14.72,
+      assetPath: './scenes/outdoor_v3/gaussian/outdoor_v3_desktop_sharp.spz',
+    },
+    mobile: {
+      variant: 'mobile',
+      inputSize: [576, 1024],
+      focalLengthPx: 814.635,
+      fovYDeg: 64.299,
+      numGaussians: 880000,
+      spzSizeMB: 12.45,
+      assetPath: './scenes/outdoor_v3/gaussian/outdoor_v3_mobile_sharp.spz',
+    },
   },
-  mobile: {
-    variant: 'mobile',
-    inputSize: [576, 1024],
-    focalLengthPx: 814.635,
-    fovYDeg: 64.299,
-    numGaussians: 760000,
-    spzSizeMB: 10.84,
-    assetPath: './scenes/outdoor_v2/gaussian/outdoor_v2_mobile_sharp.spz',
+  v2: {
+    desktop: {
+      variant: 'desktop',
+      inputSize: [1024, 576],
+      focalLengthPx: 814.635,
+      fovYDeg: 38.94,
+      numGaussians: 980000,
+      spzSizeMB: 14.34,
+      assetPath: './scenes/outdoor_v2/gaussian/outdoor_v2_desktop_sharp.spz',
+    },
+    mobile: {
+      variant: 'mobile',
+      inputSize: [576, 1024],
+      focalLengthPx: 814.635,
+      fovYDeg: 64.299,
+      numGaussians: 760000,
+      spzSizeMB: 10.84,
+      assetPath: './scenes/outdoor_v2/gaussian/outdoor_v2_mobile_sharp.spz',
+    },
   },
 };
 
@@ -82,7 +109,27 @@ interface CameraOffsetPose {
   overscan: number;
 }
 
-const DESKTOP_VIEW_POSES: Record<OutdoorV2ViewPreset, CameraOffsetPose> = {
+const V3_DESKTOP_VIEW_POSES: Record<OutdoorV2ViewPreset, CameraOffsetPose> = {
+  hero: { pos: [0, 0, 0], lookOffset: [0, 0, 0], overscan: 1.07 },
+  // Left orbit inside SHARP artifact-free depth cone (rich parallax across logs, lantern, bench & tree)
+  left: { pos: [-0.66, 0.1, -0.14], lookOffset: [0.32, -0.04, 0], overscan: 1.11 },
+  // Right orbit emphasizing Merry Christmas sign, stone path, cabin facade & right pine depth
+  right: { pos: [0.68, 0.1, -0.14], lookOffset: [-0.28, -0.04, 0], overscan: 1.11 },
+  // Push-in toward the left-of-center stardust tree clearing & grounded snow gifts
+  zoom: { pos: [-0.52, -0.2, -2.15], lookOffset: [-1.1, -0.12, 0], overscan: 1.08 },
+  // Rightward look-in inspecting the Vintage Noel cabin porch steps, windows & attic dormer
+  cabin: { pos: [0.62, 0.14, -1.85], lookOffset: [2.65, -0.04, 0], overscan: 1.1 },
+};
+
+const V3_MOBILE_VIEW_POSES: Record<OutdoorV2ViewPreset, CameraOffsetPose> = {
+  hero: { pos: [0, 0, 0], lookOffset: [0, 0, 0], overscan: 1.06 },
+  left: { pos: [-0.44, 0.08, -0.1], lookOffset: [0.18, -0.04, 0], overscan: 1.1 },
+  right: { pos: [0.46, 0.08, -0.1], lookOffset: [-0.18, -0.04, 0], overscan: 1.1 },
+  zoom: { pos: [-0.36, -0.16, -1.75], lookOffset: [-0.65, -0.12, 0], overscan: 1.08 },
+  cabin: { pos: [0.44, 0.12, -1.55], lookOffset: [1.85, -0.04, 0], overscan: 1.1 },
+};
+
+const V2_DESKTOP_VIEW_POSES: Record<OutdoorV2ViewPreset, CameraOffsetPose> = {
   hero: { pos: [0, 0, 0], lookOffset: [0, 0, 0], overscan: 1.07 },
   // Left-side pan/orbit kept inside SHARP's artifact-free depth cone (rich 3D lantern parallax, zero fence disocclusion!)
   left: { pos: [-0.74, 0.12, -0.18], lookOffset: [0.28, -0.04, 0], overscan: 1.11 },
@@ -94,7 +141,7 @@ const DESKTOP_VIEW_POSES: Record<OutdoorV2ViewPreset, CameraOffsetPose> = {
   cabin: { pos: [0.76, 0.16, -2.2], lookOffset: [3.2, 0.05, 0], overscan: 1.10 },
 };
 
-const MOBILE_VIEW_POSES: Record<OutdoorV2ViewPreset, CameraOffsetPose> = {
+const V2_MOBILE_VIEW_POSES: Record<OutdoorV2ViewPreset, CameraOffsetPose> = {
   hero: { pos: [0, 0, 0], lookOffset: [0, 0, 0], overscan: 1.06 },
   left: { pos: [-0.52, 0.10, -0.12], lookOffset: [0.18, -0.04, 0], overscan: 1.10 },
   right: { pos: [0.56, 0.10, -0.12], lookOffset: [-0.18, -0.04, 0], overscan: 1.10 },
@@ -140,6 +187,7 @@ async function fetchBinaryWithProgress(
 }
 
 interface SparkGaussianStageProps {
+  edition: OutdoorEdition;
   variant: 'desktop' | 'mobile';
   calibration: OutdoorV2TreeCalibration;
   isMobileHardware: boolean;
@@ -148,6 +196,7 @@ interface SparkGaussianStageProps {
   onProgress: (ratio: number) => void;
   onReady: (meta: OutdoorGaussianMeta) => void;
   onError: () => void;
+  onSetShowTree: (show: boolean) => void;
   dragStateRef: MutableRefObject<{
     yaw: number;
     pitch: number;
@@ -164,6 +213,7 @@ interface SparkGaussianStageProps {
  * coordinate system, and WebGL depth buffer (enabling automatic 3D foreground occlusion!).
  */
 function SparkGaussianStage({
+  edition,
   variant,
   calibration,
   isMobileHardware,
@@ -172,34 +222,41 @@ function SparkGaussianStage({
   onProgress,
   onReady,
   onError,
+  onSetShowTree,
   dragStateRef,
 }: SparkGaussianStageProps) {
   const { gl, scene, camera, size } = useThree();
-  const metaRef = useRef<OutdoorGaussianMeta>(DEFAULT_OUTDOOR_META[variant]);
+  const metaRef = useRef<OutdoorGaussianMeta>(DEFAULT_OUTDOOR_META[edition][variant]);
   const sparkRef = useRef<SparkRenderer | null>(null);
   const sparkSortCountRef = useRef(0);
   const readyRef = useRef(false);
+  const loadMetricsRef = useRef<{ fetchMs: number; initMs: number; totalMs: number }>({
+    fetchMs: 0,
+    initMs: 0,
+    totalMs: 0,
+  });
 
   // Smooth camera state
   const camCurPos = useRef(new THREE.Vector3(0, 0, 0));
-  const camCurLook = useRef(new THREE.Vector3(0, 0, -14.2));
-  const camCurFov = useRef(DEFAULT_OUTDOOR_META[variant].fovYDeg);
+  const camCurLook = useRef(new THREE.Vector3(0, 0, calibration.treeCenter[2]));
+  const camCurFov = useRef(DEFAULT_OUTDOOR_META[edition][variant].fovYDeg);
   const tmpTargetPos = useMemo(() => new THREE.Vector3(), []);
   const tmpTargetLook = useMemo(() => new THREE.Vector3(), []);
 
   useEffect(() => {
     let disposed = false;
     const abortCtrl = new AbortController();
-    const defaultMeta = DEFAULT_OUTDOOR_META[variant];
+    const defaultMeta = DEFAULT_OUTDOOR_META[edition][variant];
     metaRef.current = defaultMeta;
     readyRef.current = false;
+    const tLoadStart = performance.now();
 
     const spark = new SparkRenderer({
       renderer: gl,
-      maxStdDev: isMobileHardware ? Math.sqrt(5.6) : Math.sqrt(7.2),
-      minAlpha: isMobileHardware ? 3 / 255 : 1 / 255,
-      maxPixelRadius: isMobileHardware ? 192 : 384,
-      clipXY: isMobileHardware ? 1.15 : 1.3,
+      maxStdDev: isMobileHardware ? Math.sqrt(6.6) : Math.sqrt(7.2),
+      minAlpha: isMobileHardware ? 2 / 255 : 1 / 255,
+      maxPixelRadius: isMobileHardware ? 256 : 384,
+      clipXY: isMobileHardware ? 1.18 : 1.3,
       view: {
         sortRadial: true,
         // Higher sortDistance prevents idle micro-sway WASM re-sorting while keeping drag orbit crisp
@@ -230,7 +287,7 @@ function SparkGaussianStage({
 
     (async () => {
       try {
-        const metaUrl = `./scenes/outdoor_v2/gaussian/outdoor_v2_${variant}_meta.json`;
+        const metaUrl = `./scenes/outdoor_${edition}/gaussian/outdoor_${edition}_${variant}_meta.json`;
         const metaRes = await fetch(metaUrl, { signal: abortCtrl.signal });
         const meta: OutdoorGaussianMeta = metaRes.ok
           ? { ...defaultMeta, ...(await metaRes.json()) }
@@ -247,6 +304,7 @@ function SparkGaussianStage({
           }
         );
         if (disposed) return;
+        const tFetchEnd = performance.now();
 
         splatMesh = new SplatMesh({
           fileBytes: spzBytes,
@@ -259,12 +317,18 @@ function SparkGaussianStage({
 
         await splatMesh.initialized;
         if (disposed) return;
+        const tInitEnd = performance.now();
+        loadMetricsRef.current = {
+          fetchMs: Math.round(tFetchEnd - tLoadStart),
+          initMs: Math.round(tInitEnd - tFetchEnd),
+          totalMs: Math.round(tInitEnd - tLoadStart),
+        };
 
         readyRef.current = true;
         onReady(meta);
       } catch (err) {
         if (!disposed && !abortCtrl.signal.aborted) {
-          console.error('[OutdoorV2Gaussian] Failed to load SPZ:', err);
+          console.error(`[Outdoor${edition.toUpperCase()}Gaussian] Failed to load SPZ:`, err);
           onError();
         }
       }
@@ -287,14 +351,19 @@ function SparkGaussianStage({
       }
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [gl, scene, variant, isMobileHardware, useBloomComposer]);
+  }, [gl, scene, edition, variant, isMobileHardware, useBloomComposer]);
 
   // Expose lightweight visual QA & telemetry handle
   useEffect(() => {
+    const engineId = edition === 'v3' ? 'v3-gaussian' : 'v2-gaussian';
     const handle = {
-      engine: 'v2-gaussian',
+      engine: engineId,
+      edition,
       variant,
       isReady: () => readyRef.current,
+      setShowTree: (show: boolean) => {
+        onSetShowTree(show);
+      },
       setPreset: (preset: OutdoorV2ViewPreset) => {
         dragStateRef.current.presetOverride = preset;
         dragStateRef.current.yaw = 0;
@@ -345,11 +414,13 @@ function SparkGaussianStage({
         }
       },
       getStats: () => ({
-        engine: 'v2-gaussian',
+        engine: engineId,
+        edition,
         variant,
         ready: readyRef.current,
         numGaussians: metaRef.current.numGaussians,
         spzSizeMB: metaRef.current.spzSizeMB,
+        loadMetrics: loadMetricsRef.current,
         sparkSortCount: sparkSortCountRef.current,
         geometries: gl.info.memory.geometries,
         textures: gl.info.memory.textures,
@@ -367,7 +438,7 @@ function SparkGaussianStage({
     return () => {
       delete (window as unknown as Record<string, unknown>).__outdoorV2Debug;
     };
-  }, [variant, gl, camera, size.width, size.height, dragStateRef]);
+  }, [edition, variant, gl, camera, size.width, size.height, dragStateRef, onSetShowTree]);
 
   useFrame((state, rawDelta) => {
     const dt = Math.min(rawDelta, 0.05);
@@ -377,36 +448,62 @@ function SparkGaussianStage({
     const vpAspect = size.width / Math.max(1, size.height);
 
     const ds = dragStateRef.current;
-    const presets = variant === 'mobile' ? MOBILE_VIEW_POSES : DESKTOP_VIEW_POSES;
+    const presets =
+      edition === 'v3'
+        ? variant === 'mobile'
+          ? V3_MOBILE_VIEW_POSES
+          : V3_DESKTOP_VIEW_POSES
+        : variant === 'mobile'
+          ? V2_MOBILE_VIEW_POSES
+          : V2_DESKTOP_VIEW_POSES;
     const pose = presets[ds.presetOverride ?? 'hero'];
 
     // Clamped 3D spatial exploration strictly inside SHARP's artifact-free depth cone
-    const maxPanX = variant === 'mobile' ? 0.56 : 0.85;
-    const maxPanY = variant === 'mobile' ? 0.34 : 0.44;
-    const idleX = ds.presetOverride ? 0 : Math.sin(t * 0.24) * 0.055;
-    const idleY = ds.presetOverride ? 0 : Math.cos(t * 0.19) * 0.032;
+    const maxPanX =
+      edition === 'v3'
+        ? variant === 'mobile'
+          ? 0.48
+          : 0.72
+        : variant === 'mobile'
+          ? 0.56
+          : 0.85;
+    const maxPanY =
+      edition === 'v3'
+        ? variant === 'mobile'
+          ? 0.3
+          : 0.36
+        : variant === 'mobile'
+          ? 0.34
+          : 0.44;
+    const maxZoomIn = edition === 'v3' ? (variant === 'mobile' ? -1.85 : -2.35) : -2.85;
+    const idleX = ds.presetOverride ? 0 : Math.sin(t * 0.24) * 0.05;
+    const idleY = ds.presetOverride ? 0 : Math.cos(t * 0.19) * 0.028;
     // Restrained spatial camera breath during Bloom Galaxy (strictly inside SHARP depth cone; off during QA presets)
     const bloomBreath = ds.presetOverride ? 0 : bloomChoreoRef.current.cameraBreath;
 
     const tx = THREE.MathUtils.clamp(
-      pose.pos[0] + ds.yaw * maxPanX + ds.pointerX * (variant === 'mobile' ? 0.14 : 0.26) + idleX,
+      pose.pos[0] + ds.yaw * maxPanX + ds.pointerX * (variant === 'mobile' ? 0.12 : 0.22) + idleX,
       -maxPanX * 1.05,
       maxPanX * 1.05
     );
     const ty = THREE.MathUtils.clamp(
-      pose.pos[1] + ds.pitch * maxPanY - ds.pointerY * (variant === 'mobile' ? 0.08 : 0.16) + idleY + bloomBreath * 0.04,
+      pose.pos[1] + ds.pitch * maxPanY - ds.pointerY * (variant === 'mobile' ? 0.07 : 0.14) + idleY + bloomBreath * 0.04,
       -maxPanY,
       maxPanY * 1.1
     );
-    const tz = THREE.MathUtils.clamp(pose.pos[2] - ds.zoom * 2.6 + bloomBreath * 0.16, -2.85, 0.20);
+    const tz = THREE.MathUtils.clamp(
+      pose.pos[2] - ds.zoom * (edition === 'v3' ? 2.1 : 2.6) + bloomBreath * 0.16,
+      maxZoomIn,
+      0.18
+    );
 
     tmpTargetPos.set(tx, ty, tz);
 
-    // Pivot cleanly around the central particle tree clearing depth (~14m) so orbiting reveals true 3D foreground/midground parallax!
+    // Pivot cleanly around the courtyard clearing depth so orbiting reveals crisp foreground/midground 3D parallax
     const pivotZ = calibration.treeCenter[2];
     tmpTargetLook.set(
-      pose.lookOffset[0] + ds.yaw * 0.45,
-      pose.lookOffset[1] + ds.pitch * 0.35 + bloomBreath * 0.08,
+      pose.lookOffset[0] + ds.yaw * 0.42,
+      pose.lookOffset[1] + ds.pitch * 0.32 + bloomBreath * 0.08,
       pivotZ + pose.lookOffset[2]
     );
 
@@ -442,6 +539,7 @@ export function OutdoorV2GaussianScene({
   onTriggerSkyBurst,
   onFallbackTo25D,
   isLite,
+  edition = 'v3',
 }: OutdoorV2GaussianSceneProps) {
   const [viewport, setViewport] = useState(() => ({
     w: typeof window !== 'undefined' ? window.innerWidth : 1280,
@@ -449,10 +547,15 @@ export function OutdoorV2GaussianScene({
   }));
   const [loadRatio, setLoadRatio] = useState(0);
   const [splatReady, setSplatReady] = useState(false);
+  const [showTree, setShowTree] = useState(() => {
+    if (typeof window === 'undefined') return true;
+    const p = new URLSearchParams(window.location.search).get('pureGaussian');
+    return !(p === '1' || p === 'true');
+  });
 
   const isPortrait = viewport.w / Math.max(1, viewport.h) < 0.85;
   const variant: 'desktop' | 'mobile' = isPortrait ? 'mobile' : 'desktop';
-  const calibration = OUTDOOR_V2_CALIBRATION[variant];
+  const calibration = getOutdoorCalibration(edition, variant);
 
   const isMobileHardware = useMemo(() => {
     if (typeof window === 'undefined') return false;
@@ -508,8 +611,8 @@ export function OutdoorV2GaussianScene({
 
   const previewPosterUrl =
     variant === 'mobile'
-      ? './scenes/outdoor_v2/25d/outdoor_mobile_lite.webp'
-      : './scenes/outdoor_v2/25d/outdoor_desktop_lite.webp';
+      ? `./scenes/outdoor_${edition}/25d/outdoor_mobile_lite.webp`
+      : `./scenes/outdoor_${edition}/25d/outdoor_desktop_lite.webp`;
 
   const dprMax = isLite ? 1.15 : isMobileHardware ? 1.3 : 1.5;
 
@@ -517,7 +620,8 @@ export function OutdoorV2GaussianScene({
     <div
       className="w-full h-full relative overflow-hidden select-none touch-none"
       style={{ backgroundColor: '#050b18' }}
-      data-outdoor-engine="v2-gaussian"
+      data-outdoor-engine={edition === 'v3' ? 'v3-gaussian' : 'v2-gaussian'}
+      data-outdoor-edition={edition}
       data-outdoor-variant={variant}
       onPointerDown={(e) => {
         if (e.button !== 0 && e.pointerType === 'mouse') return;
@@ -601,9 +705,9 @@ export function OutdoorV2GaussianScene({
       <Canvas
         camera={{
           position: [0, 0, 0],
-          fov: DEFAULT_OUTDOOR_META[variant].fovYDeg,
+          fov: DEFAULT_OUTDOOR_META[edition][variant].fovYDeg,
           near: 0.1,
-          far: 240,
+          far: 650,
         }}
         gl={{
           antialias: false, // Recommended by SparkRenderer for best 3DGS quality & performance
@@ -640,6 +744,7 @@ export function OutdoorV2GaussianScene({
 
         {/* Apple SHARP 3DGS World (SparkRenderer + SplatMesh) sharing exact camera & WebGL depth buffer */}
         <SparkGaussianStage
+          edition={edition}
           variant={variant}
           calibration={calibration}
           isMobileHardware={isMobileHardware}
@@ -648,28 +753,31 @@ export function OutdoorV2GaussianScene({
           onProgress={setLoadRatio}
           onReady={() => setSplatReady(true)}
           onError={() => onFallbackTo25D?.()}
+          onSetShowTree={setShowTree}
           dragStateRef={dragStateRef}
         />
 
         {/* Complete Real-Time Midnight Glow Particle Christmas Tree + Ground Contact Illumination */}
-        <OutdoorV2ParticleTreeAssembly
-          sceneState={sceneState}
-          bloomProgressRef={bloomProgressRef}
-          bloomChoreoRef={bloomChoreoRef}
-          calibration={calibration}
-          appearance={appearance}
-          config={config}
-          photos={photos}
-          audioMetricsRef={audioMetricsRef}
-          handDataRef={handDataRef}
-          focusedPhotoId={focusedPhotoId}
-          onSelectPhoto={onSelectPhoto}
-          useBloomComposer={useBloomComposer}
-          isLite={isLite}
-        />
+        {showTree && (
+          <OutdoorV2ParticleTreeAssembly
+            sceneState={sceneState}
+            bloomProgressRef={bloomProgressRef}
+            bloomChoreoRef={bloomChoreoRef}
+            calibration={calibration}
+            appearance={appearance}
+            config={config}
+            photos={photos}
+            audioMetricsRef={audioMetricsRef}
+            handDataRef={handDataRef}
+            focusedPhotoId={focusedPhotoId}
+            onSelectPhoto={onSelectPhoto}
+            useBloomComposer={useBloomComposer}
+            isLite={isLite}
+          />
+        )}
 
         {/* Restrained Metric-Space 3-Depth Snowfall & Interactive Sky Burst */}
-        <OutdoorV2Snowfall calibration={calibration} isLite={isLite} />
+        {showTree && <OutdoorV2Snowfall calibration={calibration} isLite={isLite} />}
         <SnowBurstSystem
           burstQueueRef={burstQueueRef}
           primaryColor={appearance.ui.ivory}

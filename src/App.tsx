@@ -90,23 +90,29 @@ function detectLiteMode(): boolean {
 }
 
 function detectOutdoorEngineMode(): OutdoorEngineMode {
-  if (typeof window === 'undefined') return 'v2-gaussian';
+  if (typeof window === 'undefined') return 'v3-gaussian';
   const params = new URLSearchParams(window.location.search);
   const engine = params.get('outdoorEngine');
   if (engine === 'v1' || engine === 'v1-3d' || engine === '3d') {
     return 'v1-3d';
   }
-  if (engine === 'v2-2.5d' || engine === '2.5d') {
+  if (engine === 'v2-2.5d' || engine === 'v2-legacy-2.5d') {
     return 'v2-2.5d';
   }
-  if (engine === 'v2-gaussian' || engine === 'v2' || engine === 'gaussian') {
+  if (engine === 'v2-gaussian' || engine === 'v2' || engine === 'v2-legacy') {
     return 'v2-gaussian';
   }
-  // Default: Apple SHARP 3DGS on both desktop (landscape) & mobile (portrait); fall back to 2.5D on ?lite
-  if (params.has('lite')) {
-    return 'v2-2.5d';
+  if (engine === 'v3-2.5d' || engine === '2.5d') {
+    return 'v3-2.5d';
   }
-  return 'v2-gaussian';
+  if (engine === 'v3-gaussian' || engine === 'v3' || engine === 'gaussian') {
+    return 'v3-gaussian';
+  }
+  // Default: Outdoor V3 Apple SHARP 3DGS on both desktop (landscape) & mobile (portrait); fall back to 2.5D on ?lite
+  if (params.has('lite')) {
+    return 'v3-2.5d';
+  }
+  return 'v3-gaussian';
 }
 
 function detectCabinEngineMode(): CabinEngineMode {
@@ -825,8 +831,10 @@ export function App() {
                 isLite={isLite}
               />
             )
-          ) : outdoorEngine === 'v2-gaussian' ? (
+          ) : outdoorEngine === 'v3-gaussian' || outdoorEngine === 'v2-gaussian' ? (
             <OutdoorV2GaussianScene
+              key={outdoorEngine}
+              edition={outdoorEngine === 'v2-gaussian' ? 'v2' : 'v3'}
               sceneState={effectiveSceneState}
               appearance={appearance}
               config={config}
@@ -837,11 +845,15 @@ export function App() {
               focusedPhotoId={focusedPhotoId}
               onSelectPhoto={setFocusedPhotoId}
               onTriggerSkyBurst={queueSnowBurst}
-              onFallbackTo25D={() => setOutdoorEngine('v2-2.5d')}
+              onFallbackTo25D={() =>
+                setOutdoorEngine(outdoorEngine === 'v2-gaussian' ? 'v2-2.5d' : 'v3-2.5d')
+              }
               isLite={isLite}
             />
-          ) : outdoorEngine === 'v2-2.5d' ? (
+          ) : outdoorEngine === 'v3-2.5d' || outdoorEngine === 'v2-2.5d' ? (
             <OutdoorV225DScene
+              key={outdoorEngine}
+              edition={outdoorEngine === 'v2-2.5d' ? 'v2' : 'v3'}
               sceneState={effectiveSceneState}
               appearance={appearance}
               config={config}

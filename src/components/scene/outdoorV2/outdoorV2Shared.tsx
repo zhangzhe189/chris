@@ -17,6 +17,8 @@ import {
   type OutdoorBloomChoreographyState,
 } from './outdoorV2BloomChoreography';
 
+export type OutdoorEdition = 'v3' | 'v2';
+
 export interface OutdoorV2TreeCalibration {
   /** Metric 3D position of the tree assembly center in SHARP/Three.js camera space */
   treeCenter: [number, number, number];
@@ -36,11 +38,17 @@ export interface OutdoorV2TreeCalibration {
   snowHalfX: number;
   /** Snowfall vertical [minY, maxY] in meters */
   snowYRange: [number, number];
+  /** Optional Bloom galaxy horizontal center in local tree units (defaults to GALAXY_CENTER_X = -0.52) */
+  galaxyCenterX?: number;
+  /** Optional Bloom galaxy vertical offset in local tree units */
+  galaxyCenterYOff?: number;
+  /** Subtle warm golden snow spill multiplier under the tree in Quiet mode (0 = V2 minimal, 0.09 = V3 warm clearing bounce) */
+  snowWarmGlowBoost?: number;
 }
 
 /**
  * Exact metric calibrations computed directly from Apple SHARP `outdoor_v2_{desktop,mobile}_meta.json`
- * (`clearingPlane` + `clearing_center` + `fg_lantern` + `cabin_facade`).
+ * (preserved legacy Outdoor V2 baseline).
  */
 export const OUTDOOR_V2_CALIBRATION: Record<'desktop' | 'mobile', OutdoorV2TreeCalibration> = {
   desktop: {
@@ -67,6 +75,101 @@ export const OUTDOOR_V2_CALIBRATION: Record<'desktop' | 'mobile', OutdoorV2TreeC
     snowHalfX: 7.2,
     snowYRange: [-3.4, 7.6],
   },
+};
+
+/**
+ * Exact metric calibrations computed directly from Apple SHARP `outdoor_v3_{desktop,mobile}_meta.json`
+ * (`clearingPlane` RMSE 1.54cm Desktop / 2.66cm Mobile) & matched to the finalized woodland full-effect refs.
+ */
+export const OUTDOOR_V3_CALIBRATION: Record<'desktop' | 'mobile', OutdoorV2TreeCalibration> = {
+  desktop: {
+    // Ray (u=0.365, v=0.722) hits SHARP clearingPlane at (-2.336, -2.160, -13.764);
+    // scale=0.412 -> bottom nestled at -2.16m, star at +3.44m (screen v~0.115), cleanly between left bench (-10.9m) & cabin (-19.5m)
+    treeCenter: [-2.34, 0.54, -13.76],
+    treeScale: 0.412,
+    groundY: -2.16,
+    groundNormal: [0.0134, 0.9994, -0.0314],
+    groundPlane: { a: -0.01338, b: 0.0314, c: -1.7595 },
+    glowRadius: 4.55,
+    snowZRange: [-3.4, -26.0],
+    snowHalfX: 11.2,
+    snowYRange: [-2.6, 6.2],
+    // Shifts Stage 3/4 Bloom galaxy & Polaroids cleanly UP and left of the cabin gable roof into the deep starry sky
+    galaxyCenterX: 2.05,
+    galaxyCenterYOff: 2.05,
+    snowWarmGlowBoost: 0.24,
+  },
+  mobile: {
+    // Ray (u=0.348, v=0.660) hits SHARP clearingPlane at (-2.015, -3.771, -18.75);
+    // scale=0.465 -> bottom at -3.77m, star at +2.64m, clearing both cabin porch right & 390x844 viewport left!
+    treeCenter: [-2.015, -0.632, -18.75],
+    treeScale: 0.465,
+    groundY: -3.771,
+    groundNormal: [0.0447, 0.9975, -0.0556],
+    groundPlane: { a: -0.04478, b: 0.05579, c: -2.8156 },
+    glowRadius: 4.9,
+    snowZRange: [-3.4, -30.0],
+    snowHalfX: 8.6,
+    snowYRange: [-4.2, 8.8],
+    // Lifts Stage 3/4 Bloom galaxy & Polaroids cleanly ABOVE the cabin roof into the wide starry upper sky on 9:16 & 390x844
+    galaxyCenterX: 2.25,
+    galaxyCenterYOff: 5.45,
+    snowWarmGlowBoost: 0.24,
+  },
+};
+
+export function getOutdoorCalibration(
+  edition: OutdoorEdition,
+  variant: 'desktop' | 'mobile'
+): OutdoorV2TreeCalibration {
+  return edition === 'v2' ? OUTDOOR_V2_CALIBRATION[variant] : OUTDOOR_V3_CALIBRATION[variant];
+}
+
+/**
+ * Reserved 3D spatial anchor registry for Outdoor V3 (measured directly from Apple SHARP metric reconstructions).
+ * Used to coordinate future dynamic environmental layers, emissive lighting accents, standalone 3D props,
+ * and cabin entrance transitions without overlapping the Gaussian depth buffer or V6-B particle tree.
+ */
+export interface OutdoorV3SpatialAnchor {
+  id: string;
+  layer: 'sky-dynamic' | 'atmosphere-dynamic' | 'light-accent' | 'standalone-prop' | 'portal-trigger';
+  /** Approximate metric 3D position in Three.js camera space [x, y, z] */
+  pos3: [number, number, number];
+  /** Normalized master UV rectangle [u0, v0, u1, v1] for 2.5D fallback / hotspot projection */
+  uvRect: [number, number, number, number];
+  /** Depth occlusion discipline against SHARP splats */
+  depthPolicy: 'depth-tested' | 'behind-foreground-boughs' | 'sky-backdrop';
+}
+
+export const OUTDOOR_V3_RESERVED_ANCHORS: Record<'desktop' | 'mobile', OutdoorV3SpatialAnchor[]> = {
+  desktop: [
+    { id: 'sky-aurora', layer: 'sky-dynamic', pos3: [8.76, 14.91, -55.37], uvRect: [0.45, 0.06, 0.82, 0.26], depthPolicy: 'sky-backdrop' },
+    { id: 'sky-meteors', layer: 'sky-dynamic', pos3: [-3.0, 15.68, -52.62], uvRect: [0.28, 0.02, 0.68, 0.2], depthPolicy: 'sky-backdrop' },
+    { id: 'chimney-smoke', layer: 'atmosphere-dynamic', pos3: [5.02, 3.67, -25.1], uvRect: [0.64, 0.25, 0.678, 0.33], depthPolicy: 'behind-foreground-boughs' },
+    { id: 'cabin-eaves-lights', layer: 'light-accent', pos3: [4.72, 0.28, -20.42], uvRect: [0.55, 0.455, 0.8, 0.51], depthPolicy: 'depth-tested' },
+    { id: 'fg-bough-lights-left', layer: 'light-accent', pos3: [-3.46, 2.37, -7.75], uvRect: [0.0, 0.0, 0.27, 0.3], depthPolicy: 'depth-tested' },
+    { id: 'fg-bough-lights-right', layer: 'light-accent', pos3: [3.05, 1.9, -6.38], uvRect: [0.67, 0.0, 1.0, 0.27], depthPolicy: 'depth-tested' },
+    { id: 'lantern-left-kerosene', layer: 'light-accent', pos3: [-2.4, -1.74, -6.15], uvRect: [0.165, 0.805, 0.212, 0.945], depthPolicy: 'depth-tested' },
+    { id: 'lantern-right-kerosene', layer: 'light-accent', pos3: [1.94, -1.77, -6.12], uvRect: [0.73, 0.815, 0.775, 0.955], depthPolicy: 'depth-tested' },
+    { id: 'cabin-windows-warm', layer: 'light-accent', pos3: [6.33, 0.12, -20.74], uvRect: [0.62, 0.33, 0.89, 0.58], depthPolicy: 'depth-tested' },
+    { id: 'prop-snowman-sled', layer: 'standalone-prop', pos3: [5.04, -2.06, -12.39], uvRect: [0.76, 0.67, 0.89, 0.77], depthPolicy: 'depth-tested' },
+    { id: 'prop-merry-sign', layer: 'standalone-prop', pos3: [1.66, -1.5, -6.61], uvRect: [0.658, 0.695, 0.742, 0.925], depthPolicy: 'depth-tested' },
+    { id: 'portal-cabin-entrance', layer: 'portal-trigger', pos3: [3.93, -2.16, -19.54], uvRect: [0.6, 0.5, 0.72, 0.685], depthPolicy: 'depth-tested' },
+  ],
+  mobile: [
+    { id: 'sky-aurora', layer: 'sky-dynamic', pos3: [11.61, 39.8, -143.25], uvRect: [0.36, 0.15, 0.9, 0.36], depthPolicy: 'sky-backdrop' },
+    { id: 'sky-meteors', layer: 'sky-dynamic', pos3: [-0.69, 25.53, -58.05], uvRect: [0.18, 0.08, 0.82, 0.28], depthPolicy: 'sky-backdrop' },
+    { id: 'chimney-smoke', layer: 'atmosphere-dynamic', pos3: [4.31, 3.4, -34.68], uvRect: [0.645, 0.395, 0.705, 0.445], depthPolicy: 'behind-foreground-boughs' },
+    { id: 'cabin-eaves-lights', layer: 'light-accent', pos3: [4.17, -0.77, -28.42], uvRect: [0.51, 0.5, 0.88, 0.545], depthPolicy: 'depth-tested' },
+    { id: 'fg-bough-lights-left', layer: 'light-accent', pos3: [-1.28, 3.38, -5.89], uvRect: [0.0, 0.0, 0.44, 0.28], depthPolicy: 'depth-tested' },
+    { id: 'fg-bough-lights-right', layer: 'light-accent', pos3: [1.65, 3.56, -6.49], uvRect: [0.55, 0.0, 1.0, 0.19], depthPolicy: 'depth-tested' },
+    { id: 'lantern-left-kerosene', layer: 'light-accent', pos3: [-0.98, -2.76, -5.84], uvRect: [0.22, 0.81, 0.305, 0.91], depthPolicy: 'depth-tested' },
+    { id: 'lantern-right-kerosene', layer: 'light-accent', pos3: [1.48, -2.84, -6.33], uvRect: [0.79, 0.795, 0.87, 0.89], depthPolicy: 'depth-tested' },
+    { id: 'cabin-windows-warm', layer: 'light-accent', pos3: [6.34, -1.2, -27.14], uvRect: [0.615, 0.44, 0.99, 0.58], depthPolicy: 'depth-tested' },
+    { id: 'prop-snowman-sled', layer: 'standalone-prop', pos3: [3.88, -3.57, -16.05], uvRect: [0.75, 0.63, 0.94, 0.705], depthPolicy: 'depth-tested' },
+    { id: 'prop-merry-sign', layer: 'standalone-prop', pos3: [1.16, -2.55, -7.07], uvRect: [0.655, 0.7, 0.81, 0.855], depthPolicy: 'depth-tested' },
+    { id: 'portal-cabin-entrance', layer: 'portal-trigger', pos3: [3.06, -4.29, -27.8], uvRect: [0.58, 0.525, 0.74, 0.64], depthPolicy: 'depth-tested' },
+  ],
 };
 
 export function computeCoverFovDeg(
@@ -108,26 +211,37 @@ export function SnowContactGlowProxy({
     return new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), n);
   }, [calibration.groundNormal]);
 
+  const warmSpillStrength = calibration.snowWarmGlowBoost ?? 0.0;
   const glowUniforms = useMemo(
     () => ({
       uColorCore: { value: new THREE.Color(groundCoreColor) },
       uColorWarm: { value: new THREE.Color('#ffbe66') },
       uStrength: { value: 1.0 },
       uGalaxyReflect: { value: 0.0 },
+      uWarmSpill: { value: 0.0 },
       uTime: { value: 0 },
     }),
     []
+  );
+
+  const warmGlazeUniforms = useMemo(
+    () => ({
+      uOpacity: { value: warmSpillStrength },
+      uTime: { value: 0 },
+    }),
+    [warmSpillStrength]
   );
 
   useEffect(() => {
     glowUniforms.uColorCore.value.set(groundCoreColor);
   }, [groundCoreColor, glowUniforms]);
 
+  const baseAoOpacity = warmSpillStrength > 0 ? 0.50 : 0.42;
   const shadowUniforms = useMemo(
     () => ({
-      uOpacity: { value: 0.42 },
+      uOpacity: { value: baseAoOpacity },
     }),
-    []
+    [baseAoOpacity]
   );
 
   // Subtle irregular snow-hugging stardust specks along broken ground curves (zero glowing pad!)
@@ -208,7 +322,10 @@ export function SnowContactGlowProxy({
     glowUniforms.uTime.value = t;
     glowUniforms.uStrength.value = quietTreeStrength * breath;
     glowUniforms.uGalaxyReflect.value = galaxyReflect * breath;
-    shadowUniforms.uOpacity.value = 0.42 * quietTreeStrength;
+    shadowUniforms.uOpacity.value = baseAoOpacity * quietTreeStrength;
+    warmGlazeUniforms.uTime.value = t;
+    warmGlazeUniforms.uOpacity.value =
+      warmSpillStrength * Math.max(quietTreeStrength, galaxyReflect * 0.42) * breath;
 
     if (baseLightRef.current) {
       // Gifts remain on snow: warm overhead starlight gently lifts gift satin sheen in Stage 3/4!
@@ -285,6 +402,53 @@ export function SnowContactGlowProxy({
         />
       </mesh>
 
+      {/* 1B. Cozy Lantern-Gold Snow Bounce Glaze (NormalBlending tints bright sunlit snow warmly without white-out!) */}
+      {warmSpillStrength > 0 && (
+        <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, 0.014, 0]} renderOrder={4}>
+          <planeGeometry args={[calibration.glowRadius * 1.92, calibration.glowRadius * 1.56]} />
+          <shaderMaterial
+            transparent
+            depthWrite={false}
+            depthTest
+            uniforms={warmGlazeUniforms}
+            vertexShader={/* glsl */ `
+              varying vec2 vUv;
+              void main() {
+                vUv = uv;
+                gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+              }
+            `}
+            fragmentShader={/* glsl */ `
+              uniform float uOpacity;
+              uniform float uTime;
+              varying vec2 vUv;
+              void main() {
+                vec2 p = (vUv - 0.5) * 2.0;
+                float ang = atan(p.y, p.x);
+                float wobble = 1.0 + 0.08 * sin(ang * 3.0 - 0.4) + 0.05 * cos(ang * 5.0 + 0.8);
+                vec2 q = p * vec2(1.0, 1.14);
+                float d = length(q) / wobble;
+                if (d > 1.0) discard;
+
+                // Soft feathered radial golden reflection matching the kerosene lanterns on bright snow
+                float innerPool = exp(-d * d * 4.4);
+                float wideWash = exp(-d * d * 1.95) * 0.46;
+                float snowDriftGrain = 0.86 + 0.14 * sin(p.x * 9.5 + p.y * 7.2 + uTime * 0.35);
+                float edge = 1.0 - smoothstep(0.55, 0.98, d);
+                float alpha = clamp((innerPool + wideWash) * snowDriftGrain * edge * uOpacity, 0.0, 0.34);
+                if (alpha < 0.004) discard;
+
+                // Rich amber-champagne lantern spill (never washes snow to sterile white)
+                vec3 warmCore = vec3(0.98, 0.78, 0.42);
+                vec3 amberOuter = vec3(0.92, 0.65, 0.28);
+                vec3 col = mix(warmCore, amberOuter, smoothstep(0.08, 0.72, d));
+                gl_FragColor = vec4(col, alpha);
+              }
+            `}
+          />
+        </mesh>
+      )}
+
       {/* 2. Broken, Organic Ground-Flowing Stardust Drift Trails + Subtle Pressed-Snow Rim Light
              (ZERO complete circular ring, ZERO magic-circle hover pad!) */}
       <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, 0.020, 0]} renderOrder={5}>
@@ -307,6 +471,7 @@ export function SnowContactGlowProxy({
             uniform vec3 uColorWarm;
             uniform float uStrength;
             uniform float uGalaxyReflect;
+            uniform float uWarmSpill;
             uniform float uTime;
             varying vec2 vUv;
             void main() {
@@ -319,8 +484,10 @@ export function SnowContactGlowProxy({
               float frontLipDir = clamp(p.y * 0.82 - p.x * 0.46 + 0.16, 0.0, 1.0);
               float snowLipRim = exp(-pow(r - 0.36, 2.0) * 34.0) * frontLipDir * 0.068;
 
-              // B) Whisper-soft uneven root reflection (NO golden mist pool, NO glowing floor pad!)
+              // B) Whisper-soft uneven root reflection + optional cozy snow warm spill (feathered, organic, zero hard disc!)
               float rootBounce = exp(-r2 * 26.0) * (0.032 + 0.014 * sin(ang * 2.0 + 0.9));
+              float snowRipple = 0.80 + 0.20 * sin(p.x * 6.2 + p.y * 4.8 + 0.4);
+              float warmSnowSpill = exp(-r2 * 4.2) * snowRipple * uWarmSpill;
 
               // C) 2 Ultra-Subtle Broken Snow-Surface Stardust Trails (>60% empty snow gaps — never a ring!)
               float rWarp1 = r + 0.068 * sin(ang * 2.0 + 0.8) + 0.036 * cos(ang * 3.0 - 0.5);
@@ -343,7 +510,7 @@ export function SnowContactGlowProxy({
               float galaxySnowWash = exp(-r2 * 2.65) * rippleMod * 0.115 * uGalaxyReflect;
 
               float borderFade = 1.0 - smoothstep(0.58, 0.94, r);
-              float quietPart = (rootBounce + snowLipRim + driftTrails) * uStrength;
+              float quietPart = (rootBounce + warmSnowSpill + snowLipRim + driftTrails) * uStrength;
               float intensity = (quietPart + galaxySnowWash) * borderFade;
 
               // Crisp pale champagne & warm ivory tint (zero heavy yellow fog!)
@@ -354,7 +521,7 @@ export function SnowContactGlowProxy({
               );
               col = mix(col, vec3(0.97, 0.94, 0.88), clamp(snowLipRim * 8.0, 0.0, 0.55));
 
-              float outAlpha = clamp(intensity, 0.0, 0.16);
+              float outAlpha = clamp(intensity, 0.0, 0.22);
               if (outAlpha < 0.003) discard;
               gl_FragColor = vec4(col, outAlpha);
             }
@@ -714,6 +881,8 @@ export function OutdoorV2ParticleTreeAssembly({
             polaroidStyle={appearance.features}
             floatAmp={appearance.motion.polaroidFloatAmp}
             revealInBloomOnly
+            galaxyCenterX={calibration.galaxyCenterX}
+            galaxyCenterYOff={calibration.galaxyCenterYOff}
           />
         </group>
       </group>

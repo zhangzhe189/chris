@@ -36,12 +36,13 @@ export function projectCameraGalaxyToTreeLocal(
   out: THREE.Vector3,
   scaleXZ = 1.0,
   rollBoostRad = 0.0,
-  centerYOffset = 0.0
+  centerYOffset = 0.0,
+  centerX = GALAXY_CENTER_X
 ): THREE.Vector3 {
   const roll = GALAXY_ROLL_RAD + rollBoostRad;
   const cosR = Math.cos(roll);
   const sinR = Math.sin(roll);
-  const x1 = gx * cosR - gy * sinR + GALAXY_CENTER_X * scaleXZ;
+  const x1 = gx * cosR - gy * sinR + centerX * scaleXZ;
   const y1 = gx * sinR + gy * cosR;
   const y2 = y1 * COS_PITCH - gz * SIN_PITCH;
   const z2 = y1 * SIN_PITCH + gz * COS_PITCH;
