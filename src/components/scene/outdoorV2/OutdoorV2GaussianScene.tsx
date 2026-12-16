@@ -28,6 +28,18 @@ import {
   createInitialBloomChoreography,
   type OutdoorBloomChoreographyState,
 } from './outdoorV2BloomChoreography';
+import {
+  DEFAULT_OUTDOOR_V3_ENV_FLAGS,
+  OutdoorV3EnvDebugPanel,
+  OutdoorV3Environment,
+  resolveInitialEnvFlags,
+  resolveInitialEnvParams,
+  resolveInitialPhase1Baseline,
+  resolveShowEnvDebugPanel,
+  type OutdoorV3EnvEffectKey,
+  type OutdoorV3EnvFlags,
+  type OutdoorV3EnvParams,
+} from './OutdoorV3Environment';
 
 interface OutdoorV2GaussianSceneProps {
   sceneState: SceneState;
@@ -197,6 +209,13 @@ interface SparkGaussianStageProps {
   onReady: (meta: OutdoorGaussianMeta) => void;
   onError: () => void;
   onSetShowTree: (show: boolean) => void;
+  phase1BaselineRef: MutableRefObject<boolean>;
+  onSetPhase1Baseline: (enabled: boolean) => void;
+  envFlagsRef: MutableRefObject<OutdoorV3EnvFlags>;
+  onSetEnvFlags: (patch: Partial<OutdoorV3EnvFlags>) => void;
+  onSetEnvSolo: (key: OutdoorV3EnvEffectKey | 'all' | 'none') => void;
+  envParamsRef: MutableRefObject<OutdoorV3EnvParams>;
+  onTriggerMeteor: () => void;
   dragStateRef: MutableRefObject<{
     yaw: number;
     pitch: number;
@@ -223,6 +242,13 @@ function SparkGaussianStage({
   onReady,
   onError,
   onSetShowTree,
+  phase1BaselineRef,
+  onSetPhase1Baseline,
+  envFlagsRef,
+  onSetEnvFlags,
+  onSetEnvSolo,
+  envParamsRef,
+  onTriggerMeteor,
   dragStateRef,
 }: SparkGaussianStageProps) {
   const { gl, scene, camera, size } = useThree();
@@ -364,6 +390,24 @@ function SparkGaussianStage({
       setShowTree: (show: boolean) => {
         onSetShowTree(show);
       },
+      setPhase1Baseline: (enabled: boolean) => {
+        onSetPhase1Baseline(enabled);
+      },
+      getPhase1Baseline: () => phase1BaselineRef.current,
+      setEnvFlags: (patch: Partial<OutdoorV3EnvFlags>) => {
+        onSetEnvFlags(patch);
+      },
+      getEnvFlags: () => ({ ...envFlagsRef.current }),
+      setEnvSolo: (key: OutdoorV3EnvEffectKey | 'all' | 'none') => {
+        onSetEnvSolo(key);
+      },
+      setEnvParams: (patch: Partial<OutdoorV3EnvParams>) => {
+        Object.assign(envParamsRef.current, patch);
+      },
+      getEnvParams: () => ({ ...envParamsRef.current }),
+      triggerMeteor: () => {
+        onTriggerMeteor();
+      },
       setPreset: (preset: OutdoorV2ViewPreset) => {
         dragStateRef.current.presetOverride = preset;
         dragStateRef.current.yaw = 0;
@@ -418,6 +462,8 @@ function SparkGaussianStage({
         edition,
         variant,
         ready: readyRef.current,
+        phase1Baseline: phase1BaselineRef.current,
+        envFlags: { ...envFlagsRef.current },
         numGaussians: metaRef.current.numGaussians,
         spzSizeMB: metaRef.current.spzSizeMB,
         loadMetrics: loadMetricsRef.current,
@@ -438,7 +484,23 @@ function SparkGaussianStage({
     return () => {
       delete (window as unknown as Record<string, unknown>).__outdoorV2Debug;
     };
-  }, [edition, variant, gl, camera, size.width, size.height, dragStateRef, onSetShowTree]);
+  }, [
+    edition,
+    variant,
+    gl,
+    camera,
+    size.width,
+    size.height,
+    dragStateRef,
+    onSetShowTree,
+    phase1BaselineRef,
+    onSetPhase1Baseline,
+    envFlagsRef,
+    onSetEnvFlags,
+    onSetEnvSolo,
+    envParamsRef,
+    onTriggerMeteor,
+  ]);
 
   useFrame((state, rawDelta) => {
     const dt = Math.min(rawDelta, 0.05);
@@ -552,10 +614,62 @@ export function OutdoorV2GaussianScene({
     const p = new URLSearchParams(window.location.search).get('pureGaussian');
     return !(p === '1' || p === 'true');
   });
+  const [phase1Baseline, setPhase1Baseline] = useState(() => resolveInitialPhase1Baseline());
+  const phase1BaselineRef = useRef(phase1Baseline);
+  phase1BaselineRef.current = phase1Baseline;
+  const [envFlags, setEnvFlags] = useState<OutdoorV3EnvFlags>(() => resolveInitialEnvFlags());
+  const envFlagsRef = useRef(envFlags);
+  envFlagsRef.current = envFlags;
+  const envParamsRef = useRef<OutdoorV3EnvParams>(resolveInitialEnvParams());
+  const meteorTriggerRef = useRef(0);
+  const showEnvDebugPanel = useMemo(
+    () => edition === 'v3' && resolveShowEnvDebugPanel(),
+    [edition]
+  );
+
+  const handleSetEnvFlags = useMemo(
+    () => (patch: Partial<OutdoorV3EnvFlags>) => {
+      setEnvFlags((prev) => ({ ...prev, ...patch }));
+    },
+    []
+  );
+  const handleSetEnvSolo = useMemo(
+    () => (key: OutdoorV3EnvEffectKey | 'all' | 'none') => {
+      if (key === 'all') {
+        setEnvFlags({ ...DEFAULT_OUTDOOR_V3_ENV_FLAGS });
+        return;
+      }
+      const next: OutdoorV3EnvFlags = {
+        aurora: false,
+        smoke: false,
+        snow: false,
+        bulbs: false,
+        lanterns: false,
+        windows: false,
+        meteors: false,
+      };
+      if (key !== 'none') next[key] = true;
+      setEnvFlags(next);
+    },
+    []
+  );
+  const handleTriggerMeteor = useMemo(
+    () => () => {
+      meteorTriggerRef.current += 1;
+    },
+    []
+  );
 
   const isPortrait = viewport.w / Math.max(1, viewport.h) < 0.85;
   const variant: 'desktop' | 'mobile' = isPortrait ? 'mobile' : 'desktop';
-  const calibration = getOutdoorCalibration(edition, variant);
+  const baseCalibration = getOutdoorCalibration(edition, variant);
+  const calibration = useMemo(
+    () =>
+      edition === 'v3' && phase1Baseline
+        ? { ...baseCalibration, lowerVolumeBoost: 0 }
+        : baseCalibration,
+    [edition, phase1Baseline, baseCalibration]
+  );
 
   const isMobileHardware = useMemo(() => {
     if (typeof window === 'undefined') return false;
@@ -754,6 +868,13 @@ export function OutdoorV2GaussianScene({
           onReady={() => setSplatReady(true)}
           onError={() => onFallbackTo25D?.()}
           onSetShowTree={setShowTree}
+          phase1BaselineRef={phase1BaselineRef}
+          onSetPhase1Baseline={setPhase1Baseline}
+          envFlagsRef={envFlagsRef}
+          onSetEnvFlags={handleSetEnvFlags}
+          onSetEnvSolo={handleSetEnvSolo}
+          envParamsRef={envParamsRef}
+          onTriggerMeteor={handleTriggerMeteor}
           dragStateRef={dragStateRef}
         />
 
@@ -776,8 +897,21 @@ export function OutdoorV2GaussianScene({
           />
         )}
 
-        {/* Restrained Metric-Space 3-Depth Snowfall & Interactive Sky Burst */}
-        {showTree && <OutdoorV2Snowfall calibration={calibration} isLite={isLite} />}
+        {/* Outdoor V3 Phase 2 Dynamic Environment (or legacy / Phase 1 rollback snowfall) */}
+        {edition === 'v3' && !phase1Baseline ? (
+          <OutdoorV3Environment
+            variant={variant}
+            calibration={calibration}
+            bloomChoreoRef={bloomChoreoRef}
+            envFlags={envFlags}
+            envParamsRef={envParamsRef}
+            meteorTriggerRef={meteorTriggerRef}
+            useBloomComposer={useBloomComposer}
+            isLite={isLite}
+          />
+        ) : (
+          showTree && <OutdoorV2Snowfall calibration={calibration} isLite={isLite} />
+        )}
         <SnowBurstSystem
           burstQueueRef={burstQueueRef}
           primaryColor={appearance.ui.ivory}
@@ -797,6 +931,18 @@ export function OutdoorV2GaussianScene({
           </EffectComposer>
         )}
       </Canvas>
+
+      {showEnvDebugPanel && (
+        <OutdoorV3EnvDebugPanel
+          phase1Baseline={phase1Baseline}
+          onTogglePhase1Baseline={setPhase1Baseline}
+          envFlags={envFlags}
+          onSetEnvFlags={handleSetEnvFlags}
+          onSetEnvSolo={handleSetEnvSolo}
+          envParamsRef={envParamsRef}
+          onTriggerMeteor={handleTriggerMeteor}
+        />
+      )}
 
       {/* Whisper-soft bottom readability feather so editorial footer dock reads cleanly over bright sunlit snow */}
       <div

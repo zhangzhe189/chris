@@ -1295,6 +1295,8 @@ function StardustSculptedBody({
   const innerBoughCount = Math.round(structuralCount * 0.45);
   const outerSparkleCount = Math.max(1000, structuralCount - velvetCoreCount - innerBoughCount);
 
+  const lowerVol = calibration.lowerVolumeBoost ?? 0.0;
+
   // Shared weighted branch/twig samplers with rhythmic bough-clump density contrast (avoids uniform sprinkle!)
   const samplers = useMemo(() => {
     const { boughs } = skeleton;
@@ -1322,9 +1324,17 @@ function StardustSculptedBody({
       // Focused mid-lower crown fullness + gentle base continuity (keeps V6-B lightness, zero cylindrical band!)
       const lowerMidPeak = Math.sin(THREE.MathUtils.clamp((b.hNorm - 0.04) / 0.72, 0, 1) * Math.PI);
       const midLowerFill = 1.0 + profile.midLowerFillBoost * Math.pow(lowerMidPeak, 0.85);
+      // V3 subtle lower-third volume weight (redistributes existing 40k particles to veil dark background fence naturally)
+      const lowerBandFocus =
+        1.0 +
+        lowerVol *
+          0.32 *
+          THREE.MathUtils.smoothstep(b.hNorm, 0.05, 0.16) *
+          (1.0 - THREE.MathUtils.smoothstep(b.hNorm, 0.36, 0.58));
       const lowerGroundBoost = 1.0 + 0.14 * (1.0 - THREE.MathUtils.smoothstep(b.hNorm, 0.03, 0.22));
       const spireBoost = 1.0 + 0.45 * THREE.MathUtils.smoothstep(b.hNorm, 0.80, 0.98);
-      const w = Math.pow(b.length, 0.92) * midLowerFill * lowerGroundBoost * spireBoost * clumpMul;
+      const w =
+        Math.pow(b.length, 0.92) * midLowerFill * lowerBandFocus * lowerGroundBoost * spireBoost * clumpMul;
       totalBoughW += w;
       boughWeights.push(totalBoughW);
 
@@ -1340,8 +1350,19 @@ function StardustSculptedBody({
       const tw = allTwigs[ti];
       const lowerMidPeak = Math.sin(THREE.MathUtils.clamp((tw.hNorm - 0.04) / 0.72, 0, 1) * Math.PI);
       const midLowerFill = 1.0 + (profile.midLowerFillBoost + 0.04) * Math.pow(lowerMidPeak, 0.85);
+      const lowerBandFocus =
+        1.0 +
+        lowerVol *
+          0.56 *
+          THREE.MathUtils.smoothstep(tw.hNorm, 0.05, 0.15) *
+          (1.0 - THREE.MathUtils.smoothstep(tw.hNorm, 0.34, 0.56));
       const lowerGroundBoost = 1.0 + 0.12 * (1.0 - THREE.MathUtils.smoothstep(tw.hNorm, 0.03, 0.22));
-      const w = Math.pow(Math.max(0.22, tw.length), 0.88) * midLowerFill * lowerGroundBoost * twigClumpFactor[ti];
+      const w =
+        Math.pow(Math.max(0.22, tw.length), 0.88) *
+        midLowerFill *
+        lowerBandFocus *
+        lowerGroundBoost *
+        twigClumpFactor[ti];
       totalTwigW += w;
       twigWeights.push(totalTwigW);
     }
@@ -1371,29 +1392,36 @@ function StardustSculptedBody({
     };
 
     return { pickBough, pickTwig };
-  }, [skeleton, profile.boughClumpContrast, profile.midLowerFillBoost]);
+  }, [skeleton, profile.boughClumpContrast, profile.midLowerFillBoost, lowerVol]);
 
   // --------------------------------------------------------------------------
-  // Layer 0: Sky-Zone Warm Bronze Optical Core Veil (hNorm > 0.24 ONLY!)
-  //   Softly absorbs moonlit snow-peak & dark pine see-through behind mid-upper crown
-  //   while NEVER touching the bright snow clearing at the tree base!
+  // Layer 0: Warm Bronze Optical Core Veil (NormalBlending, zero Bloom!)
+  //   Softly absorbs background mountain/pine/fence contrast inside the stardust cone
+  //   without introducing solid geometry or raising overall tree luminance.
   // --------------------------------------------------------------------------
   const depthVeilData = useMemo(() => {
-    const count = 240;
+    const count = lowerVol > 0 ? 540 : 240;
     const rnd = createSeededRandom(7052036);
     const buf = allocateBuffers(count);
 
-    const cDeepAmber = new THREE.Color('#6a4d28');
-    const cWarmGold = new THREE.Color('#9a753c');
+    // Rich deep nocturnal warm-amber-pine dusk core (low luminance -> softens dark fence behind tree WITHOUT mud or bright fog!)
+    const cDeepAmber = new THREE.Color(lowerVol > 0 ? '#322616' : '#6a4d28');
+    const cWarmGold = new THREE.Color(lowerVol > 0 ? '#684e26' : '#9a753c');
     const tmp = new THREE.Color();
 
     for (let i = 0; i < count; i++) {
-      const hNorm = 0.24 + Math.pow(rnd(), 0.92) * 0.68;
+      const hStart = lowerVol > 0 ? 0.065 : 0.24;
+      const hSpan = lowerVol > 0 ? 0.80 : 0.68;
+      // Concentrate 58% inside the lower-mid volume (0.07..0.44) right where the wooden rail fence crosses behind the tree
+      const hNorm =
+        lowerVol > 0 && i < count * 0.58
+          ? 0.07 + Math.pow(rnd(), 0.92) * 0.36
+          : hStart + Math.pow(rnd(), 0.92) * hSpan;
       const theta = rnd() * Math.PI * 2;
       const envR = sampleSmoothSpruceRadius(hNorm) * sampleOrganicConiferLobe(hNorm, theta);
-      const r = envR * Math.pow(rnd(), 0.65) * 0.62;
+      const r = envR * Math.pow(rnd(), 0.58) * (lowerVol > 0 ? 0.76 : 0.62);
       const tx = Math.cos(theta) * r;
-      const ty = TREE_BOTTOM_Y + hNorm * TREE_HEIGHT + (rnd() - 0.5) * 0.24;
+      const ty = TREE_BOTTOM_Y + hNorm * TREE_HEIGHT + (rnd() - 0.5) * 0.26;
       const tz = Math.sin(theta) * r;
 
       buf.positions[i * 3] = tx;
@@ -1402,20 +1430,26 @@ function StardustSculptedBody({
 
       assignOrbitParams(buf, i, hNorm, theta, rnd, 0.24);
 
-      buf.sizes[i] = (0.58 + rnd() * 0.42) * THREE.MathUtils.lerp(0.95, 0.36, hNorm);
-      tmp.copy(cDeepAmber).lerp(cWarmGold, 0.25 + rnd() * 0.55);
+      const lowerRadiusLift =
+        lowerVol > 0 ? THREE.MathUtils.lerp(1.42, 0.92, THREE.MathUtils.smoothstep(hNorm, 0.08, 0.54)) : 1.0;
+      buf.sizes[i] = (0.64 + rnd() * 0.46) * THREE.MathUtils.lerp(1.0, 0.36, hNorm) * lowerRadiusLift;
+      tmp.copy(cDeepAmber).lerp(cWarmGold, 0.20 + rnd() * 0.50);
       buf.colors[i * 3] = tmp.r;
       buf.colors[i * 3 + 1] = tmp.g;
       buf.colors[i * 3 + 2] = tmp.b;
 
       buf.phases[i] = rnd() * Math.PI * 2;
       buf.speeds[i] = 0.35 + rnd() * 0.5;
-      buf.brightness[i] = THREE.MathUtils.smoothstep(hNorm, 0.24, 0.42);
+      buf.brightness[i] =
+        lowerVol > 0
+          ? THREE.MathUtils.smoothstep(hNorm, 0.05, 0.14) *
+            (1.0 - 0.45 * THREE.MathUtils.smoothstep(hNorm, 0.44, 0.84))
+          : THREE.MathUtils.smoothstep(hNorm, 0.24, 0.42);
       buf.backDim[i] = 0.88;
     }
 
     return buf;
-  }, []);
+  }, [lowerVol]);
 
   // --------------------------------------------------------------------------
   // Layer A: Focused Inner Golden Energy Heart & Root Core (~300 low-glow clouds)
@@ -1599,11 +1633,11 @@ function StardustSculptedBody({
     const rnd = createSeededRandom(7182042);
     const buf = allocateBuffers(count);
 
-    // Crystal-clear luminous champagne & warm-ivory inner dust (restored V6-B crystal clarity, zero yellow sand!)
-    const cInnerChampagne = new THREE.Color('#ecc670'); // warm luminous champagne depth
-    const cChampagne = new THREE.Color('#fce29c');      // signature champagne stardust
+    // Crystal-clear luminous champagne & warm-ivory inner dust (subtle richer antique-gold core depth when lowerVol > 0)
+    const cInnerChampagne = new THREE.Color(lowerVol > 0 ? '#d8ad56' : '#ecc670');
+    const cChampagne = new THREE.Color(lowerVol > 0 ? '#f6d88e' : '#fce29c');
     const cWarmIvory = new THREE.Color('#fff2cf');      // crisp warm-white inner shimmer
-    const cBaseChampagne = new THREE.Color('#f7df9d');  // clean pale champagne transitioning gently into snow!
+    const cBaseChampagne = new THREE.Color(lowerVol > 0 ? '#efd186' : '#f7df9d');
     const tmp = new THREE.Color();
     const pt = new THREE.Vector3();
 
@@ -1670,10 +1704,10 @@ function StardustSculptedBody({
 
       assignOrbitParams(buf, i, hNorm, theta, rnd, isBaseEnergy ? 0.22 : 0.14);
 
-      // Fine crystalline inner stardust grains (root anchor uses crisp fine grains -> zero yellow fog!)
-      const hSizeTaper = THREE.MathUtils.lerp(1.04, 0.72, Math.pow(hNorm, 0.88));
+      // Fine crystalline inner stardust grains (subtle lower-canopy fullness boost on V3 without raising luminance!)
+      const hSizeTaper = THREE.MathUtils.lerp(1.04 + lowerVol * 0.16, 0.72, Math.pow(hNorm, 0.84));
       buf.sizes[i] = isBaseEnergy && profile.useClusteredInnerCore
-        ? (0.044 + Math.pow(rnd(), 1.85) * 0.040)
+        ? (0.044 + lowerVol * 0.008 + Math.pow(rnd(), 1.85) * 0.042)
         : (profile.velvetSizeMin + Math.pow(rnd(), 1.65) * profile.velvetSizeRange) * hSizeTaper;
 
       // Restored V6-B crystal-clear pale champagne-gold to warm-ivory gradient (zero yellow sand!)
@@ -1706,7 +1740,7 @@ function StardustSculptedBody({
     }
 
     return buf;
-  }, [skeleton, calibration, velvetCoreCount, samplers, profile]);
+  }, [skeleton, calibration, velvetCoreCount, samplers, profile, lowerVol]);
 
   // --------------------------------------------------------------------------
   // Layer B1B (SCULPTED CONIFER BOUGHS — 18,000 razor-fine warm champagne grains, 45% of 40k):
@@ -2082,7 +2116,7 @@ function StardustSculptedBody({
           uBloom: { value: 0 },
           uBloomLumBoost: { value: 0.0 },
           uSwayAmp: { value: 0.010 },
-          uOpacity: { value: 0.045 },
+          uOpacity: { value: 0.045 + lowerVol * 0.235 },
           uDirectSrgb: { value: useBloomComposer ? 0.0 : 1.0 },
           ...createChoreoUniforms(),
         },
@@ -2093,7 +2127,7 @@ function StardustSculptedBody({
         depthTest: true,
         blending: THREE.NormalBlending,
       }),
-    [useBloomComposer]
+    [useBloomComposer, lowerVol]
   );
 
   const coreMistMat = useMemo(
@@ -2164,7 +2198,7 @@ function StardustSculptedBody({
           uBloom: { value: 0 },
           uBloomLumBoost: { value: 1.18 },
           uSwayAmp: { value: 0.020 },
-          uOpacity: { value: profile.velvetOpacity },
+          uOpacity: { value: profile.velvetOpacity + lowerVol * 0.21 },
           uDirectSrgb: { value: useBloomComposer ? 0.0 : 1.0 },
           ...createChoreoUniforms(),
         },
@@ -2175,7 +2209,7 @@ function StardustSculptedBody({
         depthTest: true,
         blending: THREE.NormalBlending,
       }),
-    [useBloomComposer, profile.velvetOpacity]
+    [useBloomComposer, profile.velvetOpacity, lowerVol]
   );
 
   // Sub-Layer 1B: Razor-Fine Sculpted Conifer Boughs (18,000 crisp champagne & warm-white grains!)
@@ -2193,7 +2227,7 @@ function StardustSculptedBody({
           uCoreSharpness: { value: 6.4 },
           uGlowSoftness: { value: 2.5 },
           uHaloWeight: { value: 0.40 },
-          uOpacity: { value: profile.boughOpacity },
+          uOpacity: { value: Math.min(0.92, profile.boughOpacity + lowerVol * 0.05) },
           uDirectSrgb: { value: useBloomComposer ? 0.0 : 1.0 },
           ...createChoreoUniforms(),
         },
@@ -2204,7 +2238,7 @@ function StardustSculptedBody({
         depthTest: true,
         blending: THREE.NormalBlending,
       }),
-    [twinkleIntensity, useBloomComposer, profile.boughOpacity]
+    [twinkleIntensity, useBloomComposer, profile.boughOpacity, lowerVol]
   );
 
   // Outer Sparkle (12k): ultra-fine, crystalline, lively twinkling diamond-gold & frost mist!

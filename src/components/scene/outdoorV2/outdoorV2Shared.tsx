@@ -42,8 +42,10 @@ export interface OutdoorV2TreeCalibration {
   galaxyCenterX?: number;
   /** Optional Bloom galaxy vertical offset in local tree units */
   galaxyCenterYOff?: number;
-  /** Subtle warm golden snow spill multiplier under the tree in Quiet mode (0 = V2 minimal, 0.09 = V3 warm clearing bounce) */
+  /** Subtle warm golden snow spill multiplier under the tree in Quiet mode (0 = V2 minimal, 0.24 = V3 warm clearing bounce) */
   snowWarmGlowBoost?: number;
+  /** Subtle lower-canopy NormalBlending optical volume boost (0 = V2 baseline, 1 = V3 fence-veiling sculpted depth; zero brightness/Bloom increase) */
+  lowerVolumeBoost?: number;
 }
 
 /**
@@ -98,6 +100,7 @@ export const OUTDOOR_V3_CALIBRATION: Record<'desktop' | 'mobile', OutdoorV2TreeC
     galaxyCenterX: 2.05,
     galaxyCenterYOff: 2.05,
     snowWarmGlowBoost: 0.24,
+    lowerVolumeBoost: 1.0,
   },
   mobile: {
     // Ray (u=0.348, v=0.660) hits SHARP clearingPlane at (-2.015, -3.771, -18.75);
@@ -115,6 +118,7 @@ export const OUTDOOR_V3_CALIBRATION: Record<'desktop' | 'mobile', OutdoorV2TreeC
     galaxyCenterX: 2.25,
     galaxyCenterYOff: 5.45,
     snowWarmGlowBoost: 0.24,
+    lowerVolumeBoost: 1.0,
   },
 };
 

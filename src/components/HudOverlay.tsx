@@ -423,9 +423,9 @@ export function HudOverlay({
       }}
     >
       {/* =====================================================================
-          ULTRA-SUBTLE EDGE TEXT-CONTRAST FEATHERS (Vintage Cabin legibility without opaque chrome)
+          ULTRA-SUBTLE EDGE TEXT-CONTRAST FEATHERS (Magazine legibility without opaque chrome)
          ===================================================================== */}
-      {isVintageCabin && (
+      {isVintageCabin ? (
         <>
           <div
             className="fixed inset-x-0 top-0 h-32 pointer-events-none -z-10"
@@ -440,6 +440,35 @@ export function HudOverlay({
             style={{
               background:
                 'linear-gradient(to top, rgba(16, 10, 7, 0.68) 0%, rgba(16, 10, 7, 0.24) 55%, transparent 100%)',
+            }}
+            aria-hidden="true"
+          />
+        </>
+      ) : (
+        <>
+          {/* Restrained localized corner feathers strictly behind outdoor masthead & nav over snowy pine boughs */}
+          <div
+            className="fixed left-0 top-0 w-[62vw] sm:w-[420px] h-56 sm:h-64 pointer-events-none -z-10"
+            style={{
+              background:
+                'radial-gradient(ellipse at 12% 14%, rgba(4, 10, 24, 0.62) 0%, rgba(4, 10, 24, 0.28) 48%, transparent 78%)',
+            }}
+            aria-hidden="true"
+          />
+          <div
+            className="fixed right-0 top-0 w-[62vw] sm:w-[540px] h-44 sm:h-36 pointer-events-none -z-10"
+            style={{
+              background:
+                'radial-gradient(ellipse 78% 85% at 76% 16%, rgba(4, 10, 24, 0.68) 0%, rgba(4, 10, 24, 0.34) 54%, transparent 82%)',
+            }}
+            aria-hidden="true"
+          />
+          {/* Focused lower-center readability cushion behind the editorial action dock over bright snow */}
+          <div
+            className="fixed inset-x-0 bottom-0 h-32 pointer-events-none -z-10"
+            style={{
+              background:
+                'radial-gradient(ellipse 72% 94% at 50% 100%, rgba(4, 10, 22, 0.72) 0%, rgba(4, 10, 22, 0.34) 56%, transparent 84%)',
             }}
             aria-hidden="true"
           />
@@ -486,8 +515,13 @@ export function HudOverlay({
 
           {/* Wide-tracked Borderless Countdown (live logic preserved) */}
           <div
-            className="font-cinzel mt-2.5 sm:mt-3.5 flex items-center gap-1.5 sm:gap-2 text-[9.5px] sm:text-[10.5px] tracking-[0.22em] sm:tracking-[0.24em] tabular-nums drop-shadow-[0_1px_10px_rgba(0,0,0,0.68)] transition-colors duration-500"
-            style={{ color: ui.textSecondary }}
+            className="font-cinzel mt-2.5 sm:mt-3.5 flex items-center gap-1.5 sm:gap-2 text-[9.5px] sm:text-[10.5px] tracking-[0.22em] sm:tracking-[0.24em] tabular-nums transition-colors duration-500"
+            style={{
+              color: isVintageCabin ? ui.textSecondary : 'rgba(242, 236, 226, 0.88)',
+              textShadow: isVintageCabin
+                ? '0 1px 10px rgba(0,0,0,0.68)'
+                : '0 1px 12px rgba(3,8,20,0.92), 0 0 2px rgba(3,8,20,0.65)',
+            }}
           >
             <span>{countdown.days}D</span>
             <span className="opacity-30">/</span>
@@ -504,8 +538,13 @@ export function HudOverlay({
             style={{ backgroundColor: `${ui.accent}${isVintageCabin ? '38' : '66'}` }}
           />
           <p
-            className="font-editorial italic text-[12.5px] sm:text-[13.5px] leading-[1.4] tracking-[0.06em] drop-shadow-[0_1px_10px_rgba(0,0,0,0.68)] transition-colors duration-500"
-            style={{ color: `${ui.ivory}${isVintageCabin ? 'b8' : '8c'}` }}
+            className="font-editorial italic text-[12.5px] sm:text-[13.5px] leading-[1.4] tracking-[0.06em] transition-colors duration-500"
+            style={{
+              color: `${ui.ivory}${isVintageCabin ? 'b8' : 'cc'}`,
+              textShadow: isVintageCabin
+                ? '0 1px 10px rgba(0,0,0,0.68)'
+                : '0 1px 12px rgba(3,8,20,0.94), 0 0 3px rgba(3,8,20,0.72)',
+            }}
           >
             <span className="block">A little magic,</span>
             <span className="block">just for you.</span>
@@ -515,8 +554,13 @@ export function HudOverlay({
         {/* Top-Right: Luxury Editorial Numbered Navigation */}
         <nav
           aria-label="顶部导航"
-          className="pointer-events-auto shrink-0 flex flex-col items-end gap-1 sm:flex-row sm:items-center sm:gap-0 pt-0.5 sm:pt-1 drop-shadow-[0_1px_10px_rgba(0,0,0,0.68)]"
-          style={navAccentVar}
+          className="pointer-events-auto shrink-0 flex flex-col items-end gap-1 sm:flex-row sm:items-center sm:gap-0 pt-0.5 sm:pt-1"
+          style={{
+            ...navAccentVar,
+            textShadow: isVintageCabin
+              ? '0 1px 10px rgba(0,0,0,0.68)'
+              : '0 1px 12px rgba(3,8,20,0.92), 0 0 3px rgba(3,8,20,0.72)',
+          }}
         >
           {/* 01 / APPEARANCE */}
           <button
@@ -525,7 +569,12 @@ export function HudOverlay({
             data-active={activePanel === 'appearance'}
             className="editorial-link font-cinzel inline-flex items-center gap-1.5 min-h-[32px] sm:min-h-0 py-1 sm:py-0 text-[10px] sm:text-[10.5px] tracking-[0.2em] sm:tracking-[0.22em] uppercase transition-colors duration-250 cursor-pointer active:opacity-75"
             style={{
-              color: activePanel === 'appearance' ? ui.ivory : ui.textSecondary,
+              color:
+                activePanel === 'appearance'
+                  ? ui.ivory
+                  : isVintageCabin
+                    ? ui.textSecondary
+                    : 'rgba(244, 238, 228, 0.88)',
             }}
           >
             <span className="opacity-55" style={{ color: ui.accent }}>
@@ -554,7 +603,11 @@ export function HudOverlay({
             data-active={soundActive}
             className="editorial-link font-cinzel inline-flex items-center gap-1.5 min-h-[32px] sm:min-h-0 py-1 sm:py-0 text-[10px] sm:text-[10.5px] tracking-[0.2em] sm:tracking-[0.22em] uppercase transition-colors duration-250 cursor-pointer active:opacity-75"
             style={{
-              color: soundActive ? ui.ivory : ui.textSecondary,
+              color: soundActive
+                ? ui.ivory
+                : isVintageCabin
+                  ? ui.textSecondary
+                  : 'rgba(244, 238, 228, 0.88)',
             }}
             title={isPlaying ? '暂停圣诞音乐' : '播放圣诞音乐'}
           >
@@ -606,7 +659,12 @@ export function HudOverlay({
             data-active={activePanel === 'settings'}
             className="editorial-link font-cinzel inline-flex items-center gap-1.5 min-h-[32px] sm:min-h-0 py-1 sm:py-0 text-[10px] sm:text-[10.5px] tracking-[0.2em] sm:tracking-[0.22em] uppercase transition-colors duration-250 cursor-pointer active:opacity-75"
             style={{
-              color: activePanel === 'settings' ? ui.ivory : ui.textSecondary,
+              color:
+                activePanel === 'settings'
+                  ? ui.ivory
+                  : isVintageCabin
+                    ? ui.textSecondary
+                    : 'rgba(244, 238, 228, 0.88)',
             }}
           >
             <span className="opacity-55" style={{ color: ui.accent }}>
@@ -1845,7 +1903,8 @@ export function HudOverlay({
                       ? ui.accent
                       : isVintageCabin
                         ? 'rgba(244,235,220,0.58)'
-                        : 'rgba(255,255,255,0.42)',
+                        : 'rgba(240,236,228,0.72)',
+                  textShadow: isVintageCabin ? undefined : '0 1px 10px rgba(3,8,20,0.92)',
                 }}
               >
                 <span className="sm:hidden">Album</span>
@@ -1857,7 +1916,10 @@ export function HudOverlay({
                   color:
                     (isVintageCabin ? cabinInteraction?.kind === 'album' : activePanel === 'album')
                       ? ui.ivory
-                      : ui.textSecondary,
+                      : isVintageCabin
+                        ? ui.textSecondary
+                        : 'rgba(248,244,236,0.92)',
+                  textShadow: isVintageCabin ? undefined : '0 1px 10px rgba(3,8,20,0.92)',
                 }}
               >
                 <ImageIcon size={12} strokeWidth={1.4} style={{ color: ui.accent }} />
@@ -1997,11 +2059,14 @@ export function HudOverlay({
                 >
                   <span
                     className="font-cinzel text-[7.5px] sm:text-[9px] tracking-[0.16em] sm:tracking-[0.26em] uppercase whitespace-nowrap transition-colors duration-300"
-                    style={{ color: ui.accent }}
+                    style={{ color: ui.accent, textShadow: '0 1px 10px rgba(3,8,20,0.92)' }}
                   >
                     Featured Action
                   </span>
-                  <span className="mt-0.5 inline-flex items-baseline gap-1 sm:gap-2 whitespace-nowrap">
+                  <span
+                    className="mt-0.5 inline-flex items-baseline gap-1 sm:gap-2 whitespace-nowrap"
+                    style={{ textShadow: '0 2px 14px rgba(3,8,20,0.92)' }}
+                  >
                     <span
                       className="text-[11px] sm:text-[13px] transition-transform duration-300 group-hover:rotate-45"
                       style={{ color: ui.accent }}
@@ -2017,7 +2082,7 @@ export function HudOverlay({
                     </span>
                     <span
                       className="hidden sm:inline text-[11px] tracking-[0.14em] transition-colors duration-300"
-                      style={{ color: isBloomed ? ui.accent : ui.textSecondary }}
+                      style={{ color: isBloomed ? ui.accent : 'rgba(245,240,232,0.88)' }}
                     >
                       {isBloomed ? '聚拢星光' : '星光绽放'}
                     </span>
@@ -2040,7 +2105,8 @@ export function HudOverlay({
                   <span
                     className="font-cinzel text-[7.5px] sm:text-[9px] tracking-[0.14em] sm:tracking-[0.24em] uppercase whitespace-nowrap transition-colors duration-250 inline-flex items-center gap-1"
                     style={{
-                      color: handTrackingEnabled ? ui.accent : 'rgba(255,255,255,0.42)',
+                      color: handTrackingEnabled ? ui.accent : 'rgba(240,236,228,0.72)',
+                      textShadow: '0 1px 10px rgba(3,8,20,0.92)',
                     }}
                   >
                     {handTrackingEnabled && (
@@ -2054,7 +2120,8 @@ export function HudOverlay({
                   <span
                     className="mt-1 inline-flex items-center gap-1 sm:gap-1.5 text-[11.5px] sm:text-[13px] tracking-[0.1em] sm:tracking-[0.12em] whitespace-nowrap transition-colors duration-250 group-hover:text-white"
                     style={{
-                      color: handTrackingEnabled ? ui.ivory : ui.textSecondary,
+                      color: handTrackingEnabled ? ui.ivory : 'rgba(248,244,236,0.92)',
+                      textShadow: '0 1px 10px rgba(3,8,20,0.92)',
                     }}
                   >
                     <Hand size={12.5} strokeWidth={1.4} style={{ color: ui.accent }} />
