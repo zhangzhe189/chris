@@ -4,7 +4,12 @@ import { useFrame, useThree } from '@react-three/fiber';
 import * as THREE from 'three';
 import type { OutdoorBloomChoreographyState } from './outdoorV2BloomChoreography';
 import type { OutdoorV2TreeCalibration } from './outdoorV2Shared';
-import type { OutdoorV3PropFlags, OutdoorV3PropKey, OutdoorV3PropMode } from './outdoorV3PropsTypes';
+import type {
+  OutdoorV3PropFlags,
+  OutdoorV3PropKey,
+  OutdoorV3PropMode,
+  OutdoorV4TreeMode,
+} from './outdoorV3PropsTypes';
 import {
   OUTDOOR_V3_ENV_DATA,
   type OutdoorV3EnvVariantData,
@@ -1837,6 +1842,8 @@ export interface OutdoorV3EnvDebugPanelProps {
   onSetEnvSolo: (key: OutdoorV3EnvEffectKey | 'all' | 'none') => void;
   envParamsRef: MutableRefObject<OutdoorV3EnvParams>;
   onTriggerMeteor: () => void;
+  treeMode?: OutdoorV4TreeMode;
+  onSetTreeMode?: (mode: OutdoorV4TreeMode) => void;
   propMode?: OutdoorV3PropMode;
   onSetPropMode?: (mode: OutdoorV3PropMode) => void;
   propFlags?: OutdoorV3PropFlags;
@@ -1854,6 +1861,8 @@ export function OutdoorV3EnvDebugPanel({
   onSetEnvSolo,
   envParamsRef,
   onTriggerMeteor,
+  treeMode = 'particle',
+  onSetTreeMode,
   propMode = 'layered',
   onSetPropMode,
   propFlags,
@@ -1924,6 +1933,34 @@ export function OutdoorV3EnvDebugPanel({
             onChange={(e) => onTogglePhase1Baseline(e.target.checked)}
           />
         </label>
+      )}
+
+      {onSetTreeMode && (
+        <div className="flex items-center justify-between py-1 mb-1.5 border-b border-white/10">
+          <span className="text-[#F0D59C]">V4 · 圣诞树模式</span>
+          <div className="flex gap-1">
+            {(
+              [
+                ['particle', '粒子'],
+                ['image', '实体'],
+                ['hybrid', '混合'],
+              ] as const
+            ).map(([m, lbl]) => (
+              <button
+                key={m}
+                type="button"
+                className={`px-1.5 py-0.5 rounded text-[10px] ${
+                  treeMode === m
+                    ? 'bg-[#D8B77B]/45 text-white border border-[#D8B77B]/70'
+                    : 'bg-white/10 hover:bg-white/20 text-white/75'
+                }`}
+                onClick={() => onSetTreeMode(m)}
+              >
+                {lbl}
+              </button>
+            ))}
+          </div>
+        </div>
       )}
 
       {propFlags && onSetPropFlags && (

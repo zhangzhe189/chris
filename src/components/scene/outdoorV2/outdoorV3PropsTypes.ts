@@ -2,6 +2,17 @@ export type OutdoorV3PropKey = 'snowman' | 'sled' | 'gifts';
 
 export type OutdoorV3PropMode = 'layered' | 'glb';
 
+export type OutdoorV4TreeMode = 'particle' | 'image' | 'hybrid';
+
+export interface OutdoorV4TreeTelemetry {
+  mode: OutdoorV4TreeMode;
+  loaded: boolean;
+  loadMs: number;
+  dissolve: number;
+  bulbCount: number;
+  ribbonTurns: number;
+}
+
 export type OutdoorV3PropFlags = Record<OutdoorV3PropKey, boolean>;
 
 export const DEFAULT_OUTDOOR_V3_PROP_FLAGS: OutdoorV3PropFlags = {
@@ -47,6 +58,21 @@ export function resolveInitialPropMode(): OutdoorV3PropMode {
   const m = params.get('propMode')?.toLowerCase();
   if (m === 'glb' || m === '3d') return 'glb';
   return 'layered';
+}
+
+/**
+ * Resolve Outdoor V4 experimental tree mode:
+ * - Default remains 'particle' (V6-B 40K pure particle tree) until visual acceptance approves switching default!
+ * - '?treeMode=image'  : Standalone snow-dusted spruce tree control
+ * - '?treeMode=hybrid' : Real 3D-shell spruce + depth-occluded bulbs, golden spiral ribbon, star & V6-B synergy
+ */
+export function resolveInitialTreeMode(): OutdoorV4TreeMode {
+  if (typeof window === 'undefined') return 'particle';
+  const params = new URLSearchParams(window.location.search);
+  const m = params.get('treeMode')?.toLowerCase();
+  if (m === 'hybrid' || m === 'mixed') return 'hybrid';
+  if (m === 'image' || m === 'spruce' || m === 'solid') return 'image';
+  return 'particle';
 }
 
 export function resolveInitialV3Phase(): 1 | 2 | 3 {

@@ -43,16 +43,20 @@ import {
   DEFAULT_OUTDOOR_V3_PROP_FLAGS,
   resolveInitialPropFlags,
   resolveInitialPropMode,
+  resolveInitialTreeMode,
   resolveInitialV3Phase,
   type OutdoorV3GiftOpenEvent,
   type OutdoorV3PropFlags,
   type OutdoorV3PropKey,
   type OutdoorV3PropMode,
   type OutdoorV3PropTriggerBus,
+  type OutdoorV4TreeMode,
+  type OutdoorV4TreeTelemetry,
 } from './outdoorV3PropsTypes';
 
 const OutdoorV3InteractiveProps = lazy(() => import('./OutdoorV3InteractiveProps'));
 const OutdoorV3LayeredProps = lazy(() => import('./OutdoorV3LayeredProps'));
+const OutdoorV4HybridSpruce = lazy(() => import('./OutdoorV4HybridSpruce'));
 
 interface OutdoorV2GaussianSceneProps {
   sceneState: SceneState;
@@ -234,6 +238,9 @@ interface SparkGaussianStageProps {
   onTriggerMeteor: () => void;
   propModeRef: MutableRefObject<OutdoorV3PropMode>;
   onSetPropMode: (mode: OutdoorV3PropMode) => void;
+  treeModeRef: MutableRefObject<OutdoorV4TreeMode>;
+  onSetTreeMode: (mode: OutdoorV4TreeMode) => void;
+  treeTelemetryRef: MutableRefObject<OutdoorV4TreeTelemetry>;
   propFlagsRef: MutableRefObject<OutdoorV3PropFlags>;
   onSetPropFlags: (patch: Partial<OutdoorV3PropFlags>) => void;
   onSetPropSolo: (key: OutdoorV3PropKey | 'all' | 'none') => void;
@@ -275,6 +282,9 @@ function SparkGaussianStage({
   onTriggerMeteor,
   propModeRef,
   onSetPropMode,
+  treeModeRef,
+  onSetTreeMode,
+  treeTelemetryRef,
   propFlagsRef,
   onSetPropFlags,
   onSetPropSolo,
@@ -446,6 +456,11 @@ function SparkGaussianStage({
         onSetPropMode(mode);
       },
       getPropMode: () => propModeRef.current,
+      setTreeMode: (mode: OutdoorV4TreeMode) => {
+        onSetTreeMode(mode);
+      },
+      getTreeMode: () => treeModeRef.current,
+      getTreeTelemetry: () => ({ ...treeTelemetryRef.current, mode: treeModeRef.current }),
       setPropFlags: (patch: Partial<OutdoorV3PropFlags>) => {
         onSetPropFlags(patch);
       },
@@ -519,6 +534,7 @@ function SparkGaussianStage({
         v3Phase: v3PhaseRef.current,
         phase1Baseline: phase1BaselineRef.current,
         propMode: propModeRef.current,
+        treeMode: treeModeRef.current,
         envFlags: { ...envFlagsRef.current },
         propFlags: { ...propFlagsRef.current },
         numGaussians: metaRef.current.numGaussians,
@@ -561,6 +577,9 @@ function SparkGaussianStage({
     onTriggerMeteor,
     propModeRef,
     onSetPropMode,
+    treeModeRef,
+    onSetTreeMode,
+    treeTelemetryRef,
     propFlagsRef,
     onSetPropFlags,
     onSetPropSolo,
@@ -700,9 +719,33 @@ export function OutdoorV2GaussianScene({
   const propModeRef = useRef<OutdoorV3PropMode>(propMode);
   propModeRef.current = propMode;
 
+  const [treeMode, setTreeMode] = useState<OutdoorV4TreeMode>(() => resolveInitialTreeMode());
+  const treeModeRef = useRef<OutdoorV4TreeMode>(treeMode);
+  treeModeRef.current = treeMode;
+  const treeTelemetryRef = useRef<OutdoorV4TreeTelemetry>({
+    mode: treeMode,
+    loaded: treeMode === 'particle',
+    loadMs: 0,
+    dissolve: 0,
+    bulbCount: 0,
+    ribbonTurns: 0,
+  });
+  const freezeTime = useMemo(() => {
+    if (typeof window === 'undefined') return null;
+    const raw = new URLSearchParams(window.location.search).get('freezeTime');
+    if (raw === null) return null;
+    const n = Number(raw);
+    return Number.isFinite(n) ? n : null;
+  }, []);
+
   const [propFlags, setPropFlags] = useState<OutdoorV3PropFlags>(() => resolveInitialPropFlags());
   const propFlagsRef = useRef(propFlags);
   propFlagsRef.current = propFlags;
+  // Outdoor V4.1: remove tree-base gift cluster cleanly in Hybrid/Image modes while keeping Snowman, Sled & Particle rollback intact
+  const effectivePropFlags = useMemo<OutdoorV3PropFlags>(
+    () => (edition === 'v3' && treeMode !== 'particle' ? { ...propFlags, gifts: false } : propFlags),
+    [edition, treeMode, propFlags]
+  );
   const propBusRef = useRef<OutdoorV3PropTriggerBus | null>(null);
   const lastPropClickTsRef = useRef(0);
 
@@ -999,6 +1042,9 @@ export function OutdoorV2GaussianScene({
           onTriggerMeteor={handleTriggerMeteor}
           propModeRef={propModeRef}
           onSetPropMode={setPropMode}
+          treeModeRef={treeModeRef}
+          onSetTreeMode={setTreeMode}
+          treeTelemetryRef={treeTelemetryRef}
           propFlagsRef={propFlagsRef}
           onSetPropFlags={handleSetPropFlags}
           onSetPropSolo={handleSetPropSolo}
@@ -1022,8 +1068,25 @@ export function OutdoorV2GaussianScene({
             onSelectPhoto={onSelectPhoto}
             useBloomComposer={useBloomComposer}
             isLite={isLite}
-            hideProceduralGifts={edition === 'v3' && v3Phase >= 3 && propFlags.gifts}
+            hideProceduralGifts={edition === 'v3' && (treeMode !== 'particle' || (v3Phase >= 3 && propFlags.gifts))}
+            treeMode={edition === 'v3' ? treeMode : 'particle'}
           />
+        )}
+
+        {/* Outdoor V4 Experimental Hybrid Spruce Tree (?treeMode=image | hybrid; default remains 'particle') */}
+        {edition === 'v3' && showTree && splatReady && treeMode !== 'particle' && (
+          <Suspense fallback={null}>
+            <OutdoorV4HybridSpruce
+              mode={treeMode}
+              variant={variant}
+              calibration={calibration}
+              bloomChoreoRef={bloomChoreoRef}
+              useBloomComposer={useBloomComposer}
+              isLite={isLite}
+              freezeTime={freezeTime}
+              telemetryRef={treeTelemetryRef}
+            />
+          </Suspense>
         )}
 
         {/* Outdoor V3 Phase 3 Lazy-Loaded Props: Layered Transparent PNG (Default) or GLB Fallback (?propMode=glb) */}
@@ -1034,7 +1097,7 @@ export function OutdoorV2GaussianScene({
                 variant={variant}
                 calibration={calibration}
                 bloomChoreoRef={bloomChoreoRef}
-                propFlags={propFlags}
+                propFlags={effectivePropFlags}
                 useBloomComposer={useBloomComposer}
                 enableFgDepthOccluder
                 propBusRef={propBusRef}
@@ -1044,7 +1107,7 @@ export function OutdoorV2GaussianScene({
                 variant={variant}
                 calibration={calibration}
                 bloomChoreoRef={bloomChoreoRef}
-                propFlags={propFlags}
+                propFlags={effectivePropFlags}
                 useBloomComposer={useBloomComposer}
                 onPropInteract={handlePropInteract}
                 onGiftOpen={handleGiftOpen}
@@ -1100,6 +1163,8 @@ export function OutdoorV2GaussianScene({
           onSetEnvSolo={handleSetEnvSolo}
           envParamsRef={envParamsRef}
           onTriggerMeteor={handleTriggerMeteor}
+          treeMode={treeMode}
+          onSetTreeMode={setTreeMode}
           propMode={propMode}
           onSetPropMode={setPropMode}
           propFlags={propFlags}

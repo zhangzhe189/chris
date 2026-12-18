@@ -12,6 +12,7 @@ import type {
 } from '../../../types';
 import { PhotoGallery3D } from '../PhotoGallery3D';
 import { OutdoorV2HybridTree } from './OutdoorV2HybridTree';
+import type { OutdoorV4TreeMode } from './outdoorV3PropsTypes';
 import {
   stepBloomChoreography,
   type OutdoorBloomChoreographyState,
@@ -194,21 +195,25 @@ interface SnowContactGlowProxyProps {
   calibration: OutdoorV2TreeCalibration;
   bloomChoreoRef: MutableRefObject<OutdoorBloomChoreographyState>;
   groundCoreColor: string;
+  useBloomComposer?: boolean;
   isLite: boolean;
+  treeMode?: OutdoorV4TreeMode;
 }
 
 /**
  * Ground Contact Fusion Proxy placed directly on SHARP's reconstructed clearing snow plane.
  * Combines:
  * 1. Subtle soft base-contact shadow (grounds the tree skirt in Quiet, releases gracefully in Galaxy)
- * 2. Restrained snow-hugging broken stardust shimmer in Quiet + wide low-glow warm reflection in Galaxy (zero disc!)
- * 3. Warm point light softly illuminating the snow-nestled gift boxes across all 5 Bloom stages
+ * 2. Cozy warm golden snow bounce glaze + restrained snow-hugging stardust shimmer (zero hard disc!)
+ * 3. Warm point light softly illuminating surrounding snow & gifts across all 5 Bloom stages
  */
 export function SnowContactGlowProxy({
   calibration,
   bloomChoreoRef,
   groundCoreColor,
+  useBloomComposer = true,
   isLite,
+  treeMode = 'particle',
 }: SnowContactGlowProxyProps) {
   const planeQuat = useMemo(() => {
     const n = new THREE.Vector3(...calibration.groundNormal).normalize();
@@ -224,16 +229,19 @@ export function SnowContactGlowProxy({
       uGalaxyReflect: { value: 0.0 },
       uWarmSpill: { value: 0.0 },
       uTime: { value: 0 },
+      uDirectSrgb: { value: useBloomComposer ? 0.0 : 1.0 },
     }),
-    []
+    [useBloomComposer]
   );
 
   const warmGlazeUniforms = useMemo(
     () => ({
       uOpacity: { value: warmSpillStrength },
+      uHybridBoost: { value: treeMode === 'hybrid' ? 1.0 : 0.0 },
       uTime: { value: 0 },
+      uDirectSrgb: { value: useBloomComposer ? 0.0 : 1.0 },
     }),
-    [warmSpillStrength]
+    [warmSpillStrength, treeMode, useBloomComposer]
   );
 
   useEffect(() => {
@@ -244,8 +252,9 @@ export function SnowContactGlowProxy({
   const shadowUniforms = useMemo(
     () => ({
       uOpacity: { value: baseAoOpacity },
+      uDirectSrgb: { value: useBloomComposer ? 0.0 : 1.0 },
     }),
-    [baseAoOpacity]
+    [baseAoOpacity, useBloomComposer]
   );
 
   // Subtle irregular snow-hugging stardust specks along broken ground curves (zero glowing pad!)
@@ -323,13 +332,26 @@ export function SnowContactGlowProxy({
     const galaxyReflect = choreo.snowStarlightReflect;
     const breath = 0.93 + 0.07 * Math.sin(t * 1.15);
 
+    // In standalone 'image' control mode, keep snow unlit in Quiet (no golden fairy bounce) until Bloom runs!
+    const imageUnlitFactor =
+      treeMode === 'image' ? THREE.MathUtils.smoothstep(choreo.u, 0.03, 0.26) : 1.0;
+    // Outdoor V4.1: richer warm golden snow bounce pool under gift-free Hybrid tree (warm vs cool snow contrast!)
+    const hybridGlazeScale = treeMode === 'hybrid' ? (useBloomComposer ? 1.88 : 2.15) : 1.0;
+
     glowUniforms.uTime.value = t;
-    glowUniforms.uStrength.value = quietTreeStrength * breath;
+    glowUniforms.uStrength.value =
+      quietTreeStrength * breath * imageUnlitFactor * (treeMode === 'hybrid' ? 0.92 : 1.0);
+    glowUniforms.uWarmSpill.value = treeMode === 'hybrid' ? 0.115 : 0.0;
     glowUniforms.uGalaxyReflect.value = galaxyReflect * breath;
-    shadowUniforms.uOpacity.value = baseAoOpacity * quietTreeStrength;
+    glowUniforms.uDirectSrgb.value = useBloomComposer ? 0.0 : 1.0;
+    shadowUniforms.uOpacity.value =
+      baseAoOpacity * quietTreeStrength * (treeMode === 'particle' ? 1.0 : 0.56);
+    shadowUniforms.uDirectSrgb.value = useBloomComposer ? 0.0 : 1.0;
     warmGlazeUniforms.uTime.value = t;
+    warmGlazeUniforms.uHybridBoost.value = treeMode === 'hybrid' ? 1.0 : 0.0;
+    warmGlazeUniforms.uDirectSrgb.value = useBloomComposer ? 0.0 : 1.0;
     warmGlazeUniforms.uOpacity.value =
-      warmSpillStrength * Math.max(quietTreeStrength, galaxyReflect * 0.42) * breath;
+      warmSpillStrength * Math.max(quietTreeStrength * imageUnlitFactor * hybridGlazeScale, galaxyReflect * 0.42) * breath;
 
     if (baseLightRef.current) {
       // Gifts remain on snow: warm overhead starlight gently lifts gift satin sheen in Stage 3/4!
@@ -340,7 +362,7 @@ export function SnowContactGlowProxy({
       const attr = motesRef.current.geometry.attributes.color as THREE.BufferAttribute;
       const arr = attr.array as Float32Array;
       const { baseColors, phases } = moteData;
-      const moteVis = Math.max(quietTreeStrength, galaxyReflect * 0.42);
+      const moteVis = Math.max(quietTreeStrength * imageUnlitFactor * (treeMode === 'hybrid' ? 0.68 : 1.0), galaxyReflect * 0.42);
       for (let i = 0; i < moteCount; i++) {
         const idx = i * 3;
         const sh = (0.45 + 0.55 * (0.5 + 0.5 * Math.sin(t * 1.65 + phases[i]))) * moteVis;
@@ -377,6 +399,7 @@ export function SnowContactGlowProxy({
           `}
           fragmentShader={/* glsl */ `
             uniform float uOpacity;
+            uniform float uDirectSrgb;
             varying vec2 vUv;
             void main() {
               vec2 p = (vUv - 0.5) * 2.0;
@@ -392,7 +415,7 @@ export function SnowContactGlowProxy({
               //    (away from the front-left lantern & moonlight) creating genuine concave snow compression!
               float slopeDir = clamp((-q.y * 0.76 + q.x * 0.44) * 1.45 + 0.32, 0.0, 1.0);
               float dimpleWall = exp(-pow(dist - 0.32, 2.0) * 22.0) * slopeDir * 0.88;
-              // 3) Soft wide conifer-skirt canopy shade anchoring the lower drooping boughs & inner gift edge onto snow
+              // 3) Soft wide conifer-skirt canopy shade anchoring the lower drooping boughs & inner edge onto snow
               float skirtShade = exp(-dist * dist * 2.35) * 0.44;
               float giftArcAO = exp(-pow(dist - 0.58, 2.0) * 16.0) * 0.24;
 
@@ -400,7 +423,12 @@ export function SnowContactGlowProxy({
               float ao = clamp((rootShadow + dimpleWall + skirtShade + giftArcAO) * uOpacity * borderFade, 0.0, 0.46);
               if (ao < 0.004) discard;
               // Cool moonlit snow shadow indigo (natural winter snow shade, never muddy black!)
-              gl_FragColor = vec4(0.052, 0.092, 0.225, ao);
+              vec3 col = vec3(0.052, 0.092, 0.225);
+              if (uDirectSrgb > 0.5) {
+                gl_FragColor = vec4(pow(col, vec3(1.0 / 2.2)), ao);
+              } else {
+                gl_FragColor = vec4(col, ao);
+              }
             }
           `}
         />
@@ -409,7 +437,12 @@ export function SnowContactGlowProxy({
       {/* 1B. Cozy Lantern-Gold Snow Bounce Glaze (NormalBlending tints bright sunlit snow warmly without white-out!) */}
       {warmSpillStrength > 0 && (
         <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, 0.014, 0]} renderOrder={4}>
-          <planeGeometry args={[calibration.glowRadius * 1.92, calibration.glowRadius * 1.56]} />
+          <planeGeometry
+            args={[
+              calibration.glowRadius * (treeMode === 'hybrid' ? 2.28 : 1.92),
+              calibration.glowRadius * (treeMode === 'hybrid' ? 1.82 : 1.56),
+            ]}
+          />
           <shaderMaterial
             transparent
             depthWrite={false}
@@ -424,7 +457,9 @@ export function SnowContactGlowProxy({
             `}
             fragmentShader={/* glsl */ `
               uniform float uOpacity;
+              uniform float uHybridBoost;
               uniform float uTime;
+              uniform float uDirectSrgb;
               varying vec2 vUv;
               void main() {
                 vec2 p = (vUv - 0.5) * 2.0;
@@ -435,18 +470,25 @@ export function SnowContactGlowProxy({
                 if (d > 1.0) discard;
 
                 // Soft feathered radial golden reflection matching the kerosene lanterns on bright snow
-                float innerPool = exp(-d * d * 4.4);
-                float wideWash = exp(-d * d * 1.95) * 0.46;
-                float snowDriftGrain = 0.86 + 0.14 * sin(p.x * 9.5 + p.y * 7.2 + uTime * 0.35);
-                float edge = 1.0 - smoothstep(0.55, 0.98, d);
-                float alpha = clamp((innerPool + wideWash) * snowDriftGrain * edge * uOpacity, 0.0, 0.34);
-                if (alpha < 0.004) discard;
+                float innerPool = exp(-d * d * mix(4.4, 3.0, uHybridBoost));
+                float wideWash = exp(-d * d * mix(1.95, 1.45, uHybridBoost)) * mix(0.46, 0.64, uHybridBoost);
+                // Preserve crisp dark trunk contact shadow right at the center foot in gift-free Hybrid mode
+                float trunkRecess = 1.0 - uHybridBoost * 0.48 * exp(-dot(p * vec2(5.4, 6.8), p * vec2(5.4, 6.8)));
+                float snowDriftGrain = 0.88 + 0.12 * sin(p.x * 9.5 + p.y * 7.2 + uTime * 0.35);
+                float edge = 1.0 - smoothstep(0.50, 0.98, d);
+                float maxAlpha = mix(0.34, 0.54, uHybridBoost);
+                float alpha = clamp((innerPool + wideWash) * trunkRecess * snowDriftGrain * edge * uOpacity, 0.0, maxAlpha);
+                if (alpha < 0.003) discard;
 
-                // Rich amber-champagne lantern spill (never washes snow to sterile white)
-                vec3 warmCore = vec3(0.98, 0.78, 0.42);
-                vec3 amberOuter = vec3(0.92, 0.65, 0.28);
-                vec3 col = mix(warmCore, amberOuter, smoothstep(0.08, 0.72, d));
-                gl_FragColor = vec4(col, alpha);
+                // Rich honey-amber & champagne-gold lantern spill matching foreground kerosene lanterns on snow!
+                vec3 warmCore = mix(vec3(0.98, 0.78, 0.42), vec3(0.98, 0.66, 0.20), uHybridBoost * 0.68);
+                vec3 amberOuter = mix(vec3(0.92, 0.65, 0.28), vec3(0.88, 0.48, 0.12), uHybridBoost * 0.62);
+                vec3 col = mix(warmCore, amberOuter, smoothstep(0.08, 0.74, d));
+                if (uDirectSrgb > 0.5) {
+                  gl_FragColor = vec4(pow(max(col, vec3(0.0)), vec3(1.0 / 2.2)), alpha);
+                } else {
+                  gl_FragColor = vec4(col, alpha);
+                }
               }
             `}
           />
@@ -477,6 +519,7 @@ export function SnowContactGlowProxy({
             uniform float uGalaxyReflect;
             uniform float uWarmSpill;
             uniform float uTime;
+            uniform float uDirectSrgb;
             varying vec2 vUv;
             void main() {
               vec2 p = (vUv - 0.5) * 2.0;
@@ -527,7 +570,11 @@ export function SnowContactGlowProxy({
 
               float outAlpha = clamp(intensity, 0.0, 0.22);
               if (outAlpha < 0.003) discard;
-              gl_FragColor = vec4(col, outAlpha);
+              if (uDirectSrgb > 0.5) {
+                gl_FragColor = vec4(pow(max(min(col, vec3(1.0)), vec3(0.0)), vec3(1.0 / 2.2)), outAlpha);
+              } else {
+                gl_FragColor = vec4(col, outAlpha);
+              }
             }
           `}
         />
@@ -743,6 +790,7 @@ interface OutdoorV2ParticleTreeAssemblyProps {
   useBloomComposer?: boolean;
   isLite: boolean;
   hideProceduralGifts?: boolean;
+  treeMode?: OutdoorV4TreeMode;
 }
 
 /**
@@ -765,6 +813,7 @@ export function OutdoorV2ParticleTreeAssembly({
   useBloomComposer = true,
   isLite,
   hideProceduralGifts = false,
+  treeMode = 'particle',
 }: OutdoorV2ParticleTreeAssemblyProps) {
   const spinGroupRef = useRef<THREE.Group | null>(null);
   const galaxySpinRef = useRef(0);
@@ -847,7 +896,9 @@ export function OutdoorV2ParticleTreeAssembly({
         calibration={calibration}
         bloomChoreoRef={bloomChoreoRef}
         groundCoreColor={config.ringColor}
+        useBloomComposer={useBloomComposer}
         isLite={isLite}
+        treeMode={treeMode}
       />
 
       {/* Metric-Positioned & Scaled Midnight Glow Stardust Tree + Tilted Galaxy Polaroids */}
@@ -875,6 +926,7 @@ export function OutdoorV2ParticleTreeAssembly({
             useBloomComposer={useBloomComposer}
             isLite={isLite}
             hideProceduralGifts={hideProceduralGifts}
+            treeMode={treeMode}
           />
           <PhotoGallery3D
             photos={photos}

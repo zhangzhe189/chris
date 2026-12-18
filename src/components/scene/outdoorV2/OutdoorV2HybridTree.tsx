@@ -10,6 +10,7 @@ import {
   type OutdoorBloomChoreographyState,
 } from './outdoorV2BloomChoreography';
 import type { OutdoorV2TreeCalibration } from './outdoorV2Shared';
+import type { OutdoorV4TreeMode } from './outdoorV3PropsTypes';
 
 /** Deterministic PRNG so the invisible spruce skeleton & dual-layer stardust are repeatable */
 function createSeededRandom(seed: number): () => number {
@@ -1239,6 +1240,7 @@ interface StardustSculptedBodyProps {
   starColor: string;
   twinkleIntensity: number;
   useBloomComposer: boolean;
+  treeMode?: OutdoorV4TreeMode;
 }
 
 function StardustSculptedBody({
@@ -1256,6 +1258,7 @@ function StardustSculptedBody({
   starColor,
   twinkleIntensity,
   useBloomComposer,
+  treeMode = 'particle',
 }: StardustSculptedBodyProps) {
   const { gl, camera, size: viewportSize } = useThree();
   const depthVeilRef = useRef<THREE.Points | null>(null);
@@ -2388,7 +2391,44 @@ function StardustSculptedBody({
     depthVeilMat.uniforms.uGalaxyCenterX.value = galaxyCenterX;
     depthVeilMat.uniforms.uGalaxyCenterYOff.value = galaxyCenterYOff;
     depthVeilMat.uniforms.uDirectSrgb.value = useBloomComposer ? 0.0 : 1.0;
-    if (depthVeilRef.current) depthVeilRef.current.visible = choreo.wDeconstruct < 0.48;
+
+    // Outdoor V4 treeMode coordination:
+    // - 'particle' (default): 100% untouched V6-B pure particle tree
+    // - 'image'             : hides all Quiet particle layers; seamlessly takes over during Bloom Stage 1+
+    // - 'hybrid'            : suppresses dense opaque hologram core so real spruce needles lead Quiet state,
+    //                         retaining restrained fairy dust/glints/snow-deposit, and ramps full 40K back in Bloom!
+    const isParticleMode = treeMode === 'particle';
+    const isHybridMode = treeMode === 'hybrid';
+    const bloomTakeover = isParticleMode ? 1.0 : THREE.MathUtils.smoothstep(choreo.u, 0.04, 0.32);
+
+    const baseDepthVeilOp = 0.045 + lowerVol * 0.235;
+    const baseVelvetOp = profile.velvetOpacity + lowerVol * 0.21;
+    const baseBoughOp = Math.min(0.92, profile.boughOpacity + lowerVol * 0.05);
+
+    const coreScale = isParticleMode ? 1.0 : bloomTakeover;
+    // Outdoor V4.1: restrain base micro-stardust on open clean snow in Hybrid Quiet so snow & warm bounce stay crisp
+    const rootScale = isParticleMode ? 1.0 : isHybridMode ? THREE.MathUtils.lerp(0.24, 1.0, bloomTakeover) : bloomTakeover;
+    const outerScale = isParticleMode ? 1.0 : isHybridMode ? THREE.MathUtils.lerp(0.06, 1.0, bloomTakeover) : bloomTakeover;
+    const glintScale = isParticleMode ? 1.0 : isHybridMode ? THREE.MathUtils.lerp(0.18, 1.0, bloomTakeover) : bloomTakeover;
+    const driftScale = isParticleMode ? 1.0 : isHybridMode ? THREE.MathUtils.lerp(0.72, 1.0, bloomTakeover) : bloomTakeover;
+
+    depthVeilMat.uniforms.uOpacity.value = baseDepthVeilOp * coreScale;
+    coreMistMat.uniforms.uOpacity.value = 0.085 * coreScale;
+    velvetCoreMat.uniforms.uOpacity.value = baseVelvetOp * coreScale;
+    innerBoughsMat.uniforms.uOpacity.value = baseBoughOp * coreScale;
+    rootDepositMat.uniforms.uOpacity.value = 0.46 * rootScale;
+    outerSparkleMat.uniforms.uOpacity.value = profile.outerSparkleOpacity * outerScale;
+    highlightMat.uniforms.uOpacity.value = 0.95 * glintScale;
+    driftMat.uniforms.uOpacity.value = 0.44 * driftScale;
+
+    if (depthVeilRef.current) depthVeilRef.current.visible = choreo.wDeconstruct < 0.48 && coreScale > 0.005;
+    if (coreMistRef.current) coreMistRef.current.visible = coreScale > 0.005;
+    if (velvetCoreRef.current) velvetCoreRef.current.visible = coreScale > 0.005;
+    if (innerBoughsRef.current) innerBoughsRef.current.visible = coreScale > 0.005;
+    if (rootDepositRef.current) rootDepositRef.current.visible = rootScale > 0.005;
+    if (outerSparkleRef.current) outerSparkleRef.current.visible = outerScale > 0.005;
+    if (highlightRef.current) highlightRef.current.visible = glintScale > 0.005;
+    if (driftRef.current) driftRef.current.visible = driftScale > 0.005;
 
     const returnEnv = choreo.returnCue * Math.sin(choreo.u * Math.PI);
     for (const mat of [coreMistMat, rootDepositMat, velvetCoreMat, innerBoughsMat, outerSparkleMat, highlightMat]) {
@@ -2435,6 +2475,7 @@ function StardustSculptedBody({
     const breathWave = Math.sin(time * 1.55);
 
     if (starCoreRef.current) {
+      starCoreRef.current.visible = bloomTakeover > 0.01;
       if (freezeTime !== null || choreo.stageOverride !== null) {
         starCoreRef.current.rotation.y = time * 0.65;
         starCoreRef.current.position.set(targetStarX, targetStarY, targetStarZ);
@@ -2448,7 +2489,7 @@ function StardustSculptedBody({
       const awakenBoost = 1.0 + choreo.wAwaken * 0.22;
       // Keep 3D octahedron gem compact & below HDR bloom blowout threshold in Galaxy so 8 sharp points shine cleanly!
       const galaxyPresence = THREE.MathUtils.lerp(1.0, 0.56 + 0.05 * breathWave, choreo.wGalaxy);
-      const s = (0.94 + Math.sin(time * 2.2) * 0.06 + bass * 0.16) * awakenBoost * galaxyPresence;
+      const s = (0.94 + Math.sin(time * 2.2) * 0.06 + bass * 0.16) * awakenBoost * galaxyPresence * bloomTakeover;
       starCoreRef.current.scale.setScalar(s);
       if (starCoreMatRef.current) {
         const quietEmissive = useBloomComposer ? 2.35 : 1.68;
@@ -2461,17 +2502,19 @@ function StardustSculptedBody({
     const sz = curStarPos ? curStarPos.z : targetStarZ;
 
     if (starFlareRef.current) {
+      starFlareRef.current.visible = bloomTakeover > 0.01;
       starFlareRef.current.position.set(sx, sy, sz);
       const awakenFlare = 1.0 + choreo.wAwaken * 0.26;
       const flareScale = (5.35 + 0.30 * Math.sin(time * 2.1) + bass * 0.50) * awakenFlare;
       starFlareRef.current.scale.setScalar(flareScale);
       if (starFlareMatRef.current) {
         // Complete clean handoff from V6-B tree topper flare -> sculpted 8-point Bethlehem star (zero round white orb!)
-        starFlareMatRef.current.opacity = THREE.MathUtils.lerp(
-          0.95,
-          0.0,
-          THREE.MathUtils.smoothstep(choreo.wGalaxy, 0.04, 0.62)
-        );
+        starFlareMatRef.current.opacity =
+          THREE.MathUtils.lerp(
+            0.95,
+            0.0,
+            THREE.MathUtils.smoothstep(choreo.wGalaxy, 0.04, 0.62)
+          ) * bloomTakeover;
       }
     }
     if (galaxyStarFlareRef.current && galaxyStarMatRef.current) {
@@ -2862,6 +2905,7 @@ interface StardustLightStreamsProps {
   colors: [string, string, string];
   flowSpeed: number;
   useBloomComposer: boolean;
+  treeMode?: OutdoorV4TreeMode;
 }
 
 function StardustLightStreams({
@@ -2874,6 +2918,7 @@ function StardustLightStreams({
   colors,
   flowSpeed,
   useBloomComposer,
+  treeMode = 'particle',
 }: StardustLightStreamsProps) {
   const { gl, camera, size: viewportSize } = useThree();
   const ptsRef = useRef<THREE.Points | null>(null);
@@ -3283,6 +3328,14 @@ function StardustLightStreams({
     sparkMat.uniforms.uGalaxyCenterX.value = galaxyCenterX;
     sparkMat.uniforms.uGalaxyCenterYOff.value = galaxyCenterYOff;
     sparkMat.uniforms.uDirectSrgb.value = useBloomComposer ? 0.0 : 1.0;
+
+    // In 'image'/'hybrid' Quiet mode, defer to OutdoorV4HybridSpruce's depth-occluded spiral ribbon,
+    // and smoothly hand back to V6-B's sweeping galaxy ribbons as Bloom unfolds!
+    const streamTakeover =
+      treeMode === 'particle' ? 1.0 : THREE.MathUtils.smoothstep(choreo.u, 0.04, 0.28);
+    sparkMat.uniforms.uOpacity.value = 0.86 * streamTakeover;
+    if (meshGroupRef.current) meshGroupRef.current.visible = streamTakeover > 0.01;
+    if (ptsRef.current) ptsRef.current.visible = streamTakeover > 0.01;
   });
 
   return (
@@ -3681,6 +3734,7 @@ export interface OutdoorV2HybridTreeProps {
   useBloomComposer: boolean;
   isLite: boolean;
   hideProceduralGifts?: boolean;
+  treeMode?: OutdoorV4TreeMode;
 }
 
 export function OutdoorV2HybridTree({
@@ -3699,6 +3753,7 @@ export function OutdoorV2HybridTree({
   garlandFlowSpeed,
   useBloomComposer,
   hideProceduralGifts = false,
+  treeMode = 'particle',
 }: OutdoorV2HybridTreeProps) {
   const structuralCount = useMemo(() => resolveStructuralDensity(), []);
   const depositCount = useMemo(() => resolveDepositCount(), []);
@@ -3735,6 +3790,7 @@ export function OutdoorV2HybridTree({
         starColor={starColor}
         twinkleIntensity={twinkleIntensity}
         useBloomComposer={useBloomComposer}
+        treeMode={treeMode}
       />
       <StardustLightStreams
         calibration={calibration}
@@ -3746,6 +3802,7 @@ export function OutdoorV2HybridTree({
         colors={garlandColors}
         flowSpeed={garlandFlowSpeed}
         useBloomComposer={useBloomComposer}
+        treeMode={treeMode}
       />
       {!hideProceduralGifts && (
         <AdaptedBaseGifts
