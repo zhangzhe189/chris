@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { MutableRefObject } from 'react';
 import { Canvas, useFrame, useThree } from '@react-three/fiber';
 import { Environment, Lightformer } from '@react-three/drei';
@@ -34,12 +34,25 @@ import {
   OutdoorV3Environment,
   resolveInitialEnvFlags,
   resolveInitialEnvParams,
-  resolveInitialPhase1Baseline,
   resolveShowEnvDebugPanel,
   type OutdoorV3EnvEffectKey,
   type OutdoorV3EnvFlags,
   type OutdoorV3EnvParams,
 } from './OutdoorV3Environment';
+import {
+  DEFAULT_OUTDOOR_V3_PROP_FLAGS,
+  resolveInitialPropFlags,
+  resolveInitialPropMode,
+  resolveInitialV3Phase,
+  type OutdoorV3GiftOpenEvent,
+  type OutdoorV3PropFlags,
+  type OutdoorV3PropKey,
+  type OutdoorV3PropMode,
+  type OutdoorV3PropTriggerBus,
+} from './outdoorV3PropsTypes';
+
+const OutdoorV3InteractiveProps = lazy(() => import('./OutdoorV3InteractiveProps'));
+const OutdoorV3LayeredProps = lazy(() => import('./OutdoorV3LayeredProps'));
 
 interface OutdoorV2GaussianSceneProps {
   sceneState: SceneState;
@@ -53,6 +66,7 @@ interface OutdoorV2GaussianSceneProps {
   onSelectPhoto: (id: string | null) => void;
   onTriggerSkyBurst: (nx: number, ny: number) => void;
   onFallbackTo25D?: () => void;
+  onGiftOpen?: (event: OutdoorV3GiftOpenEvent) => void;
   isLite: boolean;
   edition?: OutdoorEdition;
 }
@@ -209,6 +223,8 @@ interface SparkGaussianStageProps {
   onReady: (meta: OutdoorGaussianMeta) => void;
   onError: () => void;
   onSetShowTree: (show: boolean) => void;
+  v3PhaseRef: MutableRefObject<1 | 2 | 3>;
+  onSetV3Phase: (phase: 1 | 2 | 3) => void;
   phase1BaselineRef: MutableRefObject<boolean>;
   onSetPhase1Baseline: (enabled: boolean) => void;
   envFlagsRef: MutableRefObject<OutdoorV3EnvFlags>;
@@ -216,6 +232,12 @@ interface SparkGaussianStageProps {
   onSetEnvSolo: (key: OutdoorV3EnvEffectKey | 'all' | 'none') => void;
   envParamsRef: MutableRefObject<OutdoorV3EnvParams>;
   onTriggerMeteor: () => void;
+  propModeRef: MutableRefObject<OutdoorV3PropMode>;
+  onSetPropMode: (mode: OutdoorV3PropMode) => void;
+  propFlagsRef: MutableRefObject<OutdoorV3PropFlags>;
+  onSetPropFlags: (patch: Partial<OutdoorV3PropFlags>) => void;
+  onSetPropSolo: (key: OutdoorV3PropKey | 'all' | 'none') => void;
+  propBusRef: MutableRefObject<OutdoorV3PropTriggerBus | null>;
   dragStateRef: MutableRefObject<{
     yaw: number;
     pitch: number;
@@ -242,6 +264,8 @@ function SparkGaussianStage({
   onReady,
   onError,
   onSetShowTree,
+  v3PhaseRef,
+  onSetV3Phase,
   phase1BaselineRef,
   onSetPhase1Baseline,
   envFlagsRef,
@@ -249,6 +273,12 @@ function SparkGaussianStage({
   onSetEnvSolo,
   envParamsRef,
   onTriggerMeteor,
+  propModeRef,
+  onSetPropMode,
+  propFlagsRef,
+  onSetPropFlags,
+  onSetPropSolo,
+  propBusRef,
   dragStateRef,
 }: SparkGaussianStageProps) {
   const { gl, scene, camera, size } = useThree();
@@ -390,6 +420,10 @@ function SparkGaussianStage({
       setShowTree: (show: boolean) => {
         onSetShowTree(show);
       },
+      setV3Phase: (phase: 1 | 2 | 3) => {
+        onSetV3Phase(phase);
+      },
+      getV3Phase: () => v3PhaseRef.current,
       setPhase1Baseline: (enabled: boolean) => {
         onSetPhase1Baseline(enabled);
       },
@@ -408,6 +442,26 @@ function SparkGaussianStage({
       triggerMeteor: () => {
         onTriggerMeteor();
       },
+      setPropMode: (mode: OutdoorV3PropMode) => {
+        onSetPropMode(mode);
+      },
+      getPropMode: () => propModeRef.current,
+      setPropFlags: (patch: Partial<OutdoorV3PropFlags>) => {
+        onSetPropFlags(patch);
+      },
+      getPropFlags: () => ({ ...propFlagsRef.current }),
+      setPropSolo: (key: OutdoorV3PropKey | 'all' | 'none') => {
+        onSetPropSolo(key);
+      },
+      triggerProp: (target: 'snowman' | 'sled' | number | string) => {
+        const bus = propBusRef.current;
+        if (!bus) return false;
+        if (target === 'snowman') bus.triggerSnowman();
+        else if (target === 'sled') bus.triggerSled();
+        else bus.triggerGift(target);
+        return true;
+      },
+      getPropTelemetry: () => propBusRef.current?.getTelemetry() ?? null,
       setPreset: (preset: OutdoorV2ViewPreset) => {
         dragStateRef.current.presetOverride = preset;
         dragStateRef.current.yaw = 0;
@@ -462,8 +516,11 @@ function SparkGaussianStage({
         edition,
         variant,
         ready: readyRef.current,
+        v3Phase: v3PhaseRef.current,
         phase1Baseline: phase1BaselineRef.current,
+        propMode: propModeRef.current,
         envFlags: { ...envFlagsRef.current },
+        propFlags: { ...propFlagsRef.current },
         numGaussians: metaRef.current.numGaussians,
         spzSizeMB: metaRef.current.spzSizeMB,
         loadMetrics: loadMetricsRef.current,
@@ -493,6 +550,8 @@ function SparkGaussianStage({
     size.height,
     dragStateRef,
     onSetShowTree,
+    v3PhaseRef,
+    onSetV3Phase,
     phase1BaselineRef,
     onSetPhase1Baseline,
     envFlagsRef,
@@ -500,6 +559,12 @@ function SparkGaussianStage({
     onSetEnvSolo,
     envParamsRef,
     onTriggerMeteor,
+    propModeRef,
+    onSetPropMode,
+    propFlagsRef,
+    onSetPropFlags,
+    onSetPropSolo,
+    propBusRef,
   ]);
 
   useFrame((state, rawDelta) => {
@@ -600,6 +665,7 @@ export function OutdoorV2GaussianScene({
   onSelectPhoto,
   onTriggerSkyBurst,
   onFallbackTo25D,
+  onGiftOpen,
   isLite,
   edition = 'v3',
 }: OutdoorV2GaussianSceneProps) {
@@ -614,18 +680,70 @@ export function OutdoorV2GaussianScene({
     const p = new URLSearchParams(window.location.search).get('pureGaussian');
     return !(p === '1' || p === 'true');
   });
-  const [phase1Baseline, setPhase1Baseline] = useState(() => resolveInitialPhase1Baseline());
+  const [v3Phase, setV3Phase] = useState<1 | 2 | 3>(() => resolveInitialV3Phase());
+  const v3PhaseRef = useRef<1 | 2 | 3>(v3Phase);
+  v3PhaseRef.current = v3Phase;
+  const phase1Baseline = v3Phase === 1;
   const phase1BaselineRef = useRef(phase1Baseline);
   phase1BaselineRef.current = phase1Baseline;
+  const setPhase1Baseline = useCallback((enabled: boolean) => {
+    setV3Phase(enabled ? 1 : 3);
+  }, []);
+
   const [envFlags, setEnvFlags] = useState<OutdoorV3EnvFlags>(() => resolveInitialEnvFlags());
   const envFlagsRef = useRef(envFlags);
   envFlagsRef.current = envFlags;
   const envParamsRef = useRef<OutdoorV3EnvParams>(resolveInitialEnvParams());
   const meteorTriggerRef = useRef(0);
+
+  const [propMode, setPropMode] = useState<OutdoorV3PropMode>(() => resolveInitialPropMode());
+  const propModeRef = useRef<OutdoorV3PropMode>(propMode);
+  propModeRef.current = propMode;
+
+  const [propFlags, setPropFlags] = useState<OutdoorV3PropFlags>(() => resolveInitialPropFlags());
+  const propFlagsRef = useRef(propFlags);
+  propFlagsRef.current = propFlags;
+  const propBusRef = useRef<OutdoorV3PropTriggerBus | null>(null);
+  const lastPropClickTsRef = useRef(0);
+
   const showEnvDebugPanel = useMemo(
     () => edition === 'v3' && resolveShowEnvDebugPanel(),
     [edition]
   );
+
+  const handleSetPropFlags = useCallback((patch: Partial<OutdoorV3PropFlags>) => {
+    setPropFlags((prev) => ({ ...prev, ...patch }));
+  }, []);
+  const handleSetPropSolo = useCallback((key: OutdoorV3PropKey | 'all' | 'none') => {
+    if (key === 'all') {
+      setPropFlags({ ...DEFAULT_OUTDOOR_V3_PROP_FLAGS });
+      return;
+    }
+    setPropFlags({
+      snowman: key === 'snowman',
+      sled: key === 'sled',
+      gifts: key === 'gifts',
+    });
+  }, []);
+  const handlePropInteract = useCallback(() => {
+    lastPropClickTsRef.current = performance.now();
+  }, []);
+  const handleGiftOpen = useCallback(
+    (ev: OutdoorV3GiftOpenEvent) => {
+      onGiftOpen?.(ev);
+      if (typeof window !== 'undefined') {
+        window.dispatchEvent(new CustomEvent('outdoor-v3-gift-open', { detail: ev }));
+      }
+    },
+    [onGiftOpen]
+  );
+  const handleTriggerPropFromPanel = useCallback((target: 'snowman' | 'sled' | number) => {
+    const bus = propBusRef.current;
+    if (!bus) return;
+    if (target === 'snowman') bus.triggerSnowman();
+    else if (target === 'sled') bus.triggerSled();
+    else bus.triggerGift(target);
+  }, []);
 
   const handleSetEnvFlags = useMemo(
     () => (patch: Partial<OutdoorV3EnvFlags>) => {
@@ -767,6 +885,8 @@ export function OutdoorV2GaussianScene({
         const st = dragStartRef.current;
         dragStartRef.current = null;
         if (!st || st.moved) return;
+        // Skip sky burst if the tap/click was consumed by an interactive 3D prop
+        if (performance.now() - lastPropClickTsRef.current < 140) return;
         if (focusedPhotoId) {
           onSelectPhoto(null);
           return;
@@ -868,6 +988,8 @@ export function OutdoorV2GaussianScene({
           onReady={() => setSplatReady(true)}
           onError={() => onFallbackTo25D?.()}
           onSetShowTree={setShowTree}
+          v3PhaseRef={v3PhaseRef}
+          onSetV3Phase={setV3Phase}
           phase1BaselineRef={phase1BaselineRef}
           onSetPhase1Baseline={setPhase1Baseline}
           envFlagsRef={envFlagsRef}
@@ -875,6 +997,12 @@ export function OutdoorV2GaussianScene({
           onSetEnvSolo={handleSetEnvSolo}
           envParamsRef={envParamsRef}
           onTriggerMeteor={handleTriggerMeteor}
+          propModeRef={propModeRef}
+          onSetPropMode={setPropMode}
+          propFlagsRef={propFlagsRef}
+          onSetPropFlags={handleSetPropFlags}
+          onSetPropSolo={handleSetPropSolo}
+          propBusRef={propBusRef}
           dragStateRef={dragStateRef}
         />
 
@@ -894,7 +1022,36 @@ export function OutdoorV2GaussianScene({
             onSelectPhoto={onSelectPhoto}
             useBloomComposer={useBloomComposer}
             isLite={isLite}
+            hideProceduralGifts={edition === 'v3' && v3Phase >= 3 && propFlags.gifts}
           />
+        )}
+
+        {/* Outdoor V3 Phase 3 Lazy-Loaded Props: Layered Transparent PNG (Default) or GLB Fallback (?propMode=glb) */}
+        {edition === 'v3' && v3Phase >= 3 && splatReady && (
+          <Suspense fallback={null}>
+            {propMode === 'layered' ? (
+              <OutdoorV3LayeredProps
+                variant={variant}
+                calibration={calibration}
+                bloomChoreoRef={bloomChoreoRef}
+                propFlags={propFlags}
+                useBloomComposer={useBloomComposer}
+                enableFgDepthOccluder
+                propBusRef={propBusRef}
+              />
+            ) : (
+              <OutdoorV3InteractiveProps
+                variant={variant}
+                calibration={calibration}
+                bloomChoreoRef={bloomChoreoRef}
+                propFlags={propFlags}
+                useBloomComposer={useBloomComposer}
+                onPropInteract={handlePropInteract}
+                onGiftOpen={handleGiftOpen}
+                propBusRef={propBusRef}
+              />
+            )}
+          </Suspense>
         )}
 
         {/* Outdoor V3 Phase 2 Dynamic Environment (or legacy / Phase 1 rollback snowfall) */}
@@ -934,6 +1091,8 @@ export function OutdoorV2GaussianScene({
 
       {showEnvDebugPanel && (
         <OutdoorV3EnvDebugPanel
+          v3Phase={v3Phase}
+          onSetV3Phase={setV3Phase}
           phase1Baseline={phase1Baseline}
           onTogglePhase1Baseline={setPhase1Baseline}
           envFlags={envFlags}
@@ -941,6 +1100,11 @@ export function OutdoorV2GaussianScene({
           onSetEnvSolo={handleSetEnvSolo}
           envParamsRef={envParamsRef}
           onTriggerMeteor={handleTriggerMeteor}
+          propMode={propMode}
+          onSetPropMode={setPropMode}
+          propFlags={propFlags}
+          onSetPropFlags={handleSetPropFlags}
+          onTriggerProp={handleTriggerPropFromPanel}
         />
       )}
 

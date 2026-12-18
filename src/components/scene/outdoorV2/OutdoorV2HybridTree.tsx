@@ -3680,6 +3680,7 @@ export interface OutdoorV2HybridTreeProps {
   garlandFlowSpeed: number;
   useBloomComposer: boolean;
   isLite: boolean;
+  hideProceduralGifts?: boolean;
 }
 
 export function OutdoorV2HybridTree({
@@ -3697,6 +3698,7 @@ export function OutdoorV2HybridTree({
   twinkleIntensity,
   garlandFlowSpeed,
   useBloomComposer,
+  hideProceduralGifts = false,
 }: OutdoorV2HybridTreeProps) {
   const structuralCount = useMemo(() => resolveStructuralDensity(), []);
   const depositCount = useMemo(() => resolveDepositCount(), []);
@@ -3745,13 +3747,15 @@ export function OutdoorV2HybridTree({
         flowSpeed={garlandFlowSpeed}
         useBloomComposer={useBloomComposer}
       />
-      <AdaptedBaseGifts
-        calibration={calibration}
-        bloomChoreoRef={bloomChoreoRef}
-        boxColor1={boxColor1}
-        boxColor2={boxColor2}
-        ribbonColor={ribbonColor}
-      />
+      {!hideProceduralGifts && (
+        <AdaptedBaseGifts
+          calibration={calibration}
+          bloomChoreoRef={bloomChoreoRef}
+          boxColor1={boxColor1}
+          boxColor2={boxColor2}
+          ribbonColor={ribbonColor}
+        />
+      )}
     </group>
   );
 }

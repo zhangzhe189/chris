@@ -4,6 +4,7 @@ import { useFrame, useThree } from '@react-three/fiber';
 import * as THREE from 'three';
 import type { OutdoorBloomChoreographyState } from './outdoorV2BloomChoreography';
 import type { OutdoorV2TreeCalibration } from './outdoorV2Shared';
+import type { OutdoorV3PropFlags, OutdoorV3PropKey, OutdoorV3PropMode } from './outdoorV3PropsTypes';
 import {
   OUTDOOR_V3_ENV_DATA,
   type OutdoorV3EnvVariantData,
@@ -1820,7 +1821,15 @@ const ENV_EFFECT_META: Array<{ key: OutdoorV3EnvEffectKey; label: string }> = [
   { key: 'meteors', label: 'Meteors 流星' },
 ];
 
+const PROP_DEBUG_META: Array<{ key: OutdoorV3PropKey; label: string }> = [
+  { key: 'snowman', label: 'Snowman 雪人' },
+  { key: 'sled', label: 'Sled 载礼雪橇' },
+  { key: 'gifts', label: 'Tree Gifts 树下礼盒' },
+];
+
 export interface OutdoorV3EnvDebugPanelProps {
+  v3Phase?: 1 | 2 | 3;
+  onSetV3Phase?: (phase: 1 | 2 | 3) => void;
   phase1Baseline: boolean;
   onTogglePhase1Baseline: (next: boolean) => void;
   envFlags: OutdoorV3EnvFlags;
@@ -1828,9 +1837,16 @@ export interface OutdoorV3EnvDebugPanelProps {
   onSetEnvSolo: (key: OutdoorV3EnvEffectKey | 'all' | 'none') => void;
   envParamsRef: MutableRefObject<OutdoorV3EnvParams>;
   onTriggerMeteor: () => void;
+  propMode?: OutdoorV3PropMode;
+  onSetPropMode?: (mode: OutdoorV3PropMode) => void;
+  propFlags?: OutdoorV3PropFlags;
+  onSetPropFlags?: (patch: Partial<OutdoorV3PropFlags>) => void;
+  onTriggerProp?: (target: 'snowman' | 'sled' | number) => void;
 }
 
 export function OutdoorV3EnvDebugPanel({
+  v3Phase = 3,
+  onSetV3Phase,
   phase1Baseline,
   onTogglePhase1Baseline,
   envFlags,
@@ -1838,6 +1854,11 @@ export function OutdoorV3EnvDebugPanel({
   onSetEnvSolo,
   envParamsRef,
   onTriggerMeteor,
+  propMode = 'layered',
+  onSetPropMode,
+  propFlags,
+  onSetPropFlags,
+  onTriggerProp,
 }: OutdoorV3EnvDebugPanelProps) {
   const [params, setParams] = useState<OutdoorV3EnvParams>(() => ({ ...envParamsRef.current }));
 
@@ -1874,14 +1895,91 @@ export function OutdoorV3EnvDebugPanel({
         </div>
       </div>
 
-      <label className="flex items-center justify-between py-1 mb-1.5 border-b border-white/10 cursor-pointer">
-        <span className="text-[#F0D59C]">Phase 1 回退基线 (Rollback)</span>
-        <input
-          type="checkbox"
-          checked={phase1Baseline}
-          onChange={(e) => onTogglePhase1Baseline(e.target.checked)}
-        />
-      </label>
+      {onSetV3Phase ? (
+        <div className="flex items-center justify-between py-1 mb-1.5 border-b border-white/10">
+          <span className="text-[#F0D59C]">V3 阶段回退 (Phase)</span>
+          <div className="flex gap-1">
+            {([1, 2, 3] as const).map((ph) => (
+              <button
+                key={ph}
+                type="button"
+                className={`px-2 py-0.5 rounded text-[10px] ${
+                  v3Phase === ph
+                    ? 'bg-[#D8B77B]/45 text-white border border-[#D8B77B]/70'
+                    : 'bg-white/10 hover:bg-white/20 text-white/75'
+                }`}
+                onClick={() => onSetV3Phase(ph)}
+              >
+                P{ph}
+              </button>
+            ))}
+          </div>
+        </div>
+      ) : (
+        <label className="flex items-center justify-between py-1 mb-1.5 border-b border-white/10 cursor-pointer">
+          <span className="text-[#F0D59C]">Phase 1 回退基线 (Rollback)</span>
+          <input
+            type="checkbox"
+            checked={phase1Baseline}
+            onChange={(e) => onTogglePhase1Baseline(e.target.checked)}
+          />
+        </label>
+      )}
+
+      {propFlags && onSetPropFlags && (
+        <div className="space-y-1 pb-2 mb-2 border-b border-white/10">
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-[10px] uppercase tracking-wider text-[#E9C98A]/85">
+              Phase 3 · {propMode === 'layered' ? 'Layered PNG Props' : 'GLB Props (Fallback)'}
+            </span>
+            {onSetPropMode && (
+              <div className="flex gap-1">
+                {(['layered', 'glb'] as const).map((m) => (
+                  <button
+                    key={m}
+                    type="button"
+                    disabled={v3Phase < 3}
+                    className={`px-1.5 py-0.5 rounded text-[9px] uppercase ${
+                      propMode === m
+                        ? 'bg-[#D8B77B]/45 text-white border border-[#D8B77B]/70'
+                        : 'bg-white/10 hover:bg-white/20 text-white/75'
+                    } disabled:opacity-35`}
+                    onClick={() => onSetPropMode(m)}
+                  >
+                    {m === 'layered' ? 'PNG' : 'GLB'}
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
+          {PROP_DEBUG_META.map(({ key, label }) => {
+            const showAct = Boolean(onTriggerProp) && (propMode === 'glb' || key === 'snowman');
+            return (
+              <div key={key} className="flex items-center justify-between gap-2">
+                <label className="flex items-center gap-1.5 cursor-pointer flex-1">
+                  <input
+                    type="checkbox"
+                    checked={propFlags[key]}
+                    disabled={v3Phase < 3}
+                    onChange={(e) => onSetPropFlags({ [key]: e.target.checked })}
+                  />
+                  <span className={v3Phase < 3 ? 'opacity-45' : ''}>{label}</span>
+                </label>
+                {showAct && (
+                  <button
+                    type="button"
+                    disabled={v3Phase < 3 || !propFlags[key]}
+                    className="px-1.5 py-0.5 rounded bg-white/10 hover:bg-[#D8B77B]/30 text-[10px] disabled:opacity-35"
+                    onClick={() => onTriggerProp?.(key === 'gifts' ? 0 : key)}
+                  >
+                    {propMode === 'layered' ? 'Sway' : 'Act'}
+                  </button>
+                )}
+              </div>
+            );
+          })}
+        </div>
+      )}
 
       <div className="space-y-1 mb-2.5">
         {ENV_EFFECT_META.map(({ key, label }) => (

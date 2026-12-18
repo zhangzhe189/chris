@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { MutableRefObject } from 'react';
 import { Canvas, useFrame, useThree } from '@react-three/fiber';
 import { Environment, Lightformer } from '@react-three/drei';
@@ -32,12 +32,25 @@ import {
   OutdoorV3Environment,
   resolveInitialEnvFlags,
   resolveInitialEnvParams,
-  resolveInitialPhase1Baseline,
   resolveShowEnvDebugPanel,
   type OutdoorV3EnvEffectKey,
   type OutdoorV3EnvFlags,
   type OutdoorV3EnvParams,
 } from './OutdoorV3Environment';
+import {
+  DEFAULT_OUTDOOR_V3_PROP_FLAGS,
+  resolveInitialPropFlags,
+  resolveInitialPropMode,
+  resolveInitialV3Phase,
+  type OutdoorV3GiftOpenEvent,
+  type OutdoorV3PropFlags,
+  type OutdoorV3PropKey,
+  type OutdoorV3PropMode,
+  type OutdoorV3PropTriggerBus,
+} from './outdoorV3PropsTypes';
+
+const OutdoorV3InteractiveProps = lazy(() => import('./OutdoorV3InteractiveProps'));
+const OutdoorV3LayeredProps = lazy(() => import('./OutdoorV3LayeredProps'));
 
 interface OutdoorV225DSceneProps {
   sceneState: SceneState;
@@ -50,6 +63,7 @@ interface OutdoorV225DSceneProps {
   focusedPhotoId: string | null;
   onSelectPhoto: (id: string | null) => void;
   onTriggerSkyBurst: (nx: number, ny: number) => void;
+  onGiftOpen?: (event: OutdoorV3GiftOpenEvent) => void;
   isLite: boolean;
   edition?: OutdoorEdition;
 }
@@ -84,6 +98,8 @@ function Synced25DCamera({
   bloomChoreoRef,
   bgLayerRef,
   fgLayerRef,
+  v3PhaseRef,
+  onSetV3Phase,
   phase1BaselineRef,
   onSetPhase1Baseline,
   envFlagsRef,
@@ -91,6 +107,12 @@ function Synced25DCamera({
   onSetEnvSolo,
   envParamsRef,
   onTriggerMeteor,
+  propModeRef,
+  onSetPropMode,
+  propFlagsRef,
+  onSetPropFlags,
+  onSetPropSolo,
+  propBusRef,
 }: {
   edition: OutdoorEdition;
   variant: 'desktop' | 'mobile';
@@ -98,6 +120,8 @@ function Synced25DCamera({
   bloomChoreoRef: MutableRefObject<OutdoorBloomChoreographyState>;
   bgLayerRef: MutableRefObject<HTMLDivElement | null>;
   fgLayerRef: MutableRefObject<HTMLDivElement | null>;
+  v3PhaseRef: MutableRefObject<1 | 2 | 3>;
+  onSetV3Phase: (phase: 1 | 2 | 3) => void;
   phase1BaselineRef: MutableRefObject<boolean>;
   onSetPhase1Baseline: (enabled: boolean) => void;
   envFlagsRef: MutableRefObject<OutdoorV3EnvFlags>;
@@ -105,6 +129,12 @@ function Synced25DCamera({
   onSetEnvSolo: (key: OutdoorV3EnvEffectKey | 'all' | 'none') => void;
   envParamsRef: MutableRefObject<OutdoorV3EnvParams>;
   onTriggerMeteor: () => void;
+  propModeRef: MutableRefObject<OutdoorV3PropMode>;
+  onSetPropMode: (mode: OutdoorV3PropMode) => void;
+  propFlagsRef: MutableRefObject<OutdoorV3PropFlags>;
+  onSetPropFlags: (patch: Partial<OutdoorV3PropFlags>) => void;
+  onSetPropSolo: (key: OutdoorV3PropKey | 'all' | 'none') => void;
+  propBusRef: MutableRefObject<OutdoorV3PropTriggerBus | null>;
 }) {
   const { camera, size, gl } = useThree();
   const curPx = useRef(0);
@@ -129,6 +159,10 @@ function Synced25DCamera({
       edition,
       variant,
       isReady: () => true,
+      setV3Phase: (phase: 1 | 2 | 3) => {
+        onSetV3Phase(phase);
+      },
+      getV3Phase: () => v3PhaseRef.current,
       setPhase1Baseline: (enabled: boolean) => {
         onSetPhase1Baseline(enabled);
       },
@@ -147,6 +181,26 @@ function Synced25DCamera({
       triggerMeteor: () => {
         onTriggerMeteor();
       },
+      setPropMode: (mode: OutdoorV3PropMode) => {
+        onSetPropMode(mode);
+      },
+      getPropMode: () => propModeRef.current,
+      setPropFlags: (patch: Partial<OutdoorV3PropFlags>) => {
+        onSetPropFlags(patch);
+      },
+      getPropFlags: () => ({ ...propFlagsRef.current }),
+      setPropSolo: (key: OutdoorV3PropKey | 'all' | 'none') => {
+        onSetPropSolo(key);
+      },
+      triggerProp: (target: 'snowman' | 'sled' | number | string) => {
+        const bus = propBusRef.current;
+        if (!bus) return false;
+        if (target === 'snowman') bus.triggerSnowman();
+        else if (target === 'sled') bus.triggerSled();
+        else bus.triggerGift(target);
+        return true;
+      },
+      getPropTelemetry: () => propBusRef.current?.getTelemetry() ?? null,
       setPreset: (preset: View25DPreset) => {
         sharedRef.current.preset = preset;
       },
@@ -175,8 +229,11 @@ function Synced25DCamera({
         edition,
         variant,
         ready: true,
+        v3Phase: v3PhaseRef.current,
         phase1Baseline: phase1BaselineRef.current,
+        propMode: propModeRef.current,
         envFlags: { ...envFlagsRef.current },
+        propFlags: { ...propFlagsRef.current },
         activeAssetKB,
         geometries: gl.info.memory.geometries,
         textures: gl.info.memory.textures,
@@ -202,6 +259,8 @@ function Synced25DCamera({
     size.width,
     size.height,
     sharedRef,
+    v3PhaseRef,
+    onSetV3Phase,
     phase1BaselineRef,
     onSetPhase1Baseline,
     envFlagsRef,
@@ -209,6 +268,12 @@ function Synced25DCamera({
     onSetEnvSolo,
     envParamsRef,
     onTriggerMeteor,
+    propModeRef,
+    onSetPropMode,
+    propFlagsRef,
+    onSetPropFlags,
+    onSetPropSolo,
+    propBusRef,
   ]);
 
   useFrame((state, rawDelta) => {
@@ -280,6 +345,7 @@ export function OutdoorV225DScene({
   focusedPhotoId,
   onSelectPhoto,
   onTriggerSkyBurst,
+  onGiftOpen,
   isLite,
   edition = 'v3',
 }: OutdoorV225DSceneProps) {
@@ -294,18 +360,70 @@ export function OutdoorV225DScene({
     return () => window.removeEventListener('resize', onResize);
   }, []);
 
-  const [phase1Baseline, setPhase1Baseline] = useState(() => resolveInitialPhase1Baseline());
+  const [v3Phase, setV3Phase] = useState<1 | 2 | 3>(() => resolveInitialV3Phase());
+  const v3PhaseRef = useRef<1 | 2 | 3>(v3Phase);
+  v3PhaseRef.current = v3Phase;
+  const phase1Baseline = v3Phase === 1;
   const phase1BaselineRef = useRef(phase1Baseline);
   phase1BaselineRef.current = phase1Baseline;
+  const setPhase1Baseline = useCallback((enabled: boolean) => {
+    setV3Phase(enabled ? 1 : 3);
+  }, []);
+
   const [envFlags, setEnvFlags] = useState<OutdoorV3EnvFlags>(() => resolveInitialEnvFlags());
   const envFlagsRef = useRef(envFlags);
   envFlagsRef.current = envFlags;
   const envParamsRef = useRef<OutdoorV3EnvParams>(resolveInitialEnvParams());
   const meteorTriggerRef = useRef(0);
+
+  const [propMode, setPropMode] = useState<OutdoorV3PropMode>(() => resolveInitialPropMode());
+  const propModeRef = useRef<OutdoorV3PropMode>(propMode);
+  propModeRef.current = propMode;
+
+  const [propFlags, setPropFlags] = useState<OutdoorV3PropFlags>(() => resolveInitialPropFlags());
+  const propFlagsRef = useRef(propFlags);
+  propFlagsRef.current = propFlags;
+  const propBusRef = useRef<OutdoorV3PropTriggerBus | null>(null);
+  const lastPropClickTsRef = useRef(0);
+
   const showEnvDebugPanel = useMemo(
     () => edition === 'v3' && resolveShowEnvDebugPanel(),
     [edition]
   );
+
+  const handleSetPropFlags = useCallback((patch: Partial<OutdoorV3PropFlags>) => {
+    setPropFlags((prev) => ({ ...prev, ...patch }));
+  }, []);
+  const handleSetPropSolo = useCallback((key: OutdoorV3PropKey | 'all' | 'none') => {
+    if (key === 'all') {
+      setPropFlags({ ...DEFAULT_OUTDOOR_V3_PROP_FLAGS });
+      return;
+    }
+    setPropFlags({
+      snowman: key === 'snowman',
+      sled: key === 'sled',
+      gifts: key === 'gifts',
+    });
+  }, []);
+  const handlePropInteract = useCallback(() => {
+    lastPropClickTsRef.current = performance.now();
+  }, []);
+  const handleGiftOpen = useCallback(
+    (ev: OutdoorV3GiftOpenEvent) => {
+      onGiftOpen?.(ev);
+      if (typeof window !== 'undefined') {
+        window.dispatchEvent(new CustomEvent('outdoor-v3-gift-open', { detail: ev }));
+      }
+    },
+    [onGiftOpen]
+  );
+  const handleTriggerPropFromPanel = useCallback((target: 'snowman' | 'sled' | number) => {
+    const bus = propBusRef.current;
+    if (!bus) return;
+    if (target === 'snowman') bus.triggerSnowman();
+    else if (target === 'sled') bus.triggerSled();
+    else bus.triggerGift(target);
+  }, []);
 
   const handleSetEnvFlags = useMemo(
     () => (patch: Partial<OutdoorV3EnvFlags>) => {
@@ -431,6 +549,7 @@ export function OutdoorV225DScene({
         const st = dragStartRef.current;
         dragStartRef.current = null;
         if (!st || st.moved) return;
+        if (performance.now() - lastPropClickTsRef.current < 140) return;
         if (focusedPhotoId) {
           onSelectPhoto(null);
           return;
@@ -517,6 +636,8 @@ export function OutdoorV225DScene({
             bloomChoreoRef={bloomChoreoRef}
             bgLayerRef={bgLayerRef}
             fgLayerRef={fgLayerRef}
+            v3PhaseRef={v3PhaseRef}
+            onSetV3Phase={setV3Phase}
             phase1BaselineRef={phase1BaselineRef}
             onSetPhase1Baseline={setPhase1Baseline}
             envFlagsRef={envFlagsRef}
@@ -524,6 +645,12 @@ export function OutdoorV225DScene({
             onSetEnvSolo={handleSetEnvSolo}
             envParamsRef={envParamsRef}
             onTriggerMeteor={handleTriggerMeteor}
+            propModeRef={propModeRef}
+            onSetPropMode={setPropMode}
+            propFlagsRef={propFlagsRef}
+            onSetPropFlags={handleSetPropFlags}
+            onSetPropSolo={handleSetPropSolo}
+            propBusRef={propBusRef}
           />
 
           <OutdoorV2ParticleTreeAssembly
@@ -540,7 +667,35 @@ export function OutdoorV225DScene({
             onSelectPhoto={onSelectPhoto}
             useBloomComposer={useBloom}
             isLite={isLite}
+            hideProceduralGifts={edition === 'v3' && v3Phase >= 3 && propFlags.gifts}
           />
+
+          {edition === 'v3' && v3Phase >= 3 && (
+            <Suspense fallback={null}>
+              {propMode === 'layered' ? (
+                <OutdoorV3LayeredProps
+                  variant={variant}
+                  calibration={calibration}
+                  bloomChoreoRef={bloomChoreoRef}
+                  propFlags={propFlags}
+                  useBloomComposer={useBloom}
+                  enableFgDepthOccluder={false}
+                  propBusRef={propBusRef}
+                />
+              ) : (
+                <OutdoorV3InteractiveProps
+                  variant={variant}
+                  calibration={calibration}
+                  bloomChoreoRef={bloomChoreoRef}
+                  propFlags={propFlags}
+                  useBloomComposer={useBloom}
+                  onPropInteract={handlePropInteract}
+                  onGiftOpen={handleGiftOpen}
+                  propBusRef={propBusRef}
+                />
+              )}
+            </Suspense>
+          )}
 
           {edition === 'v3' && !phase1Baseline ? (
             <OutdoorV3Environment
@@ -573,6 +728,8 @@ export function OutdoorV225DScene({
 
       {showEnvDebugPanel && (
         <OutdoorV3EnvDebugPanel
+          v3Phase={v3Phase}
+          onSetV3Phase={setV3Phase}
           phase1Baseline={phase1Baseline}
           onTogglePhase1Baseline={setPhase1Baseline}
           envFlags={envFlags}
@@ -580,6 +737,11 @@ export function OutdoorV225DScene({
           onSetEnvSolo={handleSetEnvSolo}
           envParamsRef={envParamsRef}
           onTriggerMeteor={handleTriggerMeteor}
+          propMode={propMode}
+          onSetPropMode={setPropMode}
+          propFlags={propFlags}
+          onSetPropFlags={handleSetPropFlags}
+          onTriggerProp={handleTriggerPropFromPanel}
         />
       )}
 

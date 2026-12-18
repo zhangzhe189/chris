@@ -1,0 +1,98 @@
+{
+  "snowman": {
+    "key": "snowman",
+    "rawFile": "assets-source/outdoor_v3/props_raw/snowman_raw.png",
+    "cleanFile": "public/scenes/outdoor_v3/props/snowman_clean.png",
+    "url": "./scenes/outdoor_v3/props/snowman_clean.png",
+    "rawSize": [
+      1024,
+      576
+    ],
+    "rawBytes": 282695,
+    "cleanSize": [
+      423,
+      558
+    ],
+    "cleanBytes": 238379,
+    "cleanKB": 232.79,
+    "aspect": 0.7581,
+    "cropBbox": [
+      301,
+      11,
+      724,
+      569
+    ],
+    "bottomMarginFrac": 0.0341,
+    "centerXFrac": 0.4965,
+    "strayPixelsRemoved": 2123,
+    "rawLowAlphaPx": 3875,
+    "cleanLowAlphaPx": 1804,
+    "rawSemiAlphaPx": 7610,
+    "cleanSemiAlphaPx": 5487,
+    "qaCompareImage": "C:\\Users\\zhangzhe\\.gemini\\antigravity\\brain\\b920c9df-d6bc-4706-8626-6c2b965b0c85\\outdoor_v3_png_integration\\edge_compare_snowman.png"
+  },
+  "sled_gifts": {
+    "key": "sled_gifts",
+    "rawFile": "assets-source/outdoor_v3/props_raw/sled_gifts_raw.png",
+    "cleanFile": "public/scenes/outdoor_v3/props/sled_gifts_clean.png",
+    "url": "./scenes/outdoor_v3/props/sled_gifts_clean.png",
+    "rawSize": [
+      1024,
+      576
+    ],
+    "rawBytes": 561331,
+    "cleanSize": [
+      864,
+      514
+    ],
+    "cleanBytes": 491186,
+    "cleanKB": 479.67,
+    "aspect": 1.6809,
+    "cropBbox": [
+      80,
+      34,
+      944,
+      548
+    ],
+    "bottomMarginFrac": 0.0331,
+    "centerXFrac": 0.4994,
+    "strayPixelsRemoved": 8592,
+    "rawLowAlphaPx": 12745,
+    "cleanLowAlphaPx": 4394,
+    "rawSemiAlphaPx": 22085,
+    "cleanSemiAlphaPx": 13493,
+    "qaCompareImage": "C:\\Users\\zhangzhe\\.gemini\\antigravity\\brain\\b920c9df-d6bc-4706-8626-6c2b965b0c85\\outdoor_v3_png_integration\\edge_compare_sled_gifts.png"
+  },
+  "gift_cluster": {
+    "key": "gift_cluster",
+    "rawFile": "assets-source/outdoor_v3/props_raw/gift_cluster_raw.png",
+    "cleanFile": "public/scenes/outdoor_v3/props/gift_cluster_clean.png",
+    "url": "./scenes/outdoor_v3/props/gift_cluster_clean.png",
+    "rawSize": [
+      1024,
+      576
+    ],
+    "rawBytes": 663844,
+    "cleanSize": [
+      938,
+      395
+    ],
+    "cleanBytes": 589842,
+    "cleanKB": 576.02,
+    "aspect": 2.3747,
+    "cropBbox": [
+      43,
+      136,
+      981,
+      531
+    ],
+    "bottomMarginFrac": 0.043,
+    "centerXFrac": 0.4995,
+    "strayPixelsRemoved": 1120,
+    "rawLowAlphaPx": 2962,
+    "cleanLowAlphaPx": 1973,
+    "rawSemiAlphaPx": 7302,
+    "cleanSemiAlphaPx": 6182,
+    "qaCompareImage": "C:\\Users\\zhangzhe\\.gemini\\antigravity\\brain\\b920c9df-d6bc-4706-8626-6c2b965b0c85\\outdoor_v3_png_integration\\edge_compare_gift_cluster.png"
+  }
+}

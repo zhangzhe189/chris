@@ -742,6 +742,7 @@ interface OutdoorV2ParticleTreeAssemblyProps {
   onSelectPhoto: (id: string | null) => void;
   useBloomComposer?: boolean;
   isLite: boolean;
+  hideProceduralGifts?: boolean;
 }
 
 /**
@@ -763,6 +764,7 @@ export function OutdoorV2ParticleTreeAssembly({
   onSelectPhoto,
   useBloomComposer = true,
   isLite,
+  hideProceduralGifts = false,
 }: OutdoorV2ParticleTreeAssemblyProps) {
   const spinGroupRef = useRef<THREE.Group | null>(null);
   const galaxySpinRef = useRef(0);
@@ -872,6 +874,7 @@ export function OutdoorV2ParticleTreeAssembly({
             garlandFlowSpeed={appearance.motion.garlandFlowSpeed}
             useBloomComposer={useBloomComposer}
             isLite={isLite}
+            hideProceduralGifts={hideProceduralGifts}
           />
           <PhotoGallery3D
             photos={photos}
