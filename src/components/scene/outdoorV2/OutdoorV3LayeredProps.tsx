@@ -20,22 +20,24 @@ import type {
 const textureLoader = new THREE.TextureLoader();
 const textureCache = new Map<string, Promise<{ texture: THREE.Texture; loadMs: number }>>();
 
-function loadCachedPngTexture(
+function loadCachedTexture(
   url: string,
-  maxAnisotropy: number
+  maxAnisotropy: number,
+  isDataLinear = false
 ): Promise<{ texture: THREE.Texture; loadMs: number }> {
-  const existing = textureCache.get(url);
+  const cacheKey = `${isDataLinear ? 'lin' : 'srgb'}:${url}`;
+  const existing = textureCache.get(cacheKey);
   if (existing) return existing;
   const t0 = performance.now();
   const promise = new Promise<{ texture: THREE.Texture; loadMs: number }>((resolve, reject) => {
     textureLoader.load(
       url,
       (tex) => {
-        tex.colorSpace = THREE.SRGBColorSpace;
-        tex.minFilter = THREE.LinearMipmapLinearFilter;
+        tex.colorSpace = isDataLinear ? THREE.NoColorSpace : THREE.SRGBColorSpace;
+        tex.minFilter = isDataLinear ? THREE.LinearFilter : THREE.LinearMipmapLinearFilter;
         tex.magFilter = THREE.LinearFilter;
-        tex.generateMipmaps = true;
-        tex.anisotropy = Math.min(8, Math.max(1, maxAnisotropy));
+        tex.generateMipmaps = !isDataLinear;
+        tex.anisotropy = isDataLinear ? 1 : Math.min(8, Math.max(1, maxAnisotropy));
         tex.wrapS = THREE.ClampToEdgeWrapping;
         tex.wrapT = THREE.ClampToEdgeWrapping;
         tex.needsUpdate = true;
@@ -43,16 +45,16 @@ function loadCachedPngTexture(
       },
       undefined,
       (err) => {
-        textureCache.delete(url);
+        textureCache.delete(cacheKey);
         reject(err);
       }
     );
   });
-  textureCache.set(url, promise);
+  textureCache.set(cacheKey, promise);
   return promise;
 }
 
-function useCachedPngProp(url: string, enabled: boolean) {
+function useCachedPngProp(url: string | undefined, enabled: boolean, isDataLinear = false) {
   const { gl } = useThree();
   const [state, setState] = useState<{ texture: THREE.Texture | null; loadMs: number }>({
     texture: null,
@@ -60,10 +62,13 @@ function useCachedPngProp(url: string, enabled: boolean) {
   });
 
   useEffect(() => {
-    if (!enabled) return;
+    if (!enabled || !url) {
+      setState({ texture: null, loadMs: 0 });
+      return;
+    }
     let active = true;
     const maxAniso = gl.capabilities.getMaxAnisotropy?.() ?? 4;
-    loadCachedPngTexture(url, maxAniso)
+    loadCachedTexture(url, maxAniso, isDataLinear)
       .then(({ texture, loadMs }) => {
         if (!active) return;
         setState({ texture, loadMs });
@@ -74,7 +79,7 @@ function useCachedPngProp(url: string, enabled: boolean) {
     return () => {
       active = false;
     };
-  }, [url, enabled, gl]);
+  }, [url, enabled, isDataLinear, gl]);
 
   return state;
 }
@@ -371,6 +376,224 @@ function SnowPlaneContactShadow({
 }
 
 // ============================================================================
+// 2B. Ray-Projected Exact-Contour Gift Ground Fusion
+//     - Mesh A (renderOrder = 6, behind card): Deep contact crease AO + cast snow shadow
+//       Renders STRICTLY AFTER SnowContactGlowProxy (renderOrder 4-5) so golden floor glow
+//       NEVER washes out the crisp dark base contact line underneath each box!
+//     - Mesh B (renderOrder = 6, sort-anchored in front of card): Whisper-soft foreground
+//       displaced snow-drift wisps hugging the lowest 2-3cm in front of front boxes!
+// ============================================================================
+
+interface BakedGroundShadowSpec {
+  url: string;
+  offsetXZ: [number, number];
+  radiusX: number;
+  radiusZ: number;
+  /** Vertical lift above spec.worldPos[1] so the plane rests strictly on SHARP clearingPlane */
+  yLift: number;
+  creaseOpacity: number;
+  castOpacity: number;
+  snowRidgeOpacity: number;
+}
+
+function BakedGiftGroundFusion({
+  cfg,
+  slopeQuat,
+  bloomChoreoRef,
+  useBloomComposer,
+}: {
+  cfg: BakedGroundShadowSpec;
+  slopeQuat: THREE.Quaternion;
+  bloomChoreoRef: MutableRefObject<OutdoorBloomChoreographyState>;
+  useBloomComposer: boolean;
+}) {
+  const { texture: shadowMap } = useCachedPngProp(cfg.url, true, true);
+
+  // Mesh A material: razor-tight dark contact crease (R) + directional cast shadow (G)
+  const shadowMat = useMemo(
+    () =>
+      new THREE.ShaderMaterial({
+        uniforms: {
+          uShadowMap: { value: null },
+          uCreaseOp: { value: cfg.creaseOpacity },
+          uCastOp: { value: cfg.castOpacity },
+          uTreeWarmth: { value: 1.0 },
+          uDirectSrgb: { value: useBloomComposer ? 0.0 : 1.0 },
+        },
+        transparent: true,
+        depthWrite: false,
+        depthTest: true,
+        vertexShader: /* glsl */ `
+          varying vec2 vUv;
+          void main() {
+            vUv = uv;
+            gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+          }
+        `,
+        fragmentShader: /* glsl */ `
+          uniform sampler2D uShadowMap;
+          uniform float uCreaseOp;
+          uniform float uCastOp;
+          uniform float uTreeWarmth;
+          uniform float uDirectSrgb;
+          varying vec2 vUv;
+
+          void main() {
+            vec4 sh = texture2D(uShadowMap, vUv);
+            float crease = sh.r;
+            float castS = sh.g;
+            float border = sh.a;
+
+            // Deep physical contact crease directly where boxes press into snow + softer cast shadow penumbra
+            float aCrease = pow(clamp(crease, 0.0, 1.0), 1.05) * uCreaseOp;
+            float aCast = pow(clamp(castS, 0.0, 1.0), 1.22) * uCastOp * (0.76 + 0.24 * uTreeWarmth);
+            float alpha = clamp(max(aCrease, aCast * 0.84) + aCrease * aCast * 0.30, 0.0, 0.86) * border;
+            if (alpha < 0.004) discard;
+
+            // Color calibration: deep cool-warm umber-indigo in the tightest base crevice (matches bench & cabin steps),
+            // transitioning to natural twilight winter snow-blue in the outer cast penumbra
+            vec3 creaseCool = vec3(0.015, 0.028, 0.082);
+            vec3 creaseWarm = vec3(0.032, 0.022, 0.024);
+            vec3 castCool = vec3(0.036, 0.068, 0.172);
+            vec3 castWarm = vec3(0.095, 0.072, 0.076);
+
+            float creaseWeight = clamp(aCrease / max(0.001, aCrease + aCast * 0.65), 0.0, 1.0);
+            vec3 colCrease = mix(creaseCool, creaseWarm, uTreeWarmth * 0.58);
+            vec3 colCast = mix(castCool, castWarm, uTreeWarmth * 0.42);
+            vec3 col = mix(colCast, colCrease, creaseWeight);
+
+            if (uDirectSrgb > 0.5) {
+              gl_FragColor = vec4(pow(max(col, vec3(0.0)), vec3(1.0 / 2.2)), alpha);
+            } else {
+              gl_FragColor = vec4(col, alpha);
+            }
+          }
+        `,
+      }),
+    [cfg.creaseOpacity, cfg.castOpacity, useBloomComposer]
+  );
+
+  // Mesh B material: whisper-soft foreground pressed-snow drift wisps (B channel) overlapping lowest front base edge
+  const ridgeMat = useMemo(
+    () =>
+      new THREE.ShaderMaterial({
+        uniforms: {
+          uShadowMap: { value: null },
+          uRidgeOp: { value: cfg.snowRidgeOpacity },
+          uTreeWarmth: { value: 1.0 },
+          uDirectSrgb: { value: useBloomComposer ? 0.0 : 1.0 },
+        },
+        transparent: true,
+        depthWrite: false,
+        depthTest: true,
+        vertexShader: /* glsl */ `
+          varying vec2 vUv;
+          void main() {
+            vUv = uv;
+            gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+          }
+        `,
+        fragmentShader: /* glsl */ `
+          uniform sampler2D uShadowMap;
+          uniform float uRidgeOp;
+          uniform float uTreeWarmth;
+          uniform float uDirectSrgb;
+          varying vec2 vUv;
+
+          void main() {
+            vec4 sh = texture2D(uShadowMap, vUv);
+            float ridge = sh.b * sh.a;
+            if (ridge < 0.02) discard;
+
+            // Subtle fine snow-crystal texture so the displaced snow pillow looks fluffy, never flat!
+            float grain = 0.78 + 0.14 * sin(vUv.x * 58.0 + vUv.y * 26.0) + 0.08 * cos(vUv.x * 94.0 - vUv.y * 41.0);
+            float alpha = clamp(pow(ridge, 1.25) * grain * uRidgeOp, 0.0, 0.42);
+            if (alpha < 0.004) discard;
+
+            // Matches EXACT snow color around tree base (warm ivory-gold in Quiet, moonlit snow-blue in Bloom)
+            vec3 snowCool = vec3(0.46, 0.57, 0.74);
+            vec3 snowWarm = vec3(0.80, 0.72, 0.56);
+            vec3 col = mix(snowCool, snowWarm, uTreeWarmth * 0.85);
+            // Soft-knee ceiling strictly below 0.98 HDR Bloom threshold
+            col = min(col, vec3(0.86));
+
+            if (uDirectSrgb > 0.5) {
+              gl_FragColor = vec4(pow(max(col, vec3(0.0)), vec3(1.0 / 2.2)), alpha);
+            } else {
+              gl_FragColor = vec4(col, alpha);
+            }
+          }
+        `,
+      }),
+    [cfg.snowRidgeOpacity, useBloomComposer]
+  );
+
+  // Foreground snow cushion geometry: vertices occupy exact same world XZ as shadow plane,
+  // while mesh origin is anchored at local z = +0.42 (closer to camera than the upright gift card!)
+  // so Three.js deterministically draws: Shadow -> Gift Card -> Foreground Snow Ridge -> Front Sparks!
+  const ridgeGeo = useMemo(() => {
+    const geo = new THREE.PlaneGeometry(cfg.radiusX * 2, cfg.radiusZ * 2);
+    geo.rotateX(-Math.PI / 2);
+    geo.translate(cfg.offsetXZ[0], 0.012, cfg.offsetXZ[1] - 0.42);
+    return geo;
+  }, [cfg.radiusX, cfg.radiusZ, cfg.offsetXZ]);
+
+  useEffect(() => {
+    shadowMat.uniforms.uShadowMap.value = shadowMap;
+    ridgeMat.uniforms.uShadowMap.value = shadowMap;
+  }, [shadowMat, ridgeMat, shadowMap]);
+
+  useEffect(() => {
+    shadowMat.uniforms.uDirectSrgb.value = useBloomComposer ? 0.0 : 1.0;
+    ridgeMat.uniforms.uDirectSrgb.value = useBloomComposer ? 0.0 : 1.0;
+  }, [shadowMat, ridgeMat, useBloomComposer]);
+
+  useEffect(
+    () => () => {
+      shadowMat.dispose();
+      ridgeMat.dispose();
+      ridgeGeo.dispose();
+    },
+    [shadowMat, ridgeMat, ridgeGeo]
+  );
+
+  useFrame((state) => {
+    const t = state.clock.getElapsedTime();
+    const quietTree = bloomChoreoRef.current.rootShadowRetention;
+    const breath = 0.95 + 0.05 * Math.sin(t * 1.15);
+    const warmth = THREE.MathUtils.clamp(quietTree * breath, 0, 1);
+    shadowMat.uniforms.uTreeWarmth.value = warmth;
+    ridgeMat.uniforms.uTreeWarmth.value = warmth;
+  });
+
+  if (!shadowMap) return null;
+
+  return (
+    <group quaternion={slopeQuat}>
+      {/* Mesh A: Exact-contour contact AO + cast snow shadow (sort Z ~ -0.95m behind card -> renders BEFORE card, AFTER SnowContactGlowProxy!) */}
+      <mesh
+        position={[cfg.offsetXZ[0], cfg.yLift, cfg.offsetXZ[1]]}
+        rotation={[-Math.PI / 2, 0, 0]}
+        material={shadowMat}
+        renderOrder={6}
+        frustumCulled={false}
+      >
+        <planeGeometry args={[cfg.radiusX * 2, cfg.radiusZ * 2]} />
+      </mesh>
+
+      {/* Mesh B: Subtle foreground pressed-snow drift ridge (sort origin +0.42m ahead of card -> renders right OVER base contact lip!) */}
+      <mesh
+        position={[0, cfg.yLift, 0.42]}
+        geometry={ridgeGeo}
+        material={ridgeMat}
+        renderOrder={6}
+        frustumCulled={false}
+      />
+    </group>
+  );
+}
+
+// ============================================================================
 // 3. Optical Visual Fusion Layered PNG Prop Card
 //    - 12x12 subdivided mesh with subtle 2.5D relief bulge (0 at bottom -> rock-solid grounding!)
 //    - Physically calibrated linear/sRGB dual-pipeline output (never trips 0.98 Bloom!)
@@ -396,11 +619,19 @@ interface PropFusionGrading {
   snowEmbedStrength: number;
   /** Subtle 2.5D cylindrical relief depth in meters (0 at bottom contact edge) */
   reliefDepth: number;
+  /** Optional dark-ink silhouette outline softening strength [0..1] (used with fusionMaskUrl) */
+  inkSoften?: number;
+  /** Optional lower-box base ambient occlusion darkening [0..0.35] right above snow lip */
+  baseAoStrength?: number;
 }
 
 interface LayeredPropSpec {
   name: string;
   url: string;
+  /** Optional pixel-accurate per-box bottom silhouette & ink-outline mask (linear RGB) */
+  fusionMaskUrl?: string;
+  /** Optional ray-projected exact-contour ground contact shadow + foreground snow cushion */
+  bakedGroundShadow?: BakedGroundShadowSpec;
   aspect: number;
   bottomMarginFrac: number;
   worldPos: [number, number, number];
@@ -441,7 +672,12 @@ function LayeredPropCard({
   onLoaded?: (loadMs: number) => void;
   motionStateRef?: MutableRefObject<{ active: boolean; elapsed: number; duration: number; dir: number }>;
 }) {
-  const { texture, loadMs } = useCachedPngProp(spec.url, true);
+  const { texture, loadMs } = useCachedPngProp(spec.url, true, false);
+  const { texture: fusionMask } = useCachedPngProp(
+    spec.fusionMaskUrl,
+    Boolean(spec.fusionMaskUrl),
+    true
+  );
   const slopeQuat = useMemo(
     () => makeSlopeQuaternion(calibration.groundNormal),
     [calibration.groundNormal]
@@ -463,6 +699,9 @@ function LayeredPropCard({
       new THREE.ShaderMaterial({
         uniforms: {
           uMap: { value: null },
+          uFusionMask: { value: null },
+          uHasFusionMask: { value: 0.0 },
+          uTexelSize: { value: new THREE.Vector2(1 / 938, 1 / 395) },
           uExposure: { value: spec.grading.exposure },
           uSaturation: { value: spec.grading.saturation },
           uShadowCool: { value: spec.grading.shadowCool },
@@ -471,6 +710,8 @@ function LayeredPropCard({
           uWarmColor: { value: new THREE.Color(...spec.grading.warmColor) },
           uSnowEmbedH: { value: spec.grading.snowEmbedHeight },
           uSnowEmbedStr: { value: spec.grading.snowEmbedStrength },
+          uInkSoften: { value: spec.grading.inkSoften ?? 0.0 },
+          uBaseAo: { value: spec.grading.baseAoStrength ?? 0.0 },
           uReliefDepth: { value: spec.grading.reliefDepth },
           uBottomMargin: { value: spec.bottomMarginFrac },
           uLightPulse: { value: 1.0 },
@@ -516,6 +757,9 @@ function LayeredPropCard({
         `,
         fragmentShader: /* glsl */ `
           uniform sampler2D uMap;
+          uniform sampler2D uFusionMask;
+          uniform float uHasFusionMask;
+          uniform vec2 uTexelSize;
           uniform float uExposure;
           uniform float uSaturation;
           uniform float uShadowCool;
@@ -524,6 +768,8 @@ function LayeredPropCard({
           uniform vec3 uWarmColor;
           uniform float uSnowEmbedH;
           uniform float uSnowEmbedStr;
+          uniform float uInkSoften;
+          uniform float uBaseAo;
           uniform float uBottomMargin;
           uniform float uLightPulse;
           uniform float uGalaxyReflect;
@@ -537,45 +783,112 @@ function LayeredPropCard({
 
             // Already decoded to linear light space via THREE.SRGBColorSpace
             vec3 col = tex.rgb;
+            float hNorm = clamp((vUv.y - uBottomMargin) / max(0.01, 1.0 - uBottomMargin), 0.0, 1.0);
+
+            // Optional per-box exact silhouette mask:
+            //   R = normalized height dh above THIS specific box's bottom snow-contact edge [0..1 over 16% H]
+            //   G = outer dark-ink contour outline weight [0..1]
+            //   B = per-column base depth proxy [0 = frontmost center box, 1 = rear side boxes]
+            float localDh = hNorm;
+            float inkMask = 0.0;
+            float rearDepth = 0.0;
+
+            if (uHasFusionMask > 0.5) {
+              vec3 fm = texture2D(uFusionMask, vUv).rgb;
+              localDh = fm.r;
+              inkMask = fm.g;
+              rearDepth = fm.b;
+
+              // Subtle lens-matching micro-softening ONLY along outer dark ink edges & lowest snow contact
+              // (keeps interior ribbons, tags & pinecones crisp while removing cartoon cutout sharpness!)
+              float softWeight = clamp((inkMask * 0.85 + (1.0 - smoothstep(0.0, 0.35, localDh)) * 0.45) * uInkSoften, 0.0, 0.72);
+              if (softWeight > 0.01) {
+                vec2 off = uTexelSize * 1.15;
+                vec4 s1 = texture2D(uMap, vUv + vec2(off.x, 0.0));
+                vec4 s2 = texture2D(uMap, vUv - vec2(off.x, 0.0));
+                vec4 s3 = texture2D(uMap, vUv + vec2(0.0, off.y));
+                vec4 s4 = texture2D(uMap, vUv - vec2(0.0, off.y));
+                float wSum = max(0.001, s1.a + s2.a + s3.a + s4.a);
+                vec3 avgRgb = (s1.rgb * s1.a + s2.rgb * s2.a + s3.rgb * s3.a + s4.rgb * s4.a) / wSum;
+                col = mix(col, avgRgb, softWeight * 0.65);
+              }
+            }
 
             // 1. Subtle saturation harmonization with twilight photography
             float luma = dot(col, vec3(0.2126, 0.7152, 0.0722));
             col = mix(vec3(luma), col, uSaturation);
 
-            // 2. Twilight winter-blue ambient shadow tinting (heavier in dark/shadow folds, gentle on highlights)
+            // 2. Dissolve harsh dark illustration ink contours into local ambient twilight/gold light
+            if (inkMask > 0.01 && uInkSoften > 0.01) {
+              vec3 ambientLift = mix(vec3(0.075, 0.105, 0.175), vec3(0.16, 0.13, 0.095), clamp(uLightPulse * 0.75, 0.0, 1.0));
+              col = mix(col, max(col, ambientLift) * 1.06, inkMask * uInkSoften * 0.68);
+            }
+
+            // 3. Twilight winter-blue ambient shadow tinting (heavier in dark/shadow folds, gentle on highlights)
             float shadowMask = 1.0 - smoothstep(0.08, 0.62, luma);
             vec3 twilightAmbient = vec3(0.46, 0.60, 0.88);
             col = mix(col, col * twilightAmbient * 1.18 + vec3(0.010, 0.018, 0.042), shadowMask * uShadowCool);
 
-            // 3. Directional courtyard warm light spill (cabin porch left glow + stardust tree overhead warmth)
-            float hNorm = clamp((vUv.y - uBottomMargin) / max(0.01, 1.0 - uBottomMargin), 0.0, 1.0);
+            // 4. Directional courtyard warm light spill (cabin/lamp left glow + luminous stardust tree overhead/back warmth)
             float leftWeight = smoothstep(0.78, 0.08, vUv.x) * (0.45 + 0.55 * sin(hNorm * 3.14159));
-            float topWeight = smoothstep(0.18, 0.92, hNorm) * (0.65 + 0.35 * (1.0 - abs(vUv.x - 0.5) * 1.6));
-            float warmMix = (leftWeight * uWarmLeft + topWeight * uWarmTop) * uLightPulse;
-            col += col * uWarmColor * warmMix + uWarmColor * (warmMix * 0.022);
+            float topWeight = smoothstep(0.16, 0.90, hNorm) * (0.68 + 0.32 * (1.0 - abs(vUv.x - 0.5) * 1.5));
+            // Rear boxes sitting closer to the tree trunk catch slightly richer warm starlight wrap!
+            float treeProximityBoost = 1.0 + rearDepth * 0.28;
+            float warmMix = (leftWeight * uWarmLeft + topWeight * uWarmTop * treeProximityBoost) * uLightPulse;
+            col += col * uWarmColor * warmMix + uWarmColor * (warmMix * 0.026);
 
             // Subtle cool-gold overhead reflection when Bloom Galaxy unfolds overhead
             if (uGalaxyReflect > 0.01) {
-              col += uWarmColor * (topWeight * uGalaxyReflect * 0.065);
+              col += uWarmColor * (topWeight * uGalaxyReflect * 0.068);
             }
 
-            // 4. Overall exposure match + soft-knee highlight ceiling (< 0.93) so selective HDR Bloom (0.98) never blows out PNG art!
+            // 5. Physical lower-box contact ambient occlusion right above the snow line (grounds cardboard volume!)
+            if (uHasFusionMask > 0.5 && uBaseAo > 0.001) {
+              float baseCrease = (1.0 - smoothstep(0.10, 0.68, localDh)) * smoothstep(0.02, 0.18, localDh);
+              vec3 aoTint = mix(vec3(0.55, 0.65, 0.84), vec3(0.72, 0.66, 0.58), clamp(uLightPulse * 0.6, 0.0, 1.0));
+              col *= mix(vec3(1.0), aoTint, baseCrease * uBaseAo);
+            }
+
+            // 6. Overall exposure match + soft-knee highlight ceiling (< 0.93) so selective HDR Bloom (0.98) never blows out PNG art!
             col *= uExposure;
             col = col / (1.0 + max(vec3(0.0), col - vec3(0.76)) * 0.75);
             col = min(col, vec3(0.92));
 
-            // 5. Natural snow-ground nestling along lowest 3-5% edge (organic uneven snow-drift lip!)
+            // 7. Natural snow-ground burial along EVERY box's true bottom contour:
+            //    - For fusionMask props (gift_cluster), the bottom edge merges into the DARK SHADOWED SNOW CREASE
+            //      (eliminating any pale halo line between dark box bases & their dark contact shadow!),
+            //      with only sporadic soft snow-drift specks where fluffy snow clumps touch the lower corners.
             if (uSnowEmbedH > 0.001 && uSnowEmbedStr > 0.001) {
-              float driftWave = 0.74 + 0.26 * sin(vUv.x * 19.0 + 0.8) * cos(vUv.x * 11.0 - 0.4);
-              float embedBand = 1.0 - smoothstep(0.0, uSnowEmbedH * driftWave, hNorm);
-              // Match local snow color: cool twilight blue-snow around cabin/sled, warm ivory-gold snow under tree!
-              vec3 coolSnowLip = vec3(0.36, 0.45, 0.60) * (0.94 + 0.12 * uWarmLeft);
-              vec3 warmSnowLip = vec3(0.64, 0.56, 0.42);
-              float treeSnowWarmth = clamp(uWarmTop * 2.2 * uLightPulse, 0.0, 0.85);
-              vec3 snowLipColor = mix(coolSnowLip, warmSnowLip, treeSnowWarmth);
-              col = mix(col, snowLipColor, embedBand * uSnowEmbedStr * 0.62);
-              float microFeather = smoothstep(0.0, uSnowEmbedH * 0.22 * driftWave, hNorm);
-              alpha *= mix(1.0, microFeather, uSnowEmbedStr * 0.52);
+              float driftWave = 0.70
+                + 0.20 * sin(vUv.x * 23.0 + 0.8)
+                + 0.10 * cos(vUv.x * 41.0 - 0.5) * sin(vUv.x * 13.0 + 1.2);
+              float heightCoord = uHasFusionMask > 0.5 ? localDh : hNorm;
+              float embedBand = 1.0 - smoothstep(0.0, uSnowEmbedH * driftWave, heightCoord);
+
+              if (uHasFusionMask > 0.5) {
+                // Dark shadowed snow-contact crease tone matching BakedGiftGroundFusion Mesh A!
+                vec3 shadowCreaseCool = vec3(0.075, 0.115, 0.215);
+                vec3 shadowCreaseWarm = vec3(0.145, 0.120, 0.105);
+                float treeWarmth = clamp(uWarmTop * 1.9 * uLightPulse, 0.0, 0.85);
+                vec3 baseMergeCol = mix(shadowCreaseCool, shadowCreaseWarm, treeWarmth);
+                // Very subtle organic snow-dust flecks only at localized snow-clump crests (never a continuous pale border!)
+                float clumpCrest = smoothstep(0.68, 0.96, 0.5 + 0.30 * sin(vUv.x * 37.0 + 1.1) + 0.20 * cos(vUv.x * 63.0 - 0.7));
+                vec3 dustTint = mix(vec3(0.32, 0.40, 0.54), vec3(0.50, 0.44, 0.34), treeWarmth);
+                vec3 contactCol = mix(baseMergeCol, dustTint, clumpCrest * 0.28);
+                col = mix(col, contactCol, embedBand * uSnowEmbedStr * 0.62);
+                // Crisp yet organic bottom feather strictly on the lowest ~1.6% edge so cardboard melts into snow shadow
+                float microFeather = smoothstep(0.0, uSnowEmbedH * 0.28 * driftWave, heightCoord);
+                alpha *= mix(1.0, microFeather, uSnowEmbedStr * 0.82);
+              } else {
+                vec3 coolSnowLip = vec3(0.42, 0.52, 0.68) * (0.94 + 0.12 * uWarmLeft);
+                vec3 warmSnowLip = vec3(0.76, 0.68, 0.52);
+                float treeSnowWarmth = clamp(uWarmTop * 2.2 * uLightPulse, 0.0, 0.88);
+                vec3 snowLipColor = mix(coolSnowLip, warmSnowLip, treeSnowWarmth);
+                float snowGrain = 0.94 + 0.06 * sin(vUv.x * 95.0 + vUv.y * 62.0);
+                col = mix(col, snowLipColor * snowGrain, embedBand * uSnowEmbedStr * 0.76);
+                float microFeather = smoothstep(0.0, uSnowEmbedH * 0.22 * driftWave, heightCoord);
+                alpha *= mix(1.0, microFeather, uSnowEmbedStr * 0.52);
+              }
             }
 
             if (alpha < 0.012) discard;
@@ -593,7 +906,15 @@ function LayeredPropCard({
 
   useEffect(() => {
     mat.uniforms.uMap.value = texture;
+    if (texture?.image && texture.image.width > 0 && texture.image.height > 0) {
+      mat.uniforms.uTexelSize.value.set(1 / texture.image.width, 1 / texture.image.height);
+    }
   }, [mat, texture]);
+
+  useEffect(() => {
+    mat.uniforms.uFusionMask.value = fusionMask;
+    mat.uniforms.uHasFusionMask.value = fusionMask ? 1.0 : 0.0;
+  }, [mat, fusionMask]);
 
   useEffect(() => {
     mat.uniforms.uDirectSrgb.value = useBloomComposer ? 0.0 : 1.0;
@@ -654,18 +975,27 @@ function LayeredPropCard({
   return (
     <group name={spec.name} position={spec.worldPos}>
       {/* Ground Contact Shadow aligned strictly to SHARP clearingPlane surface */}
-      <group position={[shOff[0], 0, shOff[1]]} quaternion={slopeQuat}>
-        <SnowPlaneContactShadow
-          shape={spec.shadow.shape}
-          radiusX={spec.shadow.radiusX}
-          radiusZ={spec.shadow.radiusZ}
-          opacity={spec.shadow.opacity}
-          yaw={spec.shadow.yaw ?? 0}
-          yOffset={0.016}
-          warmRimStrength={spec.shadow.warmRim ?? 0}
+      {spec.bakedGroundShadow ? (
+        <BakedGiftGroundFusion
+          cfg={spec.bakedGroundShadow}
+          slopeQuat={slopeQuat}
+          bloomChoreoRef={bloomChoreoRef}
           useBloomComposer={useBloomComposer}
         />
-      </group>
+      ) : (
+        <group position={[shOff[0], 0, shOff[1]]} quaternion={slopeQuat}>
+          <SnowPlaneContactShadow
+            shape={spec.shadow.shape}
+            radiusX={spec.shadow.radiusX}
+            radiusZ={spec.shadow.radiusZ}
+            opacity={spec.shadow.opacity}
+            yaw={spec.shadow.yaw ?? 0}
+            yOffset={0.016}
+            warmRimStrength={spec.shadow.warmRim ?? 0}
+            useBloomComposer={useBloomComposer}
+          />
+        </group>
+      )}
 
       {/* Upright 2.5D-Relief Transparent PNG Prop Card */}
       <group ref={cardGroupRef} rotation={[0, spec.baseYaw, 0]}>
@@ -710,10 +1040,10 @@ function buildOutdoorV3LayeredSpecs(
     const slZ = padAnchor[2] + 0.02; // ~-16.03
     const slY = sampleAnchoredSnowY(slX, slZ, padAnchor, calibration) - 0.05;
 
-    // 3. Tree Base Gift Cluster: nestled tightly around base of 40K stardust tree, clear of bench & stone path
-    const gfX = treeX + 0.03; // ~-1.985
-    const gfZ = treeZ + 1.06; // ~-17.69
-    const gfY = sampleWorldClearingY(gfX, gfZ, calibration) - 0.06;
+    // 3. Tree Base Gift Cluster: generous festive pile (+26.7% vs baseline), planted deeply into snow under 40K tree, clear of bench & path
+    const gfX = treeX + 0.05; // ~-1.965
+    const gfZ = treeZ + 0.92; // ~-17.83
+    const gfY = sampleWorldClearingY(gfX, gfZ, calibration) - 0.095;
 
     return {
       snowman: {
@@ -780,13 +1110,24 @@ function buildOutdoorV3LayeredSpecs(
       gifts: {
         name: 'OutdoorV3LayeredGiftCluster',
         url: './scenes/outdoor_v3/props/gift_cluster_clean.png',
+        fusionMaskUrl: './scenes/outdoor_v3/props/gift_cluster_fusion_mask.png',
+        bakedGroundShadow: {
+          url: './scenes/outdoor_v3/props/gift_cluster_ground_shadow_mobile.png',
+          offsetXZ: [-0.2282, -0.9429],
+          radiusX: 1.9501,
+          radiusZ: 2.0361,
+          yLift: 0.106,
+          creaseOpacity: 0.88,
+          castOpacity: 0.55,
+          snowRidgeOpacity: 0.08,
+        },
         aspect: 2.3747,
         bottomMarginFrac: 0.043,
         worldPos: [gfX, gfY, gfZ],
-        heightMeters: 0.90,
+        heightMeters: 1.14,
         baseYaw: 0.08,
-        semiBillboard: 0.24,
-        renderOrder: 6, // Renders after tree depthVeil/back particles (4-5) & behind front stardust sparks/snow (7)!
+        semiBillboard: 0.22,
+        renderOrder: 6, // Renders strictly after SnowContactGlowProxy (4-5) & behind front stardust sparks/ribbons/snow (7)!
         shadow: {
           shape: 'cluster',
           radiusX: 1.08,
@@ -796,15 +1137,17 @@ function buildOutdoorV3LayeredSpecs(
           warmRim: 0.72,
         },
         grading: {
-          exposure: 0.88,
-          saturation: 0.88,
-          shadowCool: 0.22,
-          warmLeft: 0.08,
-          warmTop: 0.34,
-          warmColor: [1.0, 0.80, 0.44],
-          snowEmbedHeight: 0.055,
-          snowEmbedStrength: 0.50,
-          reliefDepth: 0.055,
+          exposure: 0.84,
+          saturation: 0.87,
+          shadowCool: 0.26,
+          warmLeft: 0.10,
+          warmTop: 0.42,
+          warmColor: [1.0, 0.79, 0.42],
+          snowEmbedHeight: 0.30, // Local dh [0..1] over 16% H -> ~4.8% organic snow burial along EVERY box's bottom!
+          snowEmbedStrength: 0.74,
+          inkSoften: 0.82,
+          baseAoStrength: 0.34,
+          reliefDepth: 0.075,
         },
         coupleTreeGlow: true,
       },
@@ -822,10 +1165,10 @@ function buildOutdoorV3LayeredSpecs(
   const slZ = padAnchor[2] + 0.46; // ~-11.93
   const slY = sampleAnchoredSnowY(slX, slZ, padAnchor, calibration) - 0.045;
 
-  // 3. Tree Base Gift Cluster: nestled proportionally at base of 40K stardust tree, clear of bench & stone path
-  const gfX = treeX + 0.05; // ~-2.29
-  const gfZ = treeZ + 0.94; // ~-12.82
-  const gfY = sampleWorldClearingY(gfX, gfZ, calibration) - 0.055;
+  // 3. Tree Base Gift Cluster: generous festive pile (+30% vs v1), planted deeply into snow under 40K tree, clear of bench & path
+  const gfX = treeX + 0.02; // ~-2.32
+  const gfZ = treeZ + 0.82; // ~-12.94
+  const gfY = sampleWorldClearingY(gfX, gfZ, calibration) - 0.085;
 
   return {
     snowman: {
@@ -892,12 +1235,23 @@ function buildOutdoorV3LayeredSpecs(
     gifts: {
       name: 'OutdoorV3LayeredGiftCluster',
       url: './scenes/outdoor_v3/props/gift_cluster_clean.png',
+      fusionMaskUrl: './scenes/outdoor_v3/props/gift_cluster_fusion_mask.png',
+      bakedGroundShadow: {
+        url: './scenes/outdoor_v3/props/gift_cluster_ground_shadow_desktop.png',
+        offsetXZ: [-0.3078, -0.7263],
+        radiusX: 1.9477,
+        radiusZ: 1.7232,
+        yLift: 0.096,
+        creaseOpacity: 0.90,
+        castOpacity: 0.56,
+        snowRidgeOpacity: 0.08,
+      },
       aspect: 2.3747,
       bottomMarginFrac: 0.043,
       worldPos: [gfX, gfY, gfZ],
-      heightMeters: 0.86,
+      heightMeters: 1.12,
       baseYaw: 0.09,
-      semiBillboard: 0.22,
+      semiBillboard: 0.20,
       renderOrder: 6,
       shadow: {
         shape: 'cluster',
@@ -908,15 +1262,17 @@ function buildOutdoorV3LayeredSpecs(
         warmRim: 0.72,
       },
       grading: {
-        exposure: 0.88,
-        saturation: 0.88,
-        shadowCool: 0.22,
-        warmLeft: 0.08,
-        warmTop: 0.34,
-        warmColor: [1.0, 0.80, 0.44],
-        snowEmbedHeight: 0.055,
-        snowEmbedStrength: 0.50,
-        reliefDepth: 0.055,
+        exposure: 0.84,
+        saturation: 0.87,
+        shadowCool: 0.26,
+        warmLeft: 0.10,
+        warmTop: 0.42,
+        warmColor: [1.0, 0.79, 0.42],
+        snowEmbedHeight: 0.30, // Local dh [0..1] over 16% H -> ~4.8% organic snow burial along EVERY box's bottom!
+        snowEmbedStrength: 0.74,
+        inkSoften: 0.82,
+        baseAoStrength: 0.34,
+        reliefDepth: 0.08,
       },
       coupleTreeGlow: true,
     },
