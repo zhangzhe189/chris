@@ -1,0 +1,552 @@
+{
+  "edition": "outdoor-v5.1-snow-courtyard",
+  "model": "apple/ml-sharp (sharp_2572gikvuh.pt)",
+  "variant": "mobile",
+  "inputSize": [
+    576,
+    1024
+  ],
+  "focalLengthPx": 814.635,
+  "fovYDeg": 64.299,
+  "numGaussians": 880000,
+  "rawGaussians": 1179648,
+  "inferenceSeconds": 61.13,
+  "savePlySeconds": 2.65,
+  "rawPlySizeMB": 63,
+  "pruneStats": {
+    "rawGaussians": 1179648,
+    "keptGaussians": 880000,
+    "prunedPct": 25.4,
+    "optPlySizeMB": 47
+  },
+  "zQuantilesMeters": {
+    "p02": 4.358,
+    "p10": 5.376,
+    "p25": 6.58,
+    "p50": 20.953,
+    "p75": 67.347,
+    "p90": 164.556,
+    "p98": 346.206
+  },
+  "clearingPlane": {
+    "a": -0.03197,
+    "b": 0.05325,
+    "c": -2.6182,
+    "normal3": [
+      0.0319,
+      0.9981,
+      -0.0531
+    ],
+    "sampleCount": 42912,
+    "rmseMeters": 0.035
+  },
+  "regions3D": {
+    "tree_clearing_center": {
+      "uvRect": [
+        0.28,
+        0.625,
+        0.44,
+        0.695
+      ],
+      "count": 13213,
+      "zP10": 14.223,
+      "zMedian": 17.443,
+      "zP90": 22.598,
+      "pos3": [
+        -1.614,
+        -3.434,
+        -16.071
+      ],
+      "depthMeters": 16.071
+    },
+    "tree_clearing_front": {
+      "uvRect": [
+        0.26,
+        0.7,
+        0.46,
+        0.78
+      ],
+      "count": 18885,
+      "zP10": 8.982,
+      "zMedian": 10.511,
+      "zP90": 12.479,
+      "pos3": [
+        -1.021,
+        -3.152,
+        -10.102
+      ],
+      "depthMeters": 10.102
+    },
+    "tree_clearing_back": {
+      "uvRect": [
+        0.24,
+        0.565,
+        0.46,
+        0.615
+      ],
+      "count": 12859,
+      "zP10": 27.104,
+      "zMedian": 30.487,
+      "zP90": 49.608,
+      "pos3": [
+        -3.094,
+        -3.566,
+        -28.868
+      ],
+      "depthMeters": 28.868
+    },
+    "tree_clearing_left": {
+      "uvRect": [
+        0.14,
+        0.62,
+        0.27,
+        0.68
+      ],
+      "count": 9029,
+      "zP10": 14.977,
+      "zMedian": 18.161,
+      "zP90": 22.897,
+      "pos3": [
+        -3.538,
+        -3.365,
+        -17.022
+      ],
+      "depthMeters": 17.022
+    },
+    "tree_clearing_right": {
+      "uvRect": [
+        0.45,
+        0.62,
+        0.58,
+        0.69
+      ],
+      "count": 10631,
+      "zP10": 14.876,
+      "zMedian": 18.813,
+      "zP90": 24.211,
+      "pos3": [
+        0.165,
+        -3.583,
+        -17.399
+      ],
+      "depthMeters": 17.399
+    },
+    "courtyard_center_snow": {
+      "uvRect": [
+        0.42,
+        0.66,
+        0.64,
+        0.84
+      ],
+      "count": 46660,
+      "zP10": 7.176,
+      "zMedian": 9.722,
+      "zP90": 15.416,
+      "pos3": [
+        0.198,
+        -3.002,
+        -8.739
+      ],
+      "depthMeters": 8.739
+    },
+    "fg_top_left_bough": {
+      "uvRect": [
+        0,
+        0,
+        0.44,
+        0.28
+      ],
+      "count": 131302,
+      "zP10": 5.788,
+      "zMedian": 57.098,
+      "zP90": 255.809,
+      "pos3": [
+        -1.275,
+        3.335,
+        -5.851
+      ],
+      "depthMeters": 5.851
+    },
+    "fg_top_right_bough": {
+      "uvRect": [
+        0.55,
+        0,
+        1,
+        0.19
+      ],
+      "count": 90355,
+      "zP10": 5.845,
+      "zMedian": 6.775,
+      "zP90": 79.679,
+      "pos3": [
+        1.561,
+        3.396,
+        -6.173
+      ],
+      "depthMeters": 6.173
+    },
+    "fg_left_logs": {
+      "uvRect": [
+        0,
+        0.79,
+        0.23,
+        0.92
+      ],
+      "count": 33310,
+      "zP10": 5.183,
+      "zMedian": 5.633,
+      "zP90": 7.86,
+      "pos3": [
+        -1.52,
+        -2.523,
+        -5.558
+      ],
+      "depthMeters": 5.558
+    },
+    "fg_left_lantern": {
+      "uvRect": [
+        0.22,
+        0.81,
+        0.305,
+        0.91
+      ],
+      "count": 9332,
+      "zP10": 5.468,
+      "zMedian": 5.567,
+      "zP90": 7.01,
+      "pos3": [
+        -0.927,
+        -2.625,
+        -5.546
+      ],
+      "depthMeters": 5.546
+    },
+    "fg_right_sign": {
+      "uvRect": [
+        0.655,
+        0.7,
+        0.81,
+        0.855
+      ],
+      "count": 27021,
+      "zP10": 6.487,
+      "zMedian": 6.626,
+      "zP90": 9.35,
+      "pos3": [
+        1.08,
+        -2.368,
+        -6.594
+      ],
+      "depthMeters": 6.594
+    },
+    "fg_right_lantern": {
+      "uvRect": [
+        0.79,
+        0.795,
+        0.87,
+        0.89
+      ],
+      "count": 8331,
+      "zP10": 5.825,
+      "zMedian": 5.99,
+      "zP90": 7.262,
+      "pos3": [
+        1.388,
+        -2.674,
+        -5.964
+      ],
+      "depthMeters": 5.964
+    },
+    "fg_right_pine": {
+      "uvRect": [
+        0.83,
+        0.64,
+        1,
+        0.84
+      ],
+      "count": 36978,
+      "zP10": 6.767,
+      "zMedian": 7.803,
+      "zP90": 16.707,
+      "pos3": [
+        2.189,
+        -2.554,
+        -7.095
+      ],
+      "depthMeters": 7.095
+    },
+    "mid_left_lamp": {
+      "uvRect": [
+        0.01,
+        0.5,
+        0.14,
+        0.76
+      ],
+      "count": 37249,
+      "zP10": 9.595,
+      "zMedian": 10.459,
+      "zP90": 23.47,
+      "pos3": [
+        -3.044,
+        -2.361,
+        -9.767
+      ],
+      "depthMeters": 9.767
+    },
+    "mid_left_bench": {
+      "uvRect": [
+        0.06,
+        0.67,
+        0.28,
+        0.77
+      ],
+      "count": 25523,
+      "zP10": 9.677,
+      "zMedian": 10.286,
+      "zP90": 13.896,
+      "pos3": [
+        -2.432,
+        -2.883,
+        -10.12
+      ],
+      "depthMeters": 10.12
+    },
+    "cabin_porch_steps": {
+      "uvRect": [
+        0.58,
+        0.605,
+        0.73,
+        0.64
+      ],
+      "count": 6085,
+      "zP10": 23.214,
+      "zMedian": 24.747,
+      "zP90": 26.092,
+      "pos3": [
+        2.722,
+        -3.817,
+        -24.744
+      ],
+      "depthMeters": 24.744
+    },
+    "cabin_door": {
+      "uvRect": [
+        0.69,
+        0.525,
+        0.74,
+        0.605
+      ],
+      "count": 4693,
+      "zP10": 24.912,
+      "zMedian": 27.273,
+      "zP90": 27.515,
+      "pos3": [
+        4.12,
+        -2.173,
+        -27.273
+      ],
+      "depthMeters": 27.273
+    },
+    "cabin_facade": {
+      "uvRect": [
+        0.5,
+        0.48,
+        0.99,
+        0.635
+      ],
+      "count": 88668,
+      "zP10": 23.114,
+      "zMedian": 24.99,
+      "zP90": 27.805,
+      "pos3": [
+        4.655,
+        -1.899,
+        -24.825
+      ],
+      "depthMeters": 24.825
+    },
+    "cabin_right_wall": {
+      "uvRect": [
+        0.91,
+        0.45,
+        0.99,
+        0.62
+      ],
+      "count": 15583,
+      "zP10": 23.246,
+      "zMedian": 24.177,
+      "zP90": 25.342,
+      "pos3": [
+        7.601,
+        -1.059,
+        -24.177
+      ],
+      "depthMeters": 24.177
+    },
+    "cabin_eaves_garland": {
+      "uvRect": [
+        0.51,
+        0.5,
+        0.88,
+        0.545
+      ],
+      "count": 19795,
+      "zP10": 23.297,
+      "zMedian": 25.548,
+      "zP90": 27.517,
+      "pos3": [
+        3.691,
+        -0.695,
+        -25.433
+      ],
+      "depthMeters": 25.433
+    },
+    "cabin_window_left": {
+      "uvRect": [
+        0.615,
+        0.53,
+        0.66,
+        0.58
+      ],
+      "count": 2664,
+      "zP10": 26.416,
+      "zMedian": 27.745,
+      "zP90": 28.011,
+      "pos3": [
+        2.696,
+        -1.901,
+        -27.745
+      ],
+      "depthMeters": 27.745
+    },
+    "cabin_window_right": {
+      "uvRect": [
+        0.8,
+        0.53,
+        0.86,
+        0.58
+      ],
+      "count": 3521,
+      "zP10": 23.468,
+      "zMedian": 24.386,
+      "zP90": 24.877,
+      "pos3": [
+        5.692,
+        -1.688,
+        -24.386
+      ],
+      "depthMeters": 24.386
+    },
+    "cabin_window_dormer": {
+      "uvRect": [
+        0.8,
+        0.44,
+        0.86,
+        0.485
+      ],
+      "count": 3148,
+      "zP10": 24.186,
+      "zMedian": 24.545,
+      "zP90": 24.905,
+      "pos3": [
+        5.72,
+        1.162,
+        -24.544
+      ],
+      "depthMeters": 24.544
+    },
+    "cabin_chimney_top": {
+      "uvRect": [
+        0.645,
+        0.395,
+        0.705,
+        0.445
+      ],
+      "count": 3623,
+      "zP10": 30.709,
+      "zMedian": 31.129,
+      "zP90": 74.199,
+      "pos3": [
+        3.856,
+        3.043,
+        -31.066
+      ],
+      "depthMeters": 31.066
+    },
+    "snowman_sled_pad": {
+      "uvRect": [
+        0.75,
+        0.63,
+        0.94,
+        0.705
+      ],
+      "count": 16477,
+      "zP10": 12.863,
+      "zMedian": 16.079,
+      "zP90": 21.555,
+      "pos3": [
+        3.59,
+        -3.295,
+        -14.752
+      ],
+      "depthMeters": 14.752
+    },
+    "far_forest_ridge": {
+      "uvRect": [
+        0.14,
+        0.37,
+        0.52,
+        0.55
+      ],
+      "count": 79417,
+      "zP10": 47.89,
+      "zMedian": 75.016,
+      "zP90": 310.513,
+      "pos3": [
+        -5.722,
+        -1.044,
+        -65.584
+      ],
+      "depthMeters": 65.584
+    },
+    "sky_aurora_zone": {
+      "uvRect": [
+        0.36,
+        0.15,
+        0.9,
+        0.36
+      ],
+      "count": 133039,
+      "zP10": 85.493,
+      "zMedian": 156.051,
+      "zP90": 346.191,
+      "pos3": [
+        12.179,
+        42.565,
+        -149.37
+      ],
+      "depthMeters": 149.37
+    },
+    "sky_meteor_zone": {
+      "uvRect": [
+        0.18,
+        0.08,
+        0.82,
+        0.28
+      ],
+      "count": 147457,
+      "zP10": 54.139,
+      "zMedian": 116.01,
+      "zP90": 329.253,
+      "pos3": [
+        -1.11,
+        39.895,
+        -95.353
+      ],
+      "depthMeters": 95.353
+    }
+  },
+  "spzSizeMB": 12.35,
+  "transcodeSpzMs": 1147,
+  "assetPath": "./scenes/outdoor_v5_1/gaussian/outdoor_v5_1_mobile_sharp.spz"
+}

@@ -18,8 +18,11 @@ import {
   OutdoorV2ParticleTreeAssembly,
   OutdoorV2Snowfall,
   computeCoverFovDeg,
+  getOutdoorAssetFolder,
   getOutdoorCalibration,
+  resolveInitialOutdoorMasterRev,
   type OutdoorEdition,
+  type OutdoorMasterRevision,
 } from './outdoorV2Shared';
 import {
   applyStageOverrideSnapshot,
@@ -40,8 +43,8 @@ import {
 } from './OutdoorV3Environment';
 import {
   OUTDOOR_LIVING_META,
-  OUTDOOR_V5_PROFILES,
   createOutdoorGaussianLivingController,
+  getOutdoorLivingProfile,
   playOutdoorAcousticCue,
   type OutdoorGaussianLivingController,
   type OutdoorLanternRuntimeState,
@@ -85,6 +88,7 @@ interface OutdoorV225DSceneProps {
   onBenchModeChange?: (active: boolean) => void;
   isLite: boolean;
   edition?: OutdoorEdition;
+  masterRev?: OutdoorMasterRevision;
 }
 
 type View25DPreset = 'hero' | 'left' | 'right' | 'zoom' | 'bench';
@@ -113,6 +117,7 @@ const PRESET_25D: Record<View25DPreset, { px: number; py: number; zoom: number }
  */
 function Synced25DCamera({
   edition,
+  masterRev,
   variant,
   sharedRef,
   bloomChoreoRef,
@@ -146,6 +151,7 @@ function Synced25DCamera({
   getLivingSnapshot,
 }: {
   edition: OutdoorEdition;
+  masterRev: OutdoorMasterRevision;
   variant: 'desktop' | 'mobile';
   sharedRef: MutableRefObject<ParallaxSharedState>;
   bloomChoreoRef: MutableRefObject<OutdoorBloomChoreographyState>;
@@ -184,21 +190,26 @@ function Synced25DCamera({
   const curZoom = useRef(0);
   const nativeFovY = variant === 'mobile' ? 64.299 : 38.94;
   const artAspect = variant === 'mobile' ? 576 / 1024 : 1024 / 576;
-  const calibration = getOutdoorCalibration(edition, variant);
+  const calibration = getOutdoorCalibration(edition, variant, masterRev);
 
   useEffect(() => {
     const engineId = edition === 'v3' ? 'v3-2.5d' : 'v2-2.5d';
     const activeAssetKB =
       edition === 'v3'
-        ? variant === 'mobile'
-          ? 434.7
-          : 512.5
+        ? masterRev === 'v5_1'
+          ? variant === 'mobile'
+            ? 411.2
+            : 489.0
+          : variant === 'mobile'
+            ? 434.7
+            : 512.5
         : variant === 'mobile'
           ? 452.6
           : 491.5;
     const handle = {
       engine: engineId,
       edition,
+      masterRev,
       variant,
       isReady: () => true,
       setV3Phase: (phase: 1 | 2 | 3) => {
@@ -280,6 +291,7 @@ function Synced25DCamera({
       getStats: () => ({
         engine: engineId,
         edition,
+        masterRev,
         variant,
         ready: true,
         v3Phase: v3PhaseRef.current,
@@ -307,6 +319,7 @@ function Synced25DCamera({
     };
   }, [
     edition,
+    masterRev,
     variant,
     gl,
     camera,
@@ -438,7 +451,13 @@ export function OutdoorV225DScene({
   onBenchModeChange,
   isLite,
   edition = 'v3',
+  masterRev: masterRevProp,
 }: OutdoorV225DSceneProps) {
+  const masterRev = useMemo<OutdoorMasterRevision>(
+    () => masterRevProp ?? resolveInitialOutdoorMasterRev(),
+    [masterRevProp]
+  );
+  const assetFolder = getOutdoorAssetFolder(edition, masterRev);
   const [viewport, setViewport] = useState(() => ({
     w: typeof window !== 'undefined' ? window.innerWidth : 1280,
     h: typeof window !== 'undefined' ? window.innerHeight : 720,
@@ -574,7 +593,7 @@ export function OutdoorV225DScene({
 
   const isPortrait = viewport.w / Math.max(1, viewport.h) < 0.85;
   const variant: 'desktop' | 'mobile' = isPortrait ? 'mobile' : 'desktop';
-  const baseCalibration = getOutdoorCalibration(edition, variant);
+  const baseCalibration = getOutdoorCalibration(edition, variant, masterRev);
   const calibration = useMemo(
     () =>
       edition === 'v3' && phase1Baseline
@@ -591,16 +610,16 @@ export function OutdoorV225DScene({
   const bgUrl =
     variant === 'mobile'
       ? isLite
-        ? `./scenes/outdoor_${edition}/25d/outdoor_mobile_lite.webp`
-        : `./scenes/outdoor_${edition}/25d/outdoor_mobile_hd.webp`
+        ? `./scenes/${assetFolder}/25d/outdoor_mobile_lite.webp`
+        : `./scenes/${assetFolder}/25d/outdoor_mobile_hd.webp`
       : isLite
-        ? `./scenes/outdoor_${edition}/25d/outdoor_desktop_lite.webp`
-        : `./scenes/outdoor_${edition}/25d/outdoor_desktop_hd.webp`;
+        ? `./scenes/${assetFolder}/25d/outdoor_desktop_lite.webp`
+        : `./scenes/${assetFolder}/25d/outdoor_desktop_hd.webp`;
 
   const fgUrl =
     variant === 'mobile'
-      ? `./scenes/outdoor_${edition}/25d/outdoor_mobile_fg.webp`
-      : `./scenes/outdoor_${edition}/25d/outdoor_desktop_fg.webp`;
+      ? `./scenes/${assetFolder}/25d/outdoor_mobile_fg.webp`
+      : `./scenes/${assetFolder}/25d/outdoor_desktop_fg.webp`;
 
   const bgLayerRef = useRef<HTMLDivElement | null>(null);
   const fgLayerRef = useRef<HTMLDivElement | null>(null);
@@ -634,7 +653,10 @@ export function OutdoorV225DScene({
       Boolean(window.matchMedia?.('(prefers-reduced-motion: reduce)').matches),
     []
   );
-  const livingCtrl = useMemo(() => createOutdoorGaussianLivingController(variant), [variant]);
+  const livingCtrl = useMemo(
+    () => createOutdoorGaussianLivingController(variant, masterRev),
+    [variant, masterRev]
+  );
   const lanternStateRef = useRef<OutdoorLanternRuntimeState>({
     leftOn: true,
     rightOn: true,
@@ -811,6 +833,7 @@ export function OutdoorV225DScene({
       }}
       data-outdoor-engine={edition === 'v3' ? 'v3-2.5d' : 'v2-2.5d'}
       data-outdoor-edition={edition}
+      data-outdoor-master={masterRev}
       data-outdoor-variant={variant}
       data-outdoor-bench-mode={benchMode ? 'true' : 'false'}
       onPointerDown={(e) => {
@@ -852,7 +875,7 @@ export function OutdoorV225DScene({
         const nx = e.clientX / Math.max(1, window.innerWidth);
         const ny = e.clientY / Math.max(1, window.innerHeight);
         if (edition === 'v3' && !phase1Baseline && sceneState !== 'BLOOM') {
-          if (ny <= OUTDOOR_V5_PROFILES[variant].skyMaxScreenV) {
+          if (ny <= getOutdoorLivingProfile(variant, masterRev).skyMaxScreenV) {
             triggerShootingStar(nx, ny);
           }
           return;
@@ -931,6 +954,7 @@ export function OutdoorV225DScene({
 
           <Synced25DCamera
             edition={edition}
+            masterRev={masterRev}
             variant={variant}
             sharedRef={sharedRef}
             bloomChoreoRef={bloomChoreoRef}
@@ -1002,6 +1026,7 @@ export function OutdoorV225DScene({
               {propMode === 'layered' ? (
                 <OutdoorV3LayeredProps
                   variant={variant}
+                  masterRev={masterRev}
                   calibration={calibration}
                   bloomChoreoRef={bloomChoreoRef}
                   propFlags={effectivePropFlags}
@@ -1030,6 +1055,7 @@ export function OutdoorV225DScene({
           {edition === 'v3' && !phase1Baseline && sceneState !== 'BLOOM' && (
             <OutdoorV5LivingEffects
               variant={variant}
+              masterRev={masterRev}
               groundNormal={calibration.groundNormal}
               is25D={true}
               useBloomComposer={useBloom}
@@ -1045,6 +1071,7 @@ export function OutdoorV225DScene({
           {edition === 'v3' && !phase1Baseline ? (
             <OutdoorV3Environment
               variant={variant}
+              masterRev={masterRev}
               calibration={calibration}
               bloomChoreoRef={bloomChoreoRef}
               envFlags={envFlags}

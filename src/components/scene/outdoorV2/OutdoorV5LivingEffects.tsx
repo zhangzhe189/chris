@@ -3,11 +3,12 @@ import type { MutableRefObject } from 'react';
 import { useFrame, useThree } from '@react-three/fiber';
 import * as THREE from 'three';
 import {
-  OUTDOOR_V5_PROFILES,
+  getOutdoorLivingProfile,
   type OutdoorLanternRuntimeState,
   type OutdoorLivingTargetId,
   type OutdoorVariant,
 } from './outdoorV5Living';
+import type { OutdoorMasterRevision } from './outdoorV2Shared';
 
 // ============================================================================
 // 1. Sign Top-Cap Snow Shake-Off Particle Burst (Pre-allocated, Zero GC!)
@@ -195,16 +196,18 @@ function SignSnowShakeOff({
 
 function Fallback25DLanternDimmer({
   variant,
+  masterRev,
   lanternStateRef,
   groundNormal,
   useBloomComposer,
 }: {
   variant: OutdoorVariant;
+  masterRev: OutdoorMasterRevision;
   lanternStateRef: MutableRefObject<OutdoorLanternRuntimeState>;
   groundNormal: [number, number, number];
   useBloomComposer: boolean;
 }) {
-  const profile = OUTDOOR_V5_PROFILES[variant];
+  const profile = getOutdoorLivingProfile(variant, masterRev);
   const groundQuat = useMemo(() => {
     const n = new THREE.Vector3(...groundNormal).normalize();
     return new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), n);
@@ -405,6 +408,7 @@ function HoverCatchlightAura({
 
 export interface OutdoorV5LivingEffectsProps {
   variant: OutdoorVariant;
+  masterRev?: OutdoorMasterRevision;
   groundNormal: [number, number, number];
   is25D?: boolean;
   useBloomComposer: boolean;
@@ -421,6 +425,7 @@ export interface OutdoorV5LivingEffectsProps {
 
 export function OutdoorV5LivingEffects({
   variant,
+  masterRev = 'v5_1',
   groundNormal,
   is25D = false,
   useBloomComposer,
@@ -432,7 +437,7 @@ export function OutdoorV5LivingEffects({
   onHoverTargetChange,
 }: OutdoorV5LivingEffectsProps) {
   const { camera, size } = useThree();
-  const profile = OUTDOOR_V5_PROFILES[variant];
+  const profile = getOutdoorLivingProfile(variant, masterRev);
   const downPtRef = useRef<{ x: number; y: number } | null>(null);
   const hoverAuraPosRef = useRef<THREE.Vector3 | null>(null);
   const hoverAuraSizeRef = useRef(0.9);
@@ -553,6 +558,7 @@ export function OutdoorV5LivingEffects({
       {is25D && (
         <Fallback25DLanternDimmer
           variant={variant}
+          masterRev={masterRev}
           lanternStateRef={lanternStateRef}
           groundNormal={groundNormal}
           useBloomComposer={useBloomComposer}

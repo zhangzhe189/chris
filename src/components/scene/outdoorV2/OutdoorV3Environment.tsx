@@ -3,7 +3,7 @@ import type { MutableRefObject } from 'react';
 import { useFrame, useThree } from '@react-three/fiber';
 import * as THREE from 'three';
 import type { OutdoorBloomChoreographyState } from './outdoorV2BloomChoreography';
-import type { OutdoorV2TreeCalibration } from './outdoorV2Shared';
+import type { OutdoorMasterRevision, OutdoorV2TreeCalibration } from './outdoorV2Shared';
 import type {
   OutdoorV3PropFlags,
   OutdoorV3PropKey,
@@ -16,6 +16,7 @@ import {
   type OutdoorV3LanternAnchor,
   type OutdoorV3WindowAnchor,
 } from './outdoorV3EnvData';
+import { OUTDOOR_V5_1_ENV_DATA } from './outdoorV51EnvData';
 import type { OutdoorLanternRuntimeState } from './outdoorV5Living';
 
 export interface OutdoorUserMeteorRequest {
@@ -211,12 +212,19 @@ const GLSL_OUTPUT_COLOR = /* glsl */ `
 //      Aurora, Meteors & Chimney Smoke across every camera angle (in both Gaussian & 2.5D!)
 // ============================================================================
 
-function OutdoorV3SharpDepthOccluder({ variant }: { variant: 'desktop' | 'mobile' }) {
+function OutdoorV3SharpDepthOccluder({
+  variant,
+  masterRev = 'v5_1',
+}: {
+  variant: 'desktop' | 'mobile';
+  masterRev?: OutdoorMasterRevision;
+}) {
   const [occTex, setOccTex] = useState<THREE.Texture | null>(null);
+  const folder = masterRev === 'v5_1' ? 'outdoor_v5_1' : 'outdoor_v3';
   const path =
     variant === 'mobile'
-      ? './scenes/outdoor_v3/env/sky_occ_mobile.png'
-      : './scenes/outdoor_v3/env/sky_occ_desktop.png';
+      ? `./scenes/${folder}/env/sky_occ_mobile.png`
+      : `./scenes/${folder}/env/sky_occ_desktop.png`;
 
   useEffect(() => {
     let active = true;
@@ -1875,6 +1883,7 @@ function OutdoorV3Meteors({
 
 export interface OutdoorV3EnvironmentProps {
   variant: 'desktop' | 'mobile';
+  masterRev?: OutdoorMasterRevision;
   calibration: OutdoorV2TreeCalibration;
   bloomChoreoRef: MutableRefObject<OutdoorBloomChoreographyState>;
   envFlags: OutdoorV3EnvFlags;
@@ -1888,6 +1897,7 @@ export interface OutdoorV3EnvironmentProps {
 
 export function OutdoorV3Environment({
   variant,
+  masterRev = 'v5_1',
   calibration,
   bloomChoreoRef,
   envFlags,
@@ -1898,7 +1908,8 @@ export function OutdoorV3Environment({
   useBloomComposer,
   isLite,
 }: OutdoorV3EnvironmentProps) {
-  const envData = OUTDOOR_V3_ENV_DATA[variant];
+  const envData =
+    masterRev === 'v5_1' ? OUTDOOR_V5_1_ENV_DATA[variant] : OUTDOOR_V3_ENV_DATA[variant];
   const freezeTime = useMemo(() => resolveFreezeTime(), []);
   const soloMeteorPreview =
     envFlags.meteors &&
@@ -1912,7 +1923,7 @@ export function OutdoorV3Environment({
   return (
     <group name="OutdoorV3DynamicEnvironment">
       {(envFlags.aurora || envFlags.meteors || envFlags.smoke) && (
-        <OutdoorV3SharpDepthOccluder variant={variant} />
+        <OutdoorV3SharpDepthOccluder variant={variant} masterRev={masterRev} />
       )}
 
       {envFlags.aurora && (

@@ -19,8 +19,11 @@ import {
   OutdoorV2ParticleTreeAssembly,
   OutdoorV2Snowfall,
   computeCoverFovDeg,
+  getOutdoorAssetFolder,
   getOutdoorCalibration,
+  resolveInitialOutdoorMasterRev,
   type OutdoorEdition,
+  type OutdoorMasterRevision,
   type OutdoorV2TreeCalibration,
 } from './outdoorV2Shared';
 import {
@@ -42,8 +45,8 @@ import {
 } from './OutdoorV3Environment';
 import {
   OUTDOOR_LIVING_META,
-  OUTDOOR_V5_PROFILES,
   createOutdoorGaussianLivingController,
+  getOutdoorLivingProfile,
   playOutdoorAcousticCue,
   type OutdoorGaussianLivingController,
   type OutdoorLanternRuntimeState,
@@ -88,6 +91,7 @@ interface OutdoorV2GaussianSceneProps {
   onBenchModeChange?: (active: boolean) => void;
   isLite: boolean;
   edition?: OutdoorEdition;
+  masterRev?: OutdoorMasterRevision;
 }
 
 interface OutdoorGaussianMeta {
@@ -145,6 +149,35 @@ const DEFAULT_OUTDOOR_META: Record<
     },
   },
 };
+
+function getDefaultOutdoorMeta(
+  edition: OutdoorEdition,
+  variant: 'desktop' | 'mobile',
+  masterRev: OutdoorMasterRevision
+): OutdoorGaussianMeta {
+  if (edition === 'v3' && masterRev === 'v5_1') {
+    return variant === 'mobile'
+      ? {
+          variant: 'mobile',
+          inputSize: [576, 1024],
+          focalLengthPx: 814.635,
+          fovYDeg: 64.299,
+          numGaussians: 880000,
+          spzSizeMB: 12.35,
+          assetPath: './scenes/outdoor_v5_1/gaussian/outdoor_v5_1_mobile_sharp.spz',
+        }
+      : {
+          variant: 'desktop',
+          inputSize: [1024, 576],
+          focalLengthPx: 814.635,
+          fovYDeg: 38.94,
+          numGaussians: 1020000,
+          spzSizeMB: 14.55,
+          assetPath: './scenes/outdoor_v5_1/gaussian/outdoor_v5_1_desktop_sharp.spz',
+        };
+  }
+  return DEFAULT_OUTDOOR_META[edition][variant];
+}
 
 export type OutdoorV2ViewPreset = 'hero' | 'left' | 'right' | 'zoom' | 'cabin' | 'bench';
 
@@ -238,6 +271,7 @@ async function fetchBinaryWithProgress(
 
 interface SparkGaussianStageProps {
   edition: OutdoorEdition;
+  masterRev: OutdoorMasterRevision;
   variant: 'desktop' | 'mobile';
   calibration: OutdoorV2TreeCalibration;
   isMobileHardware: boolean;
@@ -290,6 +324,7 @@ interface SparkGaussianStageProps {
  */
 function SparkGaussianStage({
   edition,
+  masterRev,
   variant,
   calibration,
   isMobileHardware,
@@ -328,7 +363,7 @@ function SparkGaussianStage({
   dragStateRef,
 }: SparkGaussianStageProps) {
   const { gl, scene, camera, size } = useThree();
-  const metaRef = useRef<OutdoorGaussianMeta>(DEFAULT_OUTDOOR_META[edition][variant]);
+  const metaRef = useRef<OutdoorGaussianMeta>(getDefaultOutdoorMeta(edition, variant, masterRev));
   const sparkRef = useRef<SparkRenderer | null>(null);
   const splatMeshRef = useRef<SplatMesh | null>(null);
   const sparkSortCountRef = useRef(0);
@@ -342,14 +377,15 @@ function SparkGaussianStage({
   // Smooth camera state
   const camCurPos = useRef(new THREE.Vector3(0, 0, 0));
   const camCurLook = useRef(new THREE.Vector3(0, 0, calibration.treeCenter[2]));
-  const camCurFov = useRef(DEFAULT_OUTDOOR_META[edition][variant].fovYDeg);
+  const camCurFov = useRef(getDefaultOutdoorMeta(edition, variant, masterRev).fovYDeg);
   const tmpTargetPos = useMemo(() => new THREE.Vector3(), []);
   const tmpTargetLook = useMemo(() => new THREE.Vector3(), []);
 
   useEffect(() => {
     let disposed = false;
     const abortCtrl = new AbortController();
-    const defaultMeta = DEFAULT_OUTDOOR_META[edition][variant];
+    const defaultMeta = getDefaultOutdoorMeta(edition, variant, masterRev);
+    const assetFolder = getOutdoorAssetFolder(edition, masterRev);
     metaRef.current = defaultMeta;
     readyRef.current = false;
     const tLoadStart = performance.now();
@@ -390,7 +426,7 @@ function SparkGaussianStage({
 
     (async () => {
       try {
-        const metaUrl = `./scenes/outdoor_${edition}/gaussian/outdoor_${edition}_${variant}_meta.json`;
+        const metaUrl = `./scenes/${assetFolder}/gaussian/${assetFolder}_${variant}_meta.json`;
         const metaRes = await fetch(metaUrl, { signal: abortCtrl.signal });
         const meta: OutdoorGaussianMeta = metaRes.ok
           ? { ...defaultMeta, ...(await metaRes.json()) }
@@ -463,7 +499,7 @@ function SparkGaussianStage({
       }
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [gl, scene, edition, variant, isMobileHardware, useBloomComposer]);
+  }, [gl, scene, edition, masterRev, variant, isMobileHardware, useBloomComposer]);
 
   // Expose lightweight visual QA & telemetry handle
   useEffect(() => {
@@ -471,6 +507,7 @@ function SparkGaussianStage({
     const handle = {
       engine: engineId,
       edition,
+      masterRev,
       variant,
       isReady: () => readyRef.current,
       setShowTree: (show: boolean) => {
@@ -581,6 +618,7 @@ function SparkGaussianStage({
       getStats: () => ({
         engine: engineId,
         edition,
+        masterRev,
         variant,
         ready: readyRef.current,
         v3Phase: v3PhaseRef.current,
@@ -611,6 +649,7 @@ function SparkGaussianStage({
     };
   }, [
     edition,
+    masterRev,
     variant,
     gl,
     camera,
@@ -783,7 +822,13 @@ export function OutdoorV2GaussianScene({
   onBenchModeChange,
   isLite,
   edition = 'v3',
+  masterRev: masterRevProp,
 }: OutdoorV2GaussianSceneProps) {
+  const masterRev = useMemo<OutdoorMasterRevision>(
+    () => masterRevProp ?? resolveInitialOutdoorMasterRev(),
+    [masterRevProp]
+  );
+  const assetFolder = getOutdoorAssetFolder(edition, masterRev);
   const [viewport, setViewport] = useState(() => ({
     w: typeof window !== 'undefined' ? window.innerWidth : 1280,
     h: typeof window !== 'undefined' ? window.innerHeight : 720,
@@ -919,7 +964,7 @@ export function OutdoorV2GaussianScene({
 
   const isPortrait = viewport.w / Math.max(1, viewport.h) < 0.85;
   const variant: 'desktop' | 'mobile' = isPortrait ? 'mobile' : 'desktop';
-  const baseCalibration = getOutdoorCalibration(edition, variant);
+  const baseCalibration = getOutdoorCalibration(edition, variant, masterRev);
   const calibration = useMemo(
     () =>
       edition === 'v3' && phase1Baseline
@@ -982,8 +1027,8 @@ export function OutdoorV2GaussianScene({
 
   const previewPosterUrl =
     variant === 'mobile'
-      ? `./scenes/outdoor_${edition}/25d/outdoor_mobile_lite.webp`
-      : `./scenes/outdoor_${edition}/25d/outdoor_desktop_lite.webp`;
+      ? `./scenes/${assetFolder}/25d/outdoor_mobile_lite.webp`
+      : `./scenes/${assetFolder}/25d/outdoor_desktop_lite.webp`;
 
   const dprMax = isLite ? 1.15 : isMobileHardware ? 1.3 : 1.5;
 
@@ -996,7 +1041,10 @@ export function OutdoorV2GaussianScene({
       Boolean(window.matchMedia?.('(prefers-reduced-motion: reduce)').matches),
     []
   );
-  const livingCtrl = useMemo(() => createOutdoorGaussianLivingController(variant), [variant]);
+  const livingCtrl = useMemo(
+    () => createOutdoorGaussianLivingController(variant, masterRev),
+    [variant, masterRev]
+  );
   const lanternStateRef = useRef<OutdoorLanternRuntimeState>({
     leftOn: true,
     rightOn: true,
@@ -1179,6 +1227,7 @@ export function OutdoorV2GaussianScene({
       }}
       data-outdoor-engine={edition === 'v3' ? 'v3-gaussian' : 'v2-gaussian'}
       data-outdoor-edition={edition}
+      data-outdoor-master={masterRev}
       data-outdoor-variant={variant}
       data-outdoor-bench-mode={benchMode ? 'true' : 'false'}
       onPointerDown={(e) => {
@@ -1222,7 +1271,7 @@ export function OutdoorV2GaussianScene({
         const nx = e.clientX / Math.max(1, window.innerWidth);
         const ny = e.clientY / Math.max(1, window.innerHeight);
         if (edition === 'v3' && !phase1Baseline && sceneState !== 'BLOOM') {
-          if (ny <= OUTDOOR_V5_PROFILES[variant].skyMaxScreenV) {
+          if (ny <= getOutdoorLivingProfile(variant, masterRev).skyMaxScreenV) {
             triggerShootingStar(nx, ny);
           }
           return;
@@ -1312,6 +1361,7 @@ export function OutdoorV2GaussianScene({
         {/* Apple SHARP 3DGS World (SparkRenderer + SplatMesh) sharing exact camera & WebGL depth buffer */}
         <SparkGaussianStage
           edition={edition}
+          masterRev={masterRev}
           variant={variant}
           calibration={calibration}
           isMobileHardware={isMobileHardware}
@@ -1393,6 +1443,7 @@ export function OutdoorV2GaussianScene({
             {propMode === 'layered' ? (
               <OutdoorV3LayeredProps
                 variant={variant}
+                masterRev={masterRev}
                 calibration={calibration}
                 bloomChoreoRef={bloomChoreoRef}
                 propFlags={effectivePropFlags}
@@ -1422,6 +1473,7 @@ export function OutdoorV2GaussianScene({
         {edition === 'v3' && !phase1Baseline && splatReady && sceneState !== 'BLOOM' && (
           <OutdoorV5LivingEffects
             variant={variant}
+            masterRev={masterRev}
             groundNormal={calibration.groundNormal}
             is25D={false}
             useBloomComposer={useBloomComposer}
@@ -1438,6 +1490,7 @@ export function OutdoorV2GaussianScene({
         {edition === 'v3' && !phase1Baseline ? (
           <OutdoorV3Environment
             variant={variant}
+            masterRev={masterRev}
             calibration={calibration}
             bloomChoreoRef={bloomChoreoRef}
             envFlags={envFlags}

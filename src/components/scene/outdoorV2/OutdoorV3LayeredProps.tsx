@@ -4,7 +4,8 @@ import { useFrame, useThree } from '@react-three/fiber';
 import * as THREE from 'three';
 import type { OutdoorBloomChoreographyState } from './outdoorV2BloomChoreography';
 import {
-  OUTDOOR_V3_RESERVED_ANCHORS,
+  getOutdoorReservedAnchors,
+  type OutdoorMasterRevision,
   type OutdoorV2TreeCalibration,
 } from './outdoorV2Shared';
 import type {
@@ -92,9 +93,10 @@ function useCachedPngProp(url: string | undefined, enabled: boolean, isDataLinea
 function getReservedAnchorPos(
   variant: 'desktop' | 'mobile',
   anchorId: string,
-  fallback: [number, number, number]
+  fallback: [number, number, number],
+  masterRev: OutdoorMasterRevision = 'v5_1'
 ): [number, number, number] {
-  const found = OUTDOOR_V3_RESERVED_ANCHORS[variant].find((a) => a.id === anchorId);
+  const found = getOutdoorReservedAnchors(variant, masterRev).find((a) => a.id === anchorId);
   return found ? found.pos3 : fallback;
 }
 
@@ -126,12 +128,19 @@ function makeSlopeQuaternion(normal: [number, number, number]): THREE.Quaternion
 //    Uses 0.65m safety bias so Phase 2 foreground lantern flames NEVER clip.
 // ============================================================================
 
-function OutdoorV3SharpFgOccluder({ variant }: { variant: 'desktop' | 'mobile' }) {
+function OutdoorV3SharpFgOccluder({
+  variant,
+  masterRev = 'v5_1',
+}: {
+  variant: 'desktop' | 'mobile';
+  masterRev?: OutdoorMasterRevision;
+}) {
   const [occTex, setOccTex] = useState<THREE.Texture | null>(null);
+  const folder = masterRev === 'v5_1' ? 'outdoor_v5_1' : 'outdoor_v3';
   const path =
     variant === 'mobile'
-      ? './scenes/outdoor_v3/env/fg_occ_mobile.png'
-      : './scenes/outdoor_v3/env/fg_occ_desktop.png';
+      ? `./scenes/${folder}/env/fg_occ_mobile.png`
+      : `./scenes/${folder}/env/fg_occ_desktop.png`;
 
   useEffect(() => {
     let active = true;
@@ -1383,32 +1392,37 @@ function LayeredPropCard({
 
 function buildOutdoorV3LayeredSpecs(
   variant: 'desktop' | 'mobile',
-  calibration: OutdoorV2TreeCalibration
+  calibration: OutdoorV2TreeCalibration,
+  masterRev: OutdoorMasterRevision = 'v5_1'
 ): { snowman: LayeredPropSpec; sled: LayeredPropSpec; gifts: LayeredPropSpec } {
   const padAnchor = getReservedAnchorPos(
     variant,
     'prop-snowman-sled',
-    variant === 'mobile' ? [3.88, -3.57, -16.05] : [5.04, -2.06, -12.39]
+    variant === 'mobile' ? [3.59, -3.295, -14.752] : [4.785, -1.959, -11.762],
+    masterRev
   );
+  // Scale offsets & metric sizes proportionally to V5.1 SHARP depth ratio so 1:1 visual screen framing is preserved!
+  const padScale = masterRev === 'v5_1' ? (variant === 'mobile' ? 0.919 : 0.949) : 1.0;
+  const treeDepthScale = masterRev === 'v5_1' ? (variant === 'mobile' ? 0.923 : 0.946) : 1.0;
   const treeX = calibration.treeCenter[0];
   const treeZ = calibration.treeCenter[2];
 
   if (variant === 'mobile') {
     // --- MOBILE 9:16 (and 390x844 narrow portrait safe framing) ---
-    // 1. Snowman: front-right clearing beside cabin porch, clear of stone path, steps & Merry sign
-    const smX = padAnchor[0] - 1.12; // ~2.76
-    const smZ = padAnchor[2] - 0.46; // ~-16.51
-    const smY = sampleAnchoredSnowY(smX, smZ, padAnchor, calibration) - 0.05;
+    // 1. Snowman: front-right clearing beside cabin porch, clear of steps & Merry sign
+    const smX = padAnchor[0] - 1.12 * padScale;
+    const smZ = padAnchor[2] - 0.46 * padScale;
+    const smY = sampleAnchoredSnowY(smX, smZ, padAnchor, calibration) - 0.05 * padScale;
 
     // 2. Sled with Gifts: snuggled warmly beside snowman with crisp breathing space, 100% inside 390x844 margin!
-    const slX = padAnchor[0] - 0.24; // ~3.64
-    const slZ = padAnchor[2] + 0.02; // ~-16.03
-    const slY = sampleAnchoredSnowY(slX, slZ, padAnchor, calibration) - 0.05;
+    const slX = padAnchor[0] - 0.24 * padScale;
+    const slZ = padAnchor[2] + 0.02 * padScale;
+    const slY = sampleAnchoredSnowY(slX, slZ, padAnchor, calibration) - 0.05 * padScale;
 
-    // 3. Tree Base Gift Cluster: generous festive pile (+26.7% vs baseline), planted deeply into snow under 40K tree, clear of bench & path
-    const gfX = treeX + 0.05; // ~-1.965
-    const gfZ = treeZ + 0.92; // ~-17.83
-    const gfY = sampleWorldClearingY(gfX, gfZ, calibration) - 0.095;
+    // 3. Tree Base Gift Cluster (Particle rollback mode only)
+    const gfX = treeX + 0.05 * treeDepthScale;
+    const gfZ = treeZ + 0.92 * treeDepthScale;
+    const gfY = sampleWorldClearingY(gfX, gfZ, calibration) - 0.095 * treeDepthScale;
 
     return {
       snowman: {
@@ -1418,16 +1432,16 @@ function buildOutdoorV3LayeredSpecs(
         aspect: 0.7581,
         bottomMarginFrac: 0.0341,
         worldPos: [smX, smY, smZ],
-        heightMeters: 1.68,
+        heightMeters: Number((1.68 * padScale).toFixed(3)),
         baseYaw: -0.14,
         semiBillboard: 0.30,
         renderOrder: 5,
         shadow: {
           shape: 'round',
-          radiusX: 0.54,
-          radiusZ: 0.38,
+          radiusX: Number((0.54 * padScale).toFixed(3)),
+          radiusZ: Number((0.38 * padScale).toFixed(3)),
           opacity: 0.58,
-          offsetXZ: [0.05, -0.02],
+          offsetXZ: [0.05 * padScale, -0.02 * padScale],
         },
         grading: {
           exposure: 0.90,
@@ -1449,17 +1463,17 @@ function buildOutdoorV3LayeredSpecs(
         aspect: 1.6809,
         bottomMarginFrac: 0.0331,
         worldPos: [slX, slY, slZ],
-        heightMeters: 0.82,
+        heightMeters: Number((0.82 * padScale).toFixed(3)),
         baseYaw: -0.18,
         semiBillboard: 0.24,
         renderOrder: 5,
         shadow: {
           shape: 'sled',
-          radiusX: 0.72,
-          radiusZ: 0.38,
+          radiusX: Number((0.72 * padScale).toFixed(3)),
+          radiusZ: Number((0.38 * padScale).toFixed(3)),
           opacity: 0.62,
           yaw: 0.22,
-          offsetXZ: [0.01, -0.04],
+          offsetXZ: [0.01 * padScale, -0.04 * padScale],
         },
         grading: {
           exposure: 0.88,
@@ -1480,10 +1494,10 @@ function buildOutdoorV3LayeredSpecs(
         fusionMaskUrl: './scenes/outdoor_v3/props/gift_cluster_fusion_mask.png',
         bakedGroundShadow: {
           url: './scenes/outdoor_v3/props/gift_cluster_ground_shadow_mobile.png',
-          offsetXZ: [-0.2282, -0.9429],
-          radiusX: 1.9501,
-          radiusZ: 2.0361,
-          yLift: 0.106,
+          offsetXZ: [-0.2282 * treeDepthScale, -0.9429 * treeDepthScale],
+          radiusX: 1.9501 * treeDepthScale,
+          radiusZ: 2.0361 * treeDepthScale,
+          yLift: 0.106 * treeDepthScale,
           creaseOpacity: 0.88,
           castOpacity: 0.55,
           snowRidgeOpacity: 0.08,
@@ -1491,16 +1505,16 @@ function buildOutdoorV3LayeredSpecs(
         aspect: 2.3747,
         bottomMarginFrac: 0.043,
         worldPos: [gfX, gfY, gfZ],
-        heightMeters: 1.14,
+        heightMeters: Number((1.14 * treeDepthScale).toFixed(3)),
         baseYaw: 0.08,
         semiBillboard: 0.22,
         renderOrder: 6, // Renders strictly after SnowContactGlowProxy (4-5) & behind front stardust sparks/ribbons/snow (7)!
         shadow: {
           shape: 'cluster',
-          radiusX: 1.08,
-          radiusZ: 0.48,
+          radiusX: 1.08 * treeDepthScale,
+          radiusZ: 0.48 * treeDepthScale,
           opacity: 0.52,
-          offsetXZ: [0.0, -0.06],
+          offsetXZ: [0.0, -0.06 * treeDepthScale],
           warmRim: 0.72,
         },
         grading: {
@@ -1523,19 +1537,19 @@ function buildOutdoorV3LayeredSpecs(
 
   // --- DESKTOP 16:9 (1440x810 / 1280x720) ---
   // 1. Snowman: right courtyard pad in front of cabin corner, clear of Merry Christmas sign & steps
-  const smX = padAnchor[0] - 0.68; // ~4.36
-  const smZ = padAnchor[2] + 0.16; // ~-12.23
-  const smY = sampleAnchoredSnowY(smX, smZ, padAnchor, calibration) - 0.045;
+  const smX = padAnchor[0] - 0.68 * padScale;
+  const smZ = padAnchor[2] + 0.16 * padScale;
+  const smY = sampleAnchoredSnowY(smX, smZ, padAnchor, calibration) - 0.045 * padScale;
 
   // 2. Sled with Gifts: snuggled warmly beside snowman with crisp breathing gap, cleanly clear of foreground pine
-  const slX = padAnchor[0] + 0.36; // ~5.40
-  const slZ = padAnchor[2] + 0.46; // ~-11.93
-  const slY = sampleAnchoredSnowY(slX, slZ, padAnchor, calibration) - 0.045;
+  const slX = padAnchor[0] + 0.36 * padScale;
+  const slZ = padAnchor[2] + 0.46 * padScale;
+  const slY = sampleAnchoredSnowY(slX, slZ, padAnchor, calibration) - 0.045 * padScale;
 
-  // 3. Tree Base Gift Cluster: generous festive pile (+30% vs v1), planted deeply into snow under 40K tree, clear of bench & path
-  const gfX = treeX + 0.02; // ~-2.32
-  const gfZ = treeZ + 0.82; // ~-12.94
-  const gfY = sampleWorldClearingY(gfX, gfZ, calibration) - 0.085;
+  // 3. Tree Base Gift Cluster (Particle rollback mode only)
+  const gfX = treeX + 0.02 * treeDepthScale;
+  const gfZ = treeZ + 0.82 * treeDepthScale;
+  const gfY = sampleWorldClearingY(gfX, gfZ, calibration) - 0.085 * treeDepthScale;
 
   return {
     snowman: {
@@ -1545,16 +1559,16 @@ function buildOutdoorV3LayeredSpecs(
       aspect: 0.7581,
       bottomMarginFrac: 0.0341,
       worldPos: [smX, smY, smZ],
-      heightMeters: 1.52,
+      heightMeters: Number((1.52 * padScale).toFixed(3)),
       baseYaw: -0.22,
       semiBillboard: 0.28,
       renderOrder: 5,
       shadow: {
         shape: 'round',
-        radiusX: 0.50,
-        radiusZ: 0.35,
+        radiusX: Number((0.50 * padScale).toFixed(3)),
+        radiusZ: Number((0.35 * padScale).toFixed(3)),
         opacity: 0.58,
-        offsetXZ: [0.05, -0.02],
+        offsetXZ: [0.05 * padScale, -0.02 * padScale],
       },
       grading: {
         exposure: 0.90,
@@ -1576,17 +1590,17 @@ function buildOutdoorV3LayeredSpecs(
       aspect: 1.6809,
       bottomMarginFrac: 0.0331,
       worldPos: [slX, slY, slZ],
-      heightMeters: 0.84,
+      heightMeters: Number((0.84 * padScale).toFixed(3)),
       baseYaw: -0.24,
       semiBillboard: 0.22,
       renderOrder: 5,
       shadow: {
         shape: 'sled',
-        radiusX: 0.74,
-        radiusZ: 0.37,
+        radiusX: Number((0.74 * padScale).toFixed(3)),
+        radiusZ: Number((0.37 * padScale).toFixed(3)),
         opacity: 0.62,
         yaw: 0.24,
-        offsetXZ: [0.01, -0.05],
+        offsetXZ: [0.01 * padScale, -0.05 * padScale],
       },
       grading: {
         exposure: 0.88,
@@ -1607,10 +1621,10 @@ function buildOutdoorV3LayeredSpecs(
       fusionMaskUrl: './scenes/outdoor_v3/props/gift_cluster_fusion_mask.png',
       bakedGroundShadow: {
         url: './scenes/outdoor_v3/props/gift_cluster_ground_shadow_desktop.png',
-        offsetXZ: [-0.3078, -0.7263],
-        radiusX: 1.9477,
-        radiusZ: 1.7232,
-        yLift: 0.096,
+        offsetXZ: [-0.3078 * treeDepthScale, -0.7263 * treeDepthScale],
+        radiusX: 1.9477 * treeDepthScale,
+        radiusZ: 1.7232 * treeDepthScale,
+        yLift: 0.096 * treeDepthScale,
         creaseOpacity: 0.90,
         castOpacity: 0.56,
         snowRidgeOpacity: 0.08,
@@ -1618,16 +1632,16 @@ function buildOutdoorV3LayeredSpecs(
       aspect: 2.3747,
       bottomMarginFrac: 0.043,
       worldPos: [gfX, gfY, gfZ],
-      heightMeters: 1.12,
+      heightMeters: Number((1.12 * treeDepthScale).toFixed(3)),
       baseYaw: 0.09,
       semiBillboard: 0.20,
       renderOrder: 6,
       shadow: {
         shape: 'cluster',
-        radiusX: 1.06,
-        radiusZ: 0.46,
+        radiusX: 1.06 * treeDepthScale,
+        radiusZ: 0.46 * treeDepthScale,
         opacity: 0.52,
-        offsetXZ: [0.0, -0.06],
+        offsetXZ: [0.0, -0.06 * treeDepthScale],
         warmRim: 0.72,
       },
       grading: {
@@ -1654,6 +1668,7 @@ function buildOutdoorV3LayeredSpecs(
 
 export interface OutdoorV3LayeredPropsProps {
   variant: 'desktop' | 'mobile';
+  masterRev?: OutdoorMasterRevision;
   calibration: OutdoorV2TreeCalibration;
   bloomChoreoRef: MutableRefObject<OutdoorBloomChoreographyState>;
   propFlags: OutdoorV3PropFlags;
@@ -1671,6 +1686,7 @@ export interface OutdoorV3LayeredPropsProps {
 
 export function OutdoorV3LayeredProps({
   variant,
+  masterRev = 'v5_1',
   calibration,
   bloomChoreoRef,
   propFlags,
@@ -1682,8 +1698,8 @@ export function OutdoorV3LayeredProps({
   propBusRef,
 }: OutdoorV3LayeredPropsProps) {
   const specs = useMemo(
-    () => buildOutdoorV3LayeredSpecs(variant, calibration),
-    [variant, calibration]
+    () => buildOutdoorV3LayeredSpecs(variant, calibration, masterRev),
+    [variant, calibration, masterRev]
   );
 
   const soundEnabledRef = useRef(soundEnabled);
@@ -1782,7 +1798,9 @@ export function OutdoorV3LayeredProps({
   return (
     <group name="OutdoorV3LayeredPngPropsAssembly">
       {/* SHARP 3D Foreground Depth Occluder so Merry Christmas sign, lanterns & pine sapling occlude midground PNGs */}
-      {enableFgDepthOccluder && anyVisible && <OutdoorV3SharpFgOccluder variant={variant} />}
+      {enableFgDepthOccluder && anyVisible && (
+        <OutdoorV3SharpFgOccluder variant={variant} masterRev={masterRev} />
+      )}
 
       {propFlags.snowman && (
         <>

@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { dyno, type GsplatModifier } from '@sparkjsdev/spark';
+import type { OutdoorMasterRevision } from './outdoorV2Shared';
 
 export type OutdoorVariant = 'desktop' | 'mobile';
 
@@ -211,6 +212,110 @@ export const OUTDOOR_V5_PROFILES: Record<OutdoorVariant, OutdoorLivingProfile> =
     skyMaxScreenV: 0.48,
   },
 };
+
+/**
+ * Exact 3DGS living interaction profiles measured directly from `outdoor_v5_1_{desktop,mobile}_sharp_opt.ply`
+ * (unbroken snow courtyard + solid right cabin wall; strictly avoids right-lantern/sign cross-bleed).
+ */
+export const OUTDOOR_V5_1_PROFILES: Record<OutdoorVariant, OutdoorLivingProfile> = {
+  desktop: {
+    lanternLeft: {
+      cageCenter: [-2.349, -1.698, -6.054],
+      cageRadii: [0.22, 0.28, 0.40],
+      snowCenter: [-2.29, -1.85, -5.94],
+      snowRadii: [0.95, 0.24, 0.96],
+      hitCenter: [-2.35, -1.70, -6.05],
+      hitSize: [0.58, 0.72, 0.58],
+      labelPos: [-2.35, -1.34, -6.05],
+      uvCenter: [0.1895, 0.8924],
+      uvCageR: [0.025, 0.055],
+      uvSnowR: [0.092, 0.055],
+    },
+    lanternRight: {
+      cageCenter: [1.889, -1.72, -5.978],
+      cageRadii: [0.24, 0.28, 0.48],
+      snowCenter: [1.86, -1.87, -5.92],
+      snowRadii: [0.94, 0.24, 0.94],
+      hitCenter: [1.89, -1.72, -5.98],
+      hitSize: [0.60, 0.72, 0.60],
+      labelPos: [1.89, -1.36, -5.98],
+      uvCenter: [0.75, 0.9028],
+      uvCageR: [0.026, 0.055],
+      uvSnowR: [0.095, 0.055],
+    },
+    sign: {
+      // Strictly separated in Z (z <= -6.14) from right foreground lantern (z ~ -5.98)
+      bounds: [1.31, 1.98, -1.96, -0.94, -6.90, -6.14],
+      basePivot: [1.62, -1.92, -6.44],
+      wreathPivot: [1.62, -1.30, -6.38],
+      wreathSplitY: -1.29,
+      snowCapPos: [1.65, -0.99, -6.48],
+      snowCapWidth: 0.45,
+      hitCenter: [1.64, -1.43, -6.44],
+      hitSize: [0.76, 1.02, 0.64],
+      labelPos: [1.64, -0.88, -6.44],
+    },
+    bench: {
+      hitCenter: [-4.72, -1.64, -10.66],
+      hitSize: [1.62, 1.04, 1.60],
+      labelPos: [-4.64, -1.10, -10.56],
+      uvRect: [0.088, 0.635, 0.212, 0.790],
+    },
+    skyMaxScreenV: 0.46,
+  },
+  mobile: {
+    lanternLeft: {
+      cageCenter: [-0.913, -2.591, -5.542],
+      cageRadii: [0.22, 0.29, 0.42],
+      snowCenter: [-0.89, -2.76, -5.38],
+      snowRadii: [0.72, 0.25, 0.86],
+      hitCenter: [-0.91, -2.60, -5.54],
+      hitSize: [0.60, 0.76, 0.60],
+      labelPos: [-0.91, -2.24, -5.54],
+      uvCenter: [0.2622, 0.873],
+      uvCageR: [0.048, 0.042],
+      uvSnowR: [0.135, 0.048],
+    },
+    lanternRight: {
+      cageCenter: [1.388, -2.663, -5.946],
+      cageRadii: [0.24, 0.28, 0.48],
+      snowCenter: [1.30, -2.77, -5.62],
+      snowRadii: [0.74, 0.25, 0.88],
+      hitCenter: [1.39, -2.67, -5.95],
+      hitSize: [0.64, 0.76, 0.64],
+      labelPos: [1.39, -2.30, -5.95],
+      uvCenter: [0.8264, 0.8545],
+      uvCageR: [0.048, 0.042],
+      uvSnowR: [0.135, 0.048],
+    },
+    sign: {
+      // Strictly separated in Z (z <= -6.22) from right foreground lantern (z ~ -5.95)
+      bounds: [0.73, 1.46, -2.96, -1.76, -6.96, -6.22],
+      basePivot: [1.08, -2.92, -6.56],
+      wreathPivot: [1.08, -2.20, -6.54],
+      wreathSplitY: -2.19,
+      snowCapPos: [1.10, -1.82, -6.58],
+      snowCapWidth: 0.52,
+      hitCenter: [1.10, -2.34, -6.56],
+      hitSize: [0.84, 1.20, 0.74],
+      labelPos: [1.10, -1.70, -6.56],
+    },
+    bench: {
+      hitCenter: [-2.42, -2.90, -10.13],
+      hitSize: [1.62, 1.10, 1.62],
+      labelPos: [-2.36, -2.32, -10.08],
+      uvRect: [0.048, 0.665, 0.295, 0.785],
+    },
+    skyMaxScreenV: 0.48,
+  },
+};
+
+export function getOutdoorLivingProfile(
+  variant: OutdoorVariant,
+  masterRev: OutdoorMasterRevision = 'v5_1'
+): OutdoorLivingProfile {
+  return masterRev === 'v5_1' ? OUTDOOR_V5_1_PROFILES[variant] : OUTDOOR_V5_PROFILES[variant];
+}
 
 // ============================================================================
 // 2. Whisper-Soft Synthesized Outdoor Acoustic Cues (Web Audio API)
@@ -538,9 +643,10 @@ export interface OutdoorGaussianLivingController {
 }
 
 export function createOutdoorGaussianLivingController(
-  variant: OutdoorVariant
+  variant: OutdoorVariant,
+  masterRev: OutdoorMasterRevision = 'v5_1'
 ): OutdoorGaussianLivingController {
-  const profile = OUTDOOR_V5_PROFILES[variant];
+  const profile = getOutdoorLivingProfile(variant, masterRev);
   const lanternVec = new THREE.Vector4(0, 0, 0, 0); // (leftDim, rightDim, leftFlare, rightFlare)
   const signVec = new THREE.Vector4(0, 0, 0, 0); // (boardRollRad, wreathSwingRad, ribbonFlutter, activeEnergy)
 

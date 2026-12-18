@@ -102,10 +102,10 @@ function detectOutdoorEngineMode(): OutdoorEngineMode {
   if (engine === 'v2-gaussian' || engine === 'v2' || engine === 'v2-legacy') {
     return 'v2-gaussian';
   }
-  if (engine === 'v3-2.5d' || engine === '2.5d') {
+  if (engine === 'v3-2.5d' || engine === '2.5d' || engine === 'v5.0-2.5d' || engine === 'v3-legacy-2.5d') {
     return 'v3-2.5d';
   }
-  if (engine === 'v3-gaussian' || engine === 'v3' || engine === 'gaussian') {
+  if (engine === 'v3-gaussian' || engine === 'v3' || engine === 'gaussian' || engine === 'v5.0-gaussian' || engine === 'v3-legacy') {
     return 'v3-gaussian';
   }
   // Default: Outdoor V3 Apple SHARP 3DGS on both desktop (landscape) & mobile (portrait); fall back to 2.5D on ?lite

@@ -20,6 +20,43 @@ import {
 
 export type OutdoorEdition = 'v3' | 'v2';
 
+/**
+ * Outdoor V3+ scene master plate revision:
+ * - `'v5_1'` (Default): Finalized unbroken snow courtyard + solid right cabin wall (no side windows)
+ * - `'v5_0'` (Rollback): Preserved Outdoor V3/V5.0 stone-path courtyard & windowed right cabin wall
+ */
+export type OutdoorMasterRevision = 'v5_1' | 'v5_0';
+
+export function resolveInitialOutdoorMasterRev(): OutdoorMasterRevision {
+  if (typeof window === 'undefined') return 'v5_1';
+  const params = new URLSearchParams(window.location.search);
+  const raw = (params.get('outdoorMaster') || params.get('outdoorRev') || '').toLowerCase();
+  const engine = (params.get('outdoorEngine') || '').toLowerCase();
+  if (
+    raw === 'v5_0' ||
+    raw === 'v5.0' ||
+    raw === 'v3' ||
+    raw === 'v3-legacy' ||
+    raw === 'legacy' ||
+    raw === 'stone-path' ||
+    engine === 'v5.0-gaussian' ||
+    engine === 'v5.0-2.5d' ||
+    engine === 'v3-legacy' ||
+    engine === 'v3-legacy-2.5d'
+  ) {
+    return 'v5_0';
+  }
+  return 'v5_1';
+}
+
+export function getOutdoorAssetFolder(
+  edition: OutdoorEdition,
+  masterRev: OutdoorMasterRevision = 'v5_1'
+): 'outdoor_v5_1' | 'outdoor_v3' | 'outdoor_v2' {
+  if (edition === 'v2') return 'outdoor_v2';
+  return masterRev === 'v5_1' ? 'outdoor_v5_1' : 'outdoor_v3';
+}
+
 export interface OutdoorV2TreeCalibration {
   /** Metric 3D position of the tree assembly center in SHARP/Three.js camera space */
   treeCenter: [number, number, number];
@@ -123,11 +160,54 @@ export const OUTDOOR_V3_CALIBRATION: Record<'desktop' | 'mobile', OutdoorV2TreeC
   },
 };
 
+/**
+ * Exact metric calibrations computed directly from Apple SHARP `outdoor_v5_1_{desktop,mobile}_meta.json`
+ * (Unbroken snow courtyard + solid right cabin wall; `clearingPlane` RMSE 1.42cm Desktop / 3.50cm Mobile).
+ */
+export const OUTDOOR_V5_1_CALIBRATION: Record<'desktop' | 'mobile', OutdoorV2TreeCalibration> = {
+  desktop: {
+    // Ray (u=0.365, v=0.722) hits V5.1 SHARP clearingPlane at (-2.2083, -2.0427, -13.0135);
+    // scale=0.3896 preserves exact 1:1 visual Hybrid spruce proportions & grounding on new snow slope!
+    treeCenter: [-2.208, 0.511, -13.014],
+    treeScale: 0.3896,
+    groundY: -2.043,
+    groundNormal: [0.0048, 0.9997, -0.0253],
+    groundPlane: { a: -0.00476, b: 0.02536, c: -1.7232 },
+    glowRadius: 4.3,
+    snowZRange: [-3.4, -25.0],
+    snowHalfX: 10.8,
+    snowYRange: [-2.5, 6.0],
+    galaxyCenterX: 2.05,
+    galaxyCenterYOff: 2.05,
+    snowWarmGlowBoost: 0.24,
+    lowerVolumeBoost: 1.0,
+  },
+  mobile: {
+    // Ray (u=0.348, v=0.660) hits V5.1 SHARP clearingPlane at (-1.8597, -3.4802, -17.3039);
+    // scale=0.4291 preserves exact 1:1 visual Hybrid spruce proportions & grounding on mobile portrait!
+    treeCenter: [-1.86, -0.584, -17.304],
+    treeScale: 0.4291,
+    groundY: -3.48,
+    groundNormal: [0.0319, 0.9981, -0.0531],
+    groundPlane: { a: -0.03197, b: 0.05325, c: -2.6182 },
+    glowRadius: 4.52,
+    snowZRange: [-3.4, -28.0],
+    snowHalfX: 8.2,
+    snowYRange: [-3.9, 8.4],
+    galaxyCenterX: 2.25,
+    galaxyCenterYOff: 5.45,
+    snowWarmGlowBoost: 0.24,
+    lowerVolumeBoost: 1.0,
+  },
+};
+
 export function getOutdoorCalibration(
   edition: OutdoorEdition,
-  variant: 'desktop' | 'mobile'
+  variant: 'desktop' | 'mobile',
+  masterRev: OutdoorMasterRevision = 'v5_1'
 ): OutdoorV2TreeCalibration {
-  return edition === 'v2' ? OUTDOOR_V2_CALIBRATION[variant] : OUTDOOR_V3_CALIBRATION[variant];
+  if (edition === 'v2') return OUTDOOR_V2_CALIBRATION[variant];
+  return masterRev === 'v5_1' ? OUTDOOR_V5_1_CALIBRATION[variant] : OUTDOOR_V3_CALIBRATION[variant];
 }
 
 /**
@@ -176,6 +256,46 @@ export const OUTDOOR_V3_RESERVED_ANCHORS: Record<'desktop' | 'mobile', OutdoorV3
     { id: 'portal-cabin-entrance', layer: 'portal-trigger', pos3: [3.06, -4.29, -27.8], uvRect: [0.58, 0.525, 0.74, 0.64], depthPolicy: 'depth-tested' },
   ],
 };
+
+export const OUTDOOR_V5_1_RESERVED_ANCHORS: Record<'desktop' | 'mobile', OutdoorV3SpatialAnchor[]> = {
+  desktop: [
+    { id: 'sky-aurora', layer: 'sky-dynamic', pos3: [8.76, 14.91, -55.37], uvRect: [0.45, 0.06, 0.82, 0.26], depthPolicy: 'sky-backdrop' },
+    { id: 'sky-meteors', layer: 'sky-dynamic', pos3: [-3.0, 15.68, -52.62], uvRect: [0.28, 0.02, 0.68, 0.2], depthPolicy: 'sky-backdrop' },
+    { id: 'chimney-smoke', layer: 'atmosphere-dynamic', pos3: [4.596, 3.349, -22.987], uvRect: [0.64, 0.25, 0.678, 0.33], depthPolicy: 'behind-foreground-boughs' },
+    { id: 'cabin-eaves-lights', layer: 'light-accent', pos3: [4.42, 0.26, -19.05], uvRect: [0.55, 0.455, 0.8, 0.51], depthPolicy: 'depth-tested' },
+    { id: 'fg-bough-lights-left', layer: 'light-accent', pos3: [-3.42, 2.34, -7.65], uvRect: [0.0, 0.0, 0.27, 0.3], depthPolicy: 'depth-tested' },
+    { id: 'fg-bough-lights-right', layer: 'light-accent', pos3: [3.0, 1.87, -6.28], uvRect: [0.67, 0.0, 1.0, 0.27], depthPolicy: 'depth-tested' },
+    { id: 'lantern-left-kerosene', layer: 'light-accent', pos3: [-2.366, -1.715, -6.07], uvRect: [0.165, 0.805, 0.212, 0.945], depthPolicy: 'depth-tested' },
+    { id: 'lantern-right-kerosene', layer: 'light-accent', pos3: [1.898, -1.732, -5.989], uvRect: [0.73, 0.815, 0.775, 0.955], depthPolicy: 'depth-tested' },
+    { id: 'cabin-windows-warm', layer: 'light-accent', pos3: [5.18, 0.15, -19.47], uvRect: [0.62, 0.33, 0.78, 0.58], depthPolicy: 'depth-tested' },
+    { id: 'prop-snowman-sled', layer: 'standalone-prop', pos3: [4.785, -1.959, -11.762], uvRect: [0.76, 0.67, 0.89, 0.77], depthPolicy: 'depth-tested' },
+    { id: 'prop-merry-sign', layer: 'standalone-prop', pos3: [1.62, -1.469, -6.45], uvRect: [0.658, 0.695, 0.742, 0.925], depthPolicy: 'depth-tested' },
+    { id: 'portal-cabin-entrance', layer: 'portal-trigger', pos3: [3.666, -2.005, -18.21], uvRect: [0.6, 0.5, 0.72, 0.685], depthPolicy: 'depth-tested' },
+  ],
+  mobile: [
+    { id: 'sky-aurora', layer: 'sky-dynamic', pos3: [11.61, 39.8, -143.25], uvRect: [0.36, 0.15, 0.9, 0.36], depthPolicy: 'sky-backdrop' },
+    { id: 'sky-meteors', layer: 'sky-dynamic', pos3: [-0.69, 25.53, -58.05], uvRect: [0.18, 0.08, 0.82, 0.28], depthPolicy: 'sky-backdrop' },
+    { id: 'chimney-smoke', layer: 'atmosphere-dynamic', pos3: [3.856, 3.043, -31.066], uvRect: [0.645, 0.395, 0.705, 0.445], depthPolicy: 'behind-foreground-boughs' },
+    { id: 'cabin-eaves-lights', layer: 'light-accent', pos3: [3.74, -0.68, -25.4], uvRect: [0.51, 0.5, 0.88, 0.545], depthPolicy: 'depth-tested' },
+    { id: 'fg-bough-lights-left', layer: 'light-accent', pos3: [-1.22, 3.22, -5.6], uvRect: [0.0, 0.0, 0.44, 0.28], depthPolicy: 'depth-tested' },
+    { id: 'fg-bough-lights-right', layer: 'light-accent', pos3: [1.58, 3.4, -6.18], uvRect: [0.55, 0.0, 1.0, 0.19], depthPolicy: 'depth-tested' },
+    { id: 'lantern-left-kerosene', layer: 'light-accent', pos3: [-0.927, -2.625, -5.546], uvRect: [0.22, 0.81, 0.305, 0.91], depthPolicy: 'depth-tested' },
+    { id: 'lantern-right-kerosene', layer: 'light-accent', pos3: [1.388, -2.674, -5.964], uvRect: [0.79, 0.795, 0.87, 0.89], depthPolicy: 'depth-tested' },
+    { id: 'cabin-windows-warm', layer: 'light-accent', pos3: [4.66, -0.78, -25.25], uvRect: [0.615, 0.44, 0.865, 0.58], depthPolicy: 'depth-tested' },
+    { id: 'prop-snowman-sled', layer: 'standalone-prop', pos3: [3.59, -3.295, -14.752], uvRect: [0.75, 0.63, 0.94, 0.705], depthPolicy: 'depth-tested' },
+    { id: 'prop-merry-sign', layer: 'standalone-prop', pos3: [1.08, -2.368, -6.594], uvRect: [0.655, 0.7, 0.81, 0.855], depthPolicy: 'depth-tested' },
+    { id: 'portal-cabin-entrance', layer: 'portal-trigger', pos3: [2.722, -3.817, -24.744], uvRect: [0.58, 0.525, 0.74, 0.64], depthPolicy: 'depth-tested' },
+  ],
+};
+
+export function getOutdoorReservedAnchors(
+  variant: 'desktop' | 'mobile',
+  masterRev: OutdoorMasterRevision = 'v5_1'
+): OutdoorV3SpatialAnchor[] {
+  return masterRev === 'v5_1'
+    ? OUTDOOR_V5_1_RESERVED_ANCHORS[variant]
+    : OUTDOOR_V3_RESERVED_ANCHORS[variant];
+}
 
 export function computeCoverFovDeg(
   nativeFovYDeg: number,
