@@ -61,18 +61,18 @@ export function resolveInitialPropMode(): OutdoorV3PropMode {
 }
 
 /**
- * Resolve Outdoor V4 experimental tree mode:
- * - Default remains 'particle' (V6-B 40K pure particle tree) until visual acceptance approves switching default!
- * - '?treeMode=image'  : Standalone snow-dusted spruce tree control
- * - '?treeMode=hybrid' : Real 3D-shell spruce + depth-occluded bulbs, golden spiral ribbon, star & V6-B synergy
+ * Resolve Outdoor V4/V5 tree mode:
+ * - Official default is now 'hybrid' (refined V4.1 3D-shell spruce + embedded bulbs, magic ribbon, 5-pt star & snow grounding)
+ * - '?treeMode=particle' : Complete V6-B 40K pure particle tree + gift cluster rollback
+ * - '?treeMode=image'    : Standalone unlit spruce control
  */
 export function resolveInitialTreeMode(): OutdoorV4TreeMode {
-  if (typeof window === 'undefined') return 'particle';
+  if (typeof window === 'undefined') return 'hybrid';
   const params = new URLSearchParams(window.location.search);
   const m = params.get('treeMode')?.toLowerCase();
-  if (m === 'hybrid' || m === 'mixed') return 'hybrid';
+  if (m === 'particle' || m === 'stardust' || m === 'v6') return 'particle';
   if (m === 'image' || m === 'spruce' || m === 'solid') return 'image';
-  return 'particle';
+  return 'hybrid';
 }
 
 export function resolveInitialV3Phase(): 1 | 2 | 3 {

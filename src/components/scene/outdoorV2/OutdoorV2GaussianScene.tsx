@@ -35,10 +35,22 @@ import {
   resolveInitialEnvFlags,
   resolveInitialEnvParams,
   resolveShowEnvDebugPanel,
+  type OutdoorUserMeteorRequest,
   type OutdoorV3EnvEffectKey,
   type OutdoorV3EnvFlags,
   type OutdoorV3EnvParams,
 } from './OutdoorV3Environment';
+import {
+  OUTDOOR_LIVING_META,
+  OUTDOOR_V5_PROFILES,
+  createOutdoorGaussianLivingController,
+  playOutdoorAcousticCue,
+  type OutdoorGaussianLivingController,
+  type OutdoorLanternRuntimeState,
+  type OutdoorLivingTargetId,
+  type OutdoorLivingTriggerId,
+} from './outdoorV5Living';
+import OutdoorV5LivingEffects from './OutdoorV5LivingEffects';
 import {
   DEFAULT_OUTDOOR_V3_PROP_FLAGS,
   resolveInitialPropFlags,
@@ -71,6 +83,9 @@ interface OutdoorV2GaussianSceneProps {
   onTriggerSkyBurst: (nx: number, ny: number) => void;
   onFallbackTo25D?: () => void;
   onGiftOpen?: (event: OutdoorV3GiftOpenEvent) => void;
+  soundEnabled?: boolean;
+  benchMode?: boolean;
+  onBenchModeChange?: (active: boolean) => void;
   isLite: boolean;
   edition?: OutdoorEdition;
 }
@@ -131,7 +146,7 @@ const DEFAULT_OUTDOOR_META: Record<
   },
 };
 
-export type OutdoorV2ViewPreset = 'hero' | 'left' | 'right' | 'zoom' | 'cabin';
+export type OutdoorV2ViewPreset = 'hero' | 'left' | 'right' | 'zoom' | 'cabin' | 'bench';
 
 interface CameraOffsetPose {
   pos: [number, number, number];
@@ -149,6 +164,8 @@ const V3_DESKTOP_VIEW_POSES: Record<OutdoorV2ViewPreset, CameraOffsetPose> = {
   zoom: { pos: [-0.52, -0.2, -2.15], lookOffset: [-1.1, -0.12, 0], overscan: 1.08 },
   // Rightward look-in inspecting the Vintage Noel cabin porch steps, windows & attic dormer
   cabin: { pos: [0.62, 0.14, -1.85], lookOffset: [2.65, -0.04, 0], overscan: 1.1 },
+  // Outdoor V5.0 Quiet Bench Viewing: seated beside left bench gazing serenely across Hybrid spruce, snowfall & warm cabin
+  bench: { pos: [-0.58, -0.16, -1.78], lookOffset: [-0.52, 0.28, 0], overscan: 1.07 },
 };
 
 const V3_MOBILE_VIEW_POSES: Record<OutdoorV2ViewPreset, CameraOffsetPose> = {
@@ -157,6 +174,7 @@ const V3_MOBILE_VIEW_POSES: Record<OutdoorV2ViewPreset, CameraOffsetPose> = {
   right: { pos: [0.46, 0.08, -0.1], lookOffset: [-0.18, -0.04, 0], overscan: 1.1 },
   zoom: { pos: [-0.36, -0.16, -1.75], lookOffset: [-0.65, -0.12, 0], overscan: 1.08 },
   cabin: { pos: [0.44, 0.12, -1.55], lookOffset: [1.85, -0.04, 0], overscan: 1.1 },
+  bench: { pos: [-0.36, -0.18, -1.44], lookOffset: [-0.28, 0.18, 0], overscan: 1.07 },
 };
 
 const V2_DESKTOP_VIEW_POSES: Record<OutdoorV2ViewPreset, CameraOffsetPose> = {
@@ -169,6 +187,7 @@ const V2_DESKTOP_VIEW_POSES: Record<OutdoorV2ViewPreset, CameraOffsetPose> = {
   zoom: { pos: [0, -0.2, -2.5], lookOffset: [0, -0.08, 0], overscan: 1.06 },
   // Rightward look-in inspecting cabin windows, chimney smoke & lantern fence fidelity
   cabin: { pos: [0.76, 0.16, -2.2], lookOffset: [3.2, 0.05, 0], overscan: 1.10 },
+  bench: { pos: [-0.62, -0.22, -1.75], lookOffset: [-0.35, 0.2, 0], overscan: 1.07 },
 };
 
 const V2_MOBILE_VIEW_POSES: Record<OutdoorV2ViewPreset, CameraOffsetPose> = {
@@ -177,6 +196,7 @@ const V2_MOBILE_VIEW_POSES: Record<OutdoorV2ViewPreset, CameraOffsetPose> = {
   right: { pos: [0.56, 0.10, -0.12], lookOffset: [-0.18, -0.04, 0], overscan: 1.10 },
   zoom: { pos: [0, -0.16, -1.95], lookOffset: [0, -0.1, 0], overscan: 1.05 },
   cabin: { pos: [0.52, 0.15, -1.7], lookOffset: [1.85, 0.15, 0], overscan: 1.09 },
+  bench: { pos: [-0.36, -0.18, -1.44], lookOffset: [-0.22, 0.16, 0], overscan: 1.06 },
 };
 
 async function fetchBinaryWithProgress(
@@ -245,6 +265,14 @@ interface SparkGaussianStageProps {
   onSetPropFlags: (patch: Partial<OutdoorV3PropFlags>) => void;
   onSetPropSolo: (key: OutdoorV3PropKey | 'all' | 'none') => void;
   propBusRef: MutableRefObject<OutdoorV3PropTriggerBus | null>;
+  livingCtrl: OutdoorGaussianLivingController;
+  lanternStateRef: MutableRefObject<OutdoorLanternRuntimeState>;
+  signSnowBurstNonceRef: MutableRefObject<number>;
+  benchModeRef: MutableRefObject<boolean>;
+  benchGlideRemainingRef: MutableRefObject<number>;
+  onSetBenchMode: (active: boolean) => void;
+  onTriggerLiving: (id: OutdoorLivingTriggerId, opts?: { nx?: number; ny?: number }) => boolean;
+  getLivingSnapshot: () => Record<string, unknown>;
   dragStateRef: MutableRefObject<{
     yaw: number;
     pitch: number;
@@ -289,11 +317,20 @@ function SparkGaussianStage({
   onSetPropFlags,
   onSetPropSolo,
   propBusRef,
+  livingCtrl,
+  lanternStateRef,
+  signSnowBurstNonceRef,
+  benchModeRef,
+  benchGlideRemainingRef,
+  onSetBenchMode,
+  onTriggerLiving,
+  getLivingSnapshot,
   dragStateRef,
 }: SparkGaussianStageProps) {
   const { gl, scene, camera, size } = useThree();
   const metaRef = useRef<OutdoorGaussianMeta>(DEFAULT_OUTDOOR_META[edition][variant]);
   const sparkRef = useRef<SparkRenderer | null>(null);
+  const splatMeshRef = useRef<SplatMesh | null>(null);
   const sparkSortCountRef = useRef(0);
   const readyRef = useRef(false);
   const loadMetricsRef = useRef<{ fetchMs: number; initMs: number; totalMs: number }>({
@@ -375,10 +412,12 @@ function SparkGaussianStage({
         splatMesh = new SplatMesh({
           fileBytes: spzBytes,
           fileType: SplatFileType.SPZ,
+          worldModifier: edition === 'v3' ? livingCtrl.worldModifier : undefined,
         });
         // Apple SHARP outputs OpenCV coordinates (+X right, +Y down, +Z forward);
         // rotating 180° around X maps cleanly to Three.js (+X right, +Y up, -Z forward)!
         splatMesh.rotation.x = Math.PI;
+        splatMeshRef.current = splatMesh;
         scene.add(splatMesh);
 
         await splatMesh.initialized;
@@ -391,6 +430,12 @@ function SparkGaussianStage({
         };
 
         readyRef.current = true;
+        if (edition === 'v3') {
+          const snap = livingCtrl.getSnapshot();
+          if (!snap.lanternLeftOn || !snap.lanternRightOn) {
+            splatMesh.updateVersion();
+          }
+        }
         onReady(meta);
       } catch (err) {
         if (!disposed && !abortCtrl.signal.aborted) {
@@ -406,6 +451,7 @@ function SparkGaussianStage({
       if (splatMesh) {
         scene.remove(splatMesh);
         splatMesh.dispose();
+        if (splatMeshRef.current === splatMesh) splatMeshRef.current = null;
       }
       scene.remove(spark);
       if (sparkRef.current === spark) sparkRef.current = null;
@@ -477,6 +523,12 @@ function SparkGaussianStage({
         return true;
       },
       getPropTelemetry: () => propBusRef.current?.getTelemetry() ?? null,
+      triggerLiving: (id: OutdoorLivingTriggerId, opts?: { nx?: number; ny?: number }) =>
+        onTriggerLiving(id, opts),
+      setBenchMode: (active: boolean) => {
+        onSetBenchMode(active);
+      },
+      getLivingState: () => getLivingSnapshot(),
       setPreset: (preset: OutdoorV2ViewPreset) => {
         dragStateRef.current.presetOverride = preset;
         dragStateRef.current.yaw = 0;
@@ -584,16 +636,40 @@ function SparkGaussianStage({
     onSetPropFlags,
     onSetPropSolo,
     propBusRef,
+    onSetBenchMode,
+    onTriggerLiving,
+    getLivingSnapshot,
   ]);
 
   useFrame((state, rawDelta) => {
     const dt = Math.min(rawDelta, 0.05);
     const t = state.clock.getElapsedTime();
+
+    // Outdoor V5.0: step native Gaussian lantern dimming & Merry Christmas sign spring (zero idle cost!)
+    if (edition === 'v3') {
+      const ls = livingCtrl.update(dt);
+      lanternStateRef.current.leftOn = ls.lanterns.leftOn;
+      lanternStateRef.current.rightOn = ls.lanterns.rightOn;
+      lanternStateRef.current.leftLevel = ls.lanterns.leftLevel;
+      lanternStateRef.current.rightLevel = ls.lanterns.rightLevel;
+      lanternStateRef.current.leftFlare = ls.lanterns.leftFlare;
+      lanternStateRef.current.rightFlare = ls.lanterns.rightFlare;
+      signSnowBurstNonceRef.current = ls.signSnowBurstNonce;
+      if (ls.splatDirty && splatMeshRef.current && readyRef.current) {
+        splatMeshRef.current.updateVersion();
+      }
+    }
+
+    if (benchGlideRemainingRef.current > 0) {
+      benchGlideRemainingRef.current = Math.max(0, benchGlideRemainingRef.current - dt);
+    }
+
     const meta = metaRef.current;
     const artAspect = meta.inputSize[0] / Math.max(1, meta.inputSize[1]);
     const vpAspect = size.width / Math.max(1, size.height);
 
     const ds = dragStateRef.current;
+    const isBench = benchModeRef.current && !ds.presetOverride;
     const presets =
       edition === 'v3'
         ? variant === 'mobile'
@@ -602,7 +678,7 @@ function SparkGaussianStage({
         : variant === 'mobile'
           ? V2_MOBILE_VIEW_POSES
           : V2_DESKTOP_VIEW_POSES;
-    const pose = presets[ds.presetOverride ?? 'hero'];
+    const pose = presets[ds.presetOverride ?? (isBench ? 'bench' : 'hero')];
 
     // Clamped 3D spatial exploration strictly inside SHARP's artifact-free depth cone
     const maxPanX =
@@ -622,23 +698,35 @@ function SparkGaussianStage({
           ? 0.34
           : 0.44;
     const maxZoomIn = edition === 'v3' ? (variant === 'mobile' ? -1.85 : -2.35) : -2.85;
-    const idleX = ds.presetOverride ? 0 : Math.sin(t * 0.24) * 0.05;
-    const idleY = ds.presetOverride ? 0 : Math.cos(t * 0.19) * 0.028;
+    const idleScale = ds.presetOverride ? 0 : isBench ? 0.48 : 1.0;
+    const idleX = Math.sin(t * 0.24) * 0.05 * idleScale;
+    const idleY = Math.cos(t * 0.19) * 0.028 * idleScale;
     // Restrained spatial camera breath during Bloom Galaxy (strictly inside SHARP depth cone; off during QA presets)
-    const bloomBreath = ds.presetOverride ? 0 : bloomChoreoRef.current.cameraBreath;
+    const bloomBreath = ds.presetOverride || isBench ? 0 : bloomChoreoRef.current.cameraBreath;
+    const ptrScale = isBench ? 0.35 : 1.0;
+    const benchYaw = isBench ? THREE.MathUtils.clamp(ds.yaw, -0.32, 0.32) * 0.35 : ds.yaw;
+    const benchPitch = isBench ? THREE.MathUtils.clamp(ds.pitch, -0.25, 0.25) * 0.32 : ds.pitch;
+    const benchZoom = isBench ? THREE.MathUtils.clamp(ds.zoom, -0.16, 0.22) * 0.38 : ds.zoom;
 
     const tx = THREE.MathUtils.clamp(
-      pose.pos[0] + ds.yaw * maxPanX + ds.pointerX * (variant === 'mobile' ? 0.12 : 0.22) + idleX,
+      pose.pos[0] +
+        benchYaw * maxPanX +
+        ds.pointerX * (variant === 'mobile' ? 0.12 : 0.22) * ptrScale +
+        idleX,
       -maxPanX * 1.05,
       maxPanX * 1.05
     );
     const ty = THREE.MathUtils.clamp(
-      pose.pos[1] + ds.pitch * maxPanY - ds.pointerY * (variant === 'mobile' ? 0.07 : 0.14) + idleY + bloomBreath * 0.04,
+      pose.pos[1] +
+        benchPitch * maxPanY -
+        ds.pointerY * (variant === 'mobile' ? 0.07 : 0.14) * ptrScale +
+        idleY +
+        bloomBreath * 0.04,
       -maxPanY,
       maxPanY * 1.1
     );
     const tz = THREE.MathUtils.clamp(
-      pose.pos[2] - ds.zoom * (edition === 'v3' ? 2.1 : 2.6) + bloomBreath * 0.16,
+      pose.pos[2] - benchZoom * (edition === 'v3' ? 2.1 : 2.6) + bloomBreath * 0.16,
       maxZoomIn,
       0.18
     );
@@ -648,15 +736,20 @@ function SparkGaussianStage({
     // Pivot cleanly around the courtyard clearing depth so orbiting reveals crisp foreground/midground 3D parallax
     const pivotZ = calibration.treeCenter[2];
     tmpTargetLook.set(
-      pose.lookOffset[0] + ds.yaw * 0.42,
-      pose.lookOffset[1] + ds.pitch * 0.32 + bloomBreath * 0.08,
+      pose.lookOffset[0] + benchYaw * 0.42,
+      pose.lookOffset[1] + benchPitch * 0.32 + bloomBreath * 0.08,
       pivotZ + pose.lookOffset[2]
     );
 
-    const baseOverscan = pose.overscan + (Math.abs(ds.yaw) * 0.05 + Math.abs(ds.pitch) * 0.03);
+    const baseOverscan =
+      pose.overscan + (Math.abs(benchYaw) * 0.05 + Math.abs(benchPitch) * 0.03);
     const targetFov = computeCoverFovDeg(meta.fovYDeg, vpAspect, baseOverscan, artAspect);
 
-    const k = ds.presetOverride ? Math.min(1, dt * 8.5) : Math.min(1, dt * 5.2);
+    const k = ds.presetOverride
+      ? Math.min(1, dt * 8.5)
+      : benchGlideRemainingRef.current > 0 || isBench
+        ? Math.min(1, dt * 2.45)
+        : Math.min(1, dt * 5.2);
     camCurPos.current.lerp(tmpTargetPos, k);
     camCurLook.current.lerp(tmpTargetLook, k);
     camCurFov.current += (targetFov - camCurFov.current) * k;
@@ -685,6 +778,9 @@ export function OutdoorV2GaussianScene({
   onTriggerSkyBurst,
   onFallbackTo25D,
   onGiftOpen,
+  soundEnabled = true,
+  benchMode = false,
+  onBenchModeChange,
   isLite,
   edition = 'v3',
 }: OutdoorV2GaussianSceneProps) {
@@ -891,13 +987,200 @@ export function OutdoorV2GaussianScene({
 
   const dprMax = isLite ? 1.15 : isMobileHardware ? 1.3 : 1.5;
 
+  // Outdoor V5.0 Living Interactions state & controllers
+  const soundEnabledRef = useRef(soundEnabled);
+  soundEnabledRef.current = soundEnabled;
+  const prefersReducedMotion = useMemo(
+    () =>
+      typeof window !== 'undefined' &&
+      Boolean(window.matchMedia?.('(prefers-reduced-motion: reduce)').matches),
+    []
+  );
+  const livingCtrl = useMemo(() => createOutdoorGaussianLivingController(variant), [variant]);
+  const lanternStateRef = useRef<OutdoorLanternRuntimeState>({
+    leftOn: true,
+    rightOn: true,
+    leftLevel: 1,
+    rightLevel: 1,
+    leftFlare: 0,
+    rightFlare: 0,
+  });
+  const [lanternStatusUi, setLanternStatusUi] = useState({ leftOn: true, rightOn: true });
+  const signSnowBurstNonceRef = useRef(0);
+  const userMeteorRequestRef = useRef<OutdoorUserMeteorRequest | null>(null);
+  const lastUserMeteorAtRef = useRef(0);
+  const userMeteorCountRef = useRef(0);
+
+  const [hoveredTarget, setHoveredTarget] = useState<OutdoorLivingTargetId | null>(null);
+  const hoveredLabelWorldPosRef = useRef<THREE.Vector3 | null>(null);
+  const hoverOverlayRef = useRef<HTMLDivElement | null>(null);
+
+  const benchModeRef = useRef(benchMode);
+  benchModeRef.current = benchMode;
+  const prevBenchModeRef = useRef(benchMode);
+  const benchGlideRemainingRef = useRef(0);
+  const savedCamBeforeBenchRef = useRef<{ yaw: number; pitch: number; zoom: number } | null>(null);
+
+  // Sync smooth camera save/restore & acoustic cue whenever benchMode enters or exits
+  useEffect(() => {
+    const prev = prevBenchModeRef.current;
+    prevBenchModeRef.current = benchMode;
+    if (prev === benchMode) return;
+    if (benchMode) {
+      savedCamBeforeBenchRef.current = {
+        yaw: dragStateRef.current.yaw,
+        pitch: dragStateRef.current.pitch,
+        zoom: dragStateRef.current.zoom,
+      };
+      dragStateRef.current.presetOverride = null;
+      dragStateRef.current.yaw = 0;
+      dragStateRef.current.pitch = 0;
+      dragStateRef.current.zoom = 0;
+      benchGlideRemainingRef.current = 1.95;
+      setHoveredTarget(null);
+      hoveredLabelWorldPosRef.current = null;
+      playOutdoorAcousticCue('bench-enter', soundEnabledRef.current);
+    } else {
+      const saved = savedCamBeforeBenchRef.current;
+      savedCamBeforeBenchRef.current = null;
+      dragStateRef.current.presetOverride = null;
+      dragStateRef.current.yaw = saved?.yaw ?? 0;
+      dragStateRef.current.pitch = saved?.pitch ?? 0;
+      dragStateRef.current.zoom = saved?.zoom ?? 0;
+      benchGlideRemainingRef.current = 1.85;
+      playOutdoorAcousticCue('bench-exit', soundEnabledRef.current);
+    }
+  }, [benchMode]);
+
+  // Clear hover label during Bloom so galaxy stays uninterrupted
+  useEffect(() => {
+    if (sceneState === 'BLOOM') {
+      setHoveredTarget(null);
+      hoveredLabelWorldPosRef.current = null;
+    }
+  }, [sceneState]);
+
+  // Reset lantern UI indicator when responsive variant recreates controller
+  useEffect(() => {
+    setLanternStatusUi({ leftOn: true, rightOn: true });
+    lanternStateRef.current = {
+      leftOn: true,
+      rightOn: true,
+      leftLevel: 1,
+      rightLevel: 1,
+      leftFlare: 0,
+      rightFlare: 0,
+    };
+  }, [variant]);
+
+  const handleSetBenchMode = useCallback(
+    (active: boolean) => {
+      if (active && sceneState === 'BLOOM') return;
+      onBenchModeChange?.(active);
+    },
+    [onBenchModeChange, sceneState]
+  );
+
+  const handleHoverTargetChange = useCallback(
+    (target: OutdoorLivingTargetId | null, labelPos?: [number, number, number]) => {
+      if (isMobileHardware || sceneState === 'BLOOM') {
+        setHoveredTarget(null);
+        hoveredLabelWorldPosRef.current = null;
+        return;
+      }
+      setHoveredTarget(target);
+      hoveredLabelWorldPosRef.current =
+        target && labelPos ? new THREE.Vector3(labelPos[0], labelPos[1], labelPos[2]) : null;
+    },
+    [isMobileHardware, sceneState]
+  );
+
+  const triggerShootingStar = useCallback((nx: number, ny: number): boolean => {
+    const now = performance.now();
+    if (now - lastUserMeteorAtRef.current < 950) return false;
+    lastUserMeteorAtRef.current = now;
+    userMeteorCountRef.current += 1;
+    const nonce = userMeteorCountRef.current;
+    userMeteorRequestRef.current = { nonce, nx, ny };
+    playOutdoorAcousticCue('shooting-star', soundEnabledRef.current, 0.95 + (nonce % 3) * 0.04);
+    return true;
+  }, []);
+
+  const handleLivingHit = useCallback(
+    (target: 'lantern-left' | 'lantern-right' | 'sign' | 'bench') => {
+      lastPropClickTsRef.current = performance.now();
+      if (sceneState === 'BLOOM') return;
+      if (target === 'lantern-left') {
+        const nextOn = livingCtrl.toggleLantern('left', soundEnabledRef.current, prefersReducedMotion);
+        setLanternStatusUi((prev) => ({ ...prev, leftOn: nextOn }));
+      } else if (target === 'lantern-right') {
+        const nextOn = livingCtrl.toggleLantern('right', soundEnabledRef.current, prefersReducedMotion);
+        setLanternStatusUi((prev) => ({ ...prev, rightOn: nextOn }));
+      } else if (target === 'sign') {
+        livingCtrl.triggerSign(soundEnabledRef.current, prefersReducedMotion);
+      } else if (target === 'bench') {
+        handleSetBenchMode(!benchModeRef.current);
+      }
+    },
+    [livingCtrl, prefersReducedMotion, sceneState, handleSetBenchMode]
+  );
+
+  const handleTriggerLiving = useCallback(
+    (id: OutdoorLivingTriggerId, opts?: { nx?: number; ny?: number }): boolean => {
+      if (id === 'snowman') {
+        propBusRef.current?.triggerSnowman();
+        return true;
+      }
+      if (id === 'sled') {
+        propBusRef.current?.triggerSled();
+        return true;
+      }
+      if (id === 'shooting-star') {
+        return triggerShootingStar(opts?.nx ?? 0.36, opts?.ny ?? 0.22);
+      }
+      handleLivingHit(id);
+      return true;
+    },
+    [handleLivingHit, triggerShootingStar]
+  );
+
+  const getLivingSnapshot = useCallback(
+    () => ({
+      benchMode: benchModeRef.current,
+      hoveredTarget,
+      userMeteorCount: userMeteorCountRef.current,
+      ...livingCtrl.getSnapshot(),
+      props: propBusRef.current?.getTelemetry() ?? null,
+    }),
+    [hoveredTarget, livingCtrl]
+  );
+
+  const hoveredMeta = hoveredTarget ? OUTDOOR_LIVING_META[hoveredTarget] : null;
+  const hoveredHint = useMemo(() => {
+    if (!hoveredTarget || !hoveredMeta) return '';
+    if (hoveredTarget === 'lantern-left') {
+      return lanternStatusUi.leftOn ? '轻触熄灭灯火' : '轻触重新点亮';
+    }
+    if (hoveredTarget === 'lantern-right') {
+      return lanternStatusUi.rightOn ? '轻触熄灭灯火' : '轻触重新点亮';
+    }
+    if (hoveredTarget === 'bench') {
+      return benchMode ? '退出静谧观赏' : hoveredMeta.hintZh;
+    }
+    return hoveredMeta.hintZh;
+  }, [hoveredTarget, hoveredMeta, lanternStatusUi.leftOn, lanternStatusUi.rightOn, benchMode]);
+
   return (
     <div
       className="w-full h-full relative overflow-hidden select-none touch-none"
-      style={{ backgroundColor: '#050b18' }}
+      style={{
+        backgroundColor: '#050b18',
+        cursor: hoveredTarget ? 'pointer' : undefined,
+      }}
       data-outdoor-engine={edition === 'v3' ? 'v3-gaussian' : 'v2-gaussian'}
       data-outdoor-edition={edition}
       data-outdoor-variant={variant}
+      data-outdoor-bench-mode={benchMode ? 'true' : 'false'}
       onPointerDown={(e) => {
         if (e.button !== 0 && e.pointerType === 'mouse') return;
         dragStateRef.current.presetOverride = null;
@@ -928,16 +1211,23 @@ export function OutdoorV2GaussianScene({
         const st = dragStartRef.current;
         dragStartRef.current = null;
         if (!st || st.moved) return;
-        // Skip sky burst if the tap/click was consumed by an interactive 3D prop
-        if (performance.now() - lastPropClickTsRef.current < 140) return;
+        // Skip open-sky click if the tap/click was consumed by an interactive 3D prop or living hotspot
+        if (performance.now() - lastPropClickTsRef.current < 160) return;
         if (focusedPhotoId) {
           onSelectPhoto(null);
           return;
         }
-        onTriggerSkyBurst(
-          e.clientX / Math.max(1, window.innerWidth),
-          e.clientY / Math.max(1, window.innerHeight)
-        );
+        // Avoid accidental sky triggers while camera hand-tracking gesture is actively commanding scene
+        if (handDataRef.current.isPresent && handDataRef.current.gesture !== 'IDLE') return;
+        const nx = e.clientX / Math.max(1, window.innerWidth);
+        const ny = e.clientY / Math.max(1, window.innerHeight);
+        if (edition === 'v3' && !phase1Baseline && sceneState !== 'BLOOM') {
+          if (ny <= OUTDOOR_V5_PROFILES[variant].skyMaxScreenV) {
+            triggerShootingStar(nx, ny);
+          }
+          return;
+        }
+        onTriggerSkyBurst(nx, ny);
       }}
       onPointerCancel={() => {
         dragStartRef.current = null;
@@ -1049,6 +1339,14 @@ export function OutdoorV2GaussianScene({
           onSetPropFlags={handleSetPropFlags}
           onSetPropSolo={handleSetPropSolo}
           propBusRef={propBusRef}
+          livingCtrl={livingCtrl}
+          lanternStateRef={lanternStateRef}
+          signSnowBurstNonceRef={signSnowBurstNonceRef}
+          benchModeRef={benchModeRef}
+          benchGlideRemainingRef={benchGlideRemainingRef}
+          onSetBenchMode={handleSetBenchMode}
+          onTriggerLiving={handleTriggerLiving}
+          getLivingSnapshot={getLivingSnapshot}
           dragStateRef={dragStateRef}
         />
 
@@ -1100,6 +1398,9 @@ export function OutdoorV2GaussianScene({
                 propFlags={effectivePropFlags}
                 useBloomComposer={useBloomComposer}
                 enableFgDepthOccluder
+                soundEnabled={soundEnabled}
+                onPropInteract={handlePropInteract}
+                onHoverTargetChange={handleHoverTargetChange}
                 propBusRef={propBusRef}
               />
             ) : (
@@ -1117,6 +1418,22 @@ export function OutdoorV2GaussianScene({
           </Suspense>
         )}
 
+        {/* Outdoor V5.0 Living Interactions (Lanterns, Merry Sign & Quiet Bench 3D Hotspots + Snow Shake-Off) */}
+        {edition === 'v3' && !phase1Baseline && splatReady && sceneState !== 'BLOOM' && (
+          <OutdoorV5LivingEffects
+            variant={variant}
+            groundNormal={calibration.groundNormal}
+            is25D={false}
+            useBloomComposer={useBloomComposer}
+            lanternStateRef={lanternStateRef}
+            signSnowBurstNonceRef={signSnowBurstNonceRef}
+            hoveredLabelWorldPosRef={hoveredLabelWorldPosRef}
+            hoverOverlayRef={hoverOverlayRef}
+            onInteractHit={handleLivingHit}
+            onHoverTargetChange={handleHoverTargetChange}
+          />
+        )}
+
         {/* Outdoor V3 Phase 2 Dynamic Environment (or legacy / Phase 1 rollback snowfall) */}
         {edition === 'v3' && !phase1Baseline ? (
           <OutdoorV3Environment
@@ -1126,6 +1443,8 @@ export function OutdoorV2GaussianScene({
             envFlags={envFlags}
             envParamsRef={envParamsRef}
             meteorTriggerRef={meteorTriggerRef}
+            lanternStateRef={lanternStateRef}
+            userMeteorRequestRef={userMeteorRequestRef}
             useBloomComposer={useBloomComposer}
             isLite={isLite}
           />
@@ -1173,9 +1492,44 @@ export function OutdoorV2GaussianScene({
         />
       )}
 
+      {/* Whisper-soft editorial hover label (visible ONLY while desktop pointer hovers a living prop!) */}
+      <div
+        ref={hoverOverlayRef}
+        className="pointer-events-none fixed left-0 top-0 z-20 transition-opacity duration-200 will-change-transform"
+        style={{ opacity: 0, transform: 'translate3d(-9999px, -9999px, 0)' }}
+        aria-hidden="true"
+      >
+        {hoveredMeta && (
+          <div
+            className="flex items-center gap-2 px-3 py-1.5 rounded-full border backdrop-blur-md shadow-[0_8px_28px_rgba(3,8,20,0.58)] whitespace-nowrap"
+            style={{
+              background: 'rgba(8, 16, 32, 0.72)',
+              borderColor: 'rgba(232, 208, 158, 0.34)',
+            }}
+          >
+            <span
+              className="w-1.5 h-1.5 rotate-45 shrink-0"
+              style={{
+                backgroundColor: hoveredMeta.accentHex,
+                boxShadow: `0 0 8px ${hoveredMeta.accentHex}`,
+              }}
+            />
+            <span className="text-[11.5px] tracking-[0.12em] text-[#F7EEDB]">
+              {hoveredMeta.labelZh}
+            </span>
+            <span className="w-px h-2.5 bg-white/20" />
+            <span className="text-[10.5px] tracking-[0.06em] text-[#E6D1A5]/85">
+              {hoveredHint}
+            </span>
+          </div>
+        )}
+      </div>
+
       {/* Whisper-soft bottom readability feather so editorial footer dock reads cleanly over bright sunlit snow */}
       <div
-        className="pointer-events-none absolute inset-x-0 bottom-0 h-28 z-[5]"
+        className={`pointer-events-none absolute inset-x-0 bottom-0 h-28 z-[5] transition-opacity duration-700 ${
+          benchMode ? 'opacity-20' : 'opacity-100'
+        }`}
         style={{
           background:
             'linear-gradient(to top, rgba(4, 10, 22, 0.56) 0%, rgba(4, 10, 22, 0.18) 54%, transparent 100%)',

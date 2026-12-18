@@ -33,10 +33,22 @@ import {
   resolveInitialEnvFlags,
   resolveInitialEnvParams,
   resolveShowEnvDebugPanel,
+  type OutdoorUserMeteorRequest,
   type OutdoorV3EnvEffectKey,
   type OutdoorV3EnvFlags,
   type OutdoorV3EnvParams,
 } from './OutdoorV3Environment';
+import {
+  OUTDOOR_LIVING_META,
+  OUTDOOR_V5_PROFILES,
+  createOutdoorGaussianLivingController,
+  playOutdoorAcousticCue,
+  type OutdoorGaussianLivingController,
+  type OutdoorLanternRuntimeState,
+  type OutdoorLivingTargetId,
+  type OutdoorLivingTriggerId,
+} from './outdoorV5Living';
+import OutdoorV5LivingEffects from './OutdoorV5LivingEffects';
 import {
   DEFAULT_OUTDOOR_V3_PROP_FLAGS,
   resolveInitialPropFlags,
@@ -68,11 +80,14 @@ interface OutdoorV225DSceneProps {
   onSelectPhoto: (id: string | null) => void;
   onTriggerSkyBurst: (nx: number, ny: number) => void;
   onGiftOpen?: (event: OutdoorV3GiftOpenEvent) => void;
+  soundEnabled?: boolean;
+  benchMode?: boolean;
+  onBenchModeChange?: (active: boolean) => void;
   isLite: boolean;
   edition?: OutdoorEdition;
 }
 
-type View25DPreset = 'hero' | 'left' | 'right' | 'zoom';
+type View25DPreset = 'hero' | 'left' | 'right' | 'zoom' | 'bench';
 
 interface ParallaxSharedState {
   /** Normalized pan/drag offset [-1..1] */
@@ -88,6 +103,7 @@ const PRESET_25D: Record<View25DPreset, { px: number; py: number; zoom: number }
   left: { px: -0.82, py: 0.14, zoom: 0.12 },
   right: { px: 0.82, py: 0.14, zoom: 0.12 },
   zoom: { px: 0, py: -0.06, zoom: 0.72 },
+  bench: { px: -0.58, py: 0.14, zoom: 0.44 },
 };
 
 /**
@@ -120,6 +136,14 @@ function Synced25DCamera({
   onSetPropFlags,
   onSetPropSolo,
   propBusRef,
+  livingCtrl,
+  lanternStateRef,
+  signSnowBurstNonceRef,
+  benchModeRef,
+  benchGlideRemainingRef,
+  onSetBenchMode,
+  onTriggerLiving,
+  getLivingSnapshot,
 }: {
   edition: OutdoorEdition;
   variant: 'desktop' | 'mobile';
@@ -145,6 +169,14 @@ function Synced25DCamera({
   onSetPropFlags: (patch: Partial<OutdoorV3PropFlags>) => void;
   onSetPropSolo: (key: OutdoorV3PropKey | 'all' | 'none') => void;
   propBusRef: MutableRefObject<OutdoorV3PropTriggerBus | null>;
+  livingCtrl: OutdoorGaussianLivingController;
+  lanternStateRef: MutableRefObject<OutdoorLanternRuntimeState>;
+  signSnowBurstNonceRef: MutableRefObject<number>;
+  benchModeRef: MutableRefObject<boolean>;
+  benchGlideRemainingRef: MutableRefObject<number>;
+  onSetBenchMode: (active: boolean) => void;
+  onTriggerLiving: (id: OutdoorLivingTriggerId, opts?: { nx?: number; ny?: number }) => boolean;
+  getLivingSnapshot: () => Record<string, unknown>;
 }) {
   const { camera, size, gl } = useThree();
   const curPx = useRef(0);
@@ -216,6 +248,12 @@ function Synced25DCamera({
         return true;
       },
       getPropTelemetry: () => propBusRef.current?.getTelemetry() ?? null,
+      triggerLiving: (id: OutdoorLivingTriggerId, opts?: { nx?: number; ny?: number }) =>
+        onTriggerLiving(id, opts),
+      setBenchMode: (active: boolean) => {
+        onSetBenchMode(active);
+      },
+      getLivingState: () => getLivingSnapshot(),
       setPreset: (preset: View25DPreset) => {
         sharedRef.current.preset = preset;
       },
@@ -293,22 +331,52 @@ function Synced25DCamera({
     onSetPropFlags,
     onSetPropSolo,
     propBusRef,
+    onSetBenchMode,
+    onTriggerLiving,
+    getLivingSnapshot,
   ]);
 
   useFrame((state, rawDelta) => {
     const dt = Math.min(rawDelta, 0.05);
     const t = state.clock.getElapsedTime();
+
+    if (edition === 'v3') {
+      const ls = livingCtrl.update(dt);
+      lanternStateRef.current.leftOn = ls.lanterns.leftOn;
+      lanternStateRef.current.rightOn = ls.lanterns.rightOn;
+      lanternStateRef.current.leftLevel = ls.lanterns.leftLevel;
+      lanternStateRef.current.rightLevel = ls.lanterns.rightLevel;
+      lanternStateRef.current.leftFlare = ls.lanterns.leftFlare;
+      lanternStateRef.current.rightFlare = ls.lanterns.rightFlare;
+      signSnowBurstNonceRef.current = ls.signSnowBurstNonce;
+    }
+
+    if (benchGlideRemainingRef.current > 0) {
+      benchGlideRemainingRef.current = Math.max(0, benchGlideRemainingRef.current - dt);
+    }
+
     const st = sharedRef.current;
+    const isBench = benchModeRef.current && !st.preset;
 
     const tgt = st.preset
       ? PRESET_25D[st.preset]
-      : {
-          px: st.px + Math.sin(t * 0.25) * 0.04,
-          py: st.py + Math.cos(t * 0.2) * 0.025,
-          zoom: st.zoom,
-        };
+      : isBench
+        ? {
+            px: PRESET_25D.bench.px + Math.sin(t * 0.22) * 0.02,
+            py: PRESET_25D.bench.py + Math.cos(t * 0.18) * 0.014,
+            zoom: PRESET_25D.bench.zoom,
+          }
+        : {
+            px: st.px + Math.sin(t * 0.25) * 0.04,
+            py: st.py + Math.cos(t * 0.2) * 0.025,
+            zoom: st.zoom,
+          };
 
-    const k = st.preset ? Math.min(1, dt * 8.5) : Math.min(1, dt * 5.8);
+    const k = st.preset
+      ? Math.min(1, dt * 8.5)
+      : benchGlideRemainingRef.current > 0 || isBench
+        ? Math.min(1, dt * 2.5)
+        : Math.min(1, dt * 5.8);
     curPx.current += (tgt.px - curPx.current) * k;
     curPy.current += (tgt.py - curPy.current) * k;
     curZoom.current += (tgt.zoom - curZoom.current) * k;
@@ -365,6 +433,9 @@ export function OutdoorV225DScene({
   onSelectPhoto,
   onTriggerSkyBurst,
   onGiftOpen,
+  soundEnabled = true,
+  benchMode = false,
+  onBenchModeChange,
   isLite,
   edition = 'v3',
 }: OutdoorV225DSceneProps) {
@@ -555,13 +626,193 @@ export function OutdoorV225DScene({
 
   const useBloom = !isLite && !isMobileHardware;
 
+  const soundEnabledRef = useRef(soundEnabled);
+  soundEnabledRef.current = soundEnabled;
+  const prefersReducedMotion = useMemo(
+    () =>
+      typeof window !== 'undefined' &&
+      Boolean(window.matchMedia?.('(prefers-reduced-motion: reduce)').matches),
+    []
+  );
+  const livingCtrl = useMemo(() => createOutdoorGaussianLivingController(variant), [variant]);
+  const lanternStateRef = useRef<OutdoorLanternRuntimeState>({
+    leftOn: true,
+    rightOn: true,
+    leftLevel: 1,
+    rightLevel: 1,
+    leftFlare: 0,
+    rightFlare: 0,
+  });
+  const [lanternStatusUi, setLanternStatusUi] = useState({ leftOn: true, rightOn: true });
+  const signSnowBurstNonceRef = useRef(0);
+  const userMeteorRequestRef = useRef<OutdoorUserMeteorRequest | null>(null);
+  const lastUserMeteorAtRef = useRef(0);
+  const userMeteorCountRef = useRef(0);
+
+  const [hoveredTarget, setHoveredTarget] = useState<OutdoorLivingTargetId | null>(null);
+  const hoveredLabelWorldPosRef = useRef<THREE.Vector3 | null>(null);
+  const hoverOverlayRef = useRef<HTMLDivElement | null>(null);
+
+  const benchModeRef = useRef(benchMode);
+  benchModeRef.current = benchMode;
+  const prevBenchModeRef = useRef(benchMode);
+  const benchGlideRemainingRef = useRef(0);
+  const savedCamBeforeBenchRef = useRef<{ px: number; py: number; zoom: number } | null>(null);
+
+  useEffect(() => {
+    const prev = prevBenchModeRef.current;
+    prevBenchModeRef.current = benchMode;
+    if (prev === benchMode) return;
+    if (benchMode) {
+      savedCamBeforeBenchRef.current = {
+        px: sharedRef.current.px,
+        py: sharedRef.current.py,
+        zoom: sharedRef.current.zoom,
+      };
+      sharedRef.current.preset = null;
+      benchGlideRemainingRef.current = 1.95;
+      setHoveredTarget(null);
+      hoveredLabelWorldPosRef.current = null;
+      playOutdoorAcousticCue('bench-enter', soundEnabledRef.current);
+    } else {
+      const saved = savedCamBeforeBenchRef.current;
+      savedCamBeforeBenchRef.current = null;
+      sharedRef.current.preset = null;
+      sharedRef.current.px = saved?.px ?? 0;
+      sharedRef.current.py = saved?.py ?? 0;
+      sharedRef.current.zoom = saved?.zoom ?? 0;
+      benchGlideRemainingRef.current = 1.85;
+      playOutdoorAcousticCue('bench-exit', soundEnabledRef.current);
+    }
+  }, [benchMode]);
+
+  useEffect(() => {
+    if (sceneState === 'BLOOM') {
+      setHoveredTarget(null);
+      hoveredLabelWorldPosRef.current = null;
+    }
+  }, [sceneState]);
+
+  useEffect(() => {
+    setLanternStatusUi({ leftOn: true, rightOn: true });
+    lanternStateRef.current = {
+      leftOn: true,
+      rightOn: true,
+      leftLevel: 1,
+      rightLevel: 1,
+      leftFlare: 0,
+      rightFlare: 0,
+    };
+  }, [variant]);
+
+  const handleSetBenchMode = useCallback(
+    (active: boolean) => {
+      if (active && sceneState === 'BLOOM') return;
+      onBenchModeChange?.(active);
+    },
+    [onBenchModeChange, sceneState]
+  );
+
+  const handleHoverTargetChange = useCallback(
+    (target: OutdoorLivingTargetId | null, labelPos?: [number, number, number]) => {
+      if (isMobileHardware || sceneState === 'BLOOM') {
+        setHoveredTarget(null);
+        hoveredLabelWorldPosRef.current = null;
+        return;
+      }
+      setHoveredTarget(target);
+      hoveredLabelWorldPosRef.current =
+        target && labelPos ? new THREE.Vector3(labelPos[0], labelPos[1], labelPos[2]) : null;
+    },
+    [isMobileHardware, sceneState]
+  );
+
+  const triggerShootingStar = useCallback((nx: number, ny: number): boolean => {
+    const now = performance.now();
+    if (now - lastUserMeteorAtRef.current < 950) return false;
+    lastUserMeteorAtRef.current = now;
+    userMeteorCountRef.current += 1;
+    const nonce = userMeteorCountRef.current;
+    userMeteorRequestRef.current = { nonce, nx, ny };
+    playOutdoorAcousticCue('shooting-star', soundEnabledRef.current, 0.95 + (nonce % 3) * 0.04);
+    return true;
+  }, []);
+
+  const handleLivingHit = useCallback(
+    (target: 'lantern-left' | 'lantern-right' | 'sign' | 'bench') => {
+      lastPropClickTsRef.current = performance.now();
+      if (sceneState === 'BLOOM') return;
+      if (target === 'lantern-left') {
+        const nextOn = livingCtrl.toggleLantern('left', soundEnabledRef.current, prefersReducedMotion);
+        setLanternStatusUi((prev) => ({ ...prev, leftOn: nextOn }));
+      } else if (target === 'lantern-right') {
+        const nextOn = livingCtrl.toggleLantern('right', soundEnabledRef.current, prefersReducedMotion);
+        setLanternStatusUi((prev) => ({ ...prev, rightOn: nextOn }));
+      } else if (target === 'sign') {
+        livingCtrl.triggerSign(soundEnabledRef.current, prefersReducedMotion);
+      } else if (target === 'bench') {
+        handleSetBenchMode(!benchModeRef.current);
+      }
+    },
+    [livingCtrl, prefersReducedMotion, sceneState, handleSetBenchMode]
+  );
+
+  const handleTriggerLiving = useCallback(
+    (id: OutdoorLivingTriggerId, opts?: { nx?: number; ny?: number }): boolean => {
+      if (id === 'snowman') {
+        propBusRef.current?.triggerSnowman();
+        return true;
+      }
+      if (id === 'sled') {
+        propBusRef.current?.triggerSled();
+        return true;
+      }
+      if (id === 'shooting-star') {
+        return triggerShootingStar(opts?.nx ?? 0.36, opts?.ny ?? 0.22);
+      }
+      handleLivingHit(id);
+      return true;
+    },
+    [handleLivingHit, triggerShootingStar]
+  );
+
+  const getLivingSnapshot = useCallback(
+    () => ({
+      benchMode: benchModeRef.current,
+      hoveredTarget,
+      userMeteorCount: userMeteorCountRef.current,
+      ...livingCtrl.getSnapshot(),
+      props: propBusRef.current?.getTelemetry() ?? null,
+    }),
+    [hoveredTarget, livingCtrl]
+  );
+
+  const hoveredMeta = hoveredTarget ? OUTDOOR_LIVING_META[hoveredTarget] : null;
+  const hoveredHint = useMemo(() => {
+    if (!hoveredTarget || !hoveredMeta) return '';
+    if (hoveredTarget === 'lantern-left') {
+      return lanternStatusUi.leftOn ? '轻触熄灭灯火' : '轻触重新点亮';
+    }
+    if (hoveredTarget === 'lantern-right') {
+      return lanternStatusUi.rightOn ? '轻触熄灭灯火' : '轻触重新点亮';
+    }
+    if (hoveredTarget === 'bench') {
+      return benchMode ? '退出静谧观赏' : hoveredMeta.hintZh;
+    }
+    return hoveredMeta.hintZh;
+  }, [hoveredTarget, hoveredMeta, lanternStatusUi.leftOn, lanternStatusUi.rightOn, benchMode]);
+
   return (
     <div
       className="w-full h-full relative overflow-hidden select-none touch-none"
-      style={{ backgroundColor: '#050b18' }}
+      style={{
+        backgroundColor: '#050b18',
+        cursor: hoveredTarget ? 'pointer' : undefined,
+      }}
       data-outdoor-engine={edition === 'v3' ? 'v3-2.5d' : 'v2-2.5d'}
       data-outdoor-edition={edition}
       data-outdoor-variant={variant}
+      data-outdoor-bench-mode={benchMode ? 'true' : 'false'}
       onPointerDown={(e) => {
         if (e.button !== 0 && e.pointerType === 'mouse') return;
         sharedRef.current.preset = null;
@@ -592,15 +843,21 @@ export function OutdoorV225DScene({
         const st = dragStartRef.current;
         dragStartRef.current = null;
         if (!st || st.moved) return;
-        if (performance.now() - lastPropClickTsRef.current < 140) return;
+        if (performance.now() - lastPropClickTsRef.current < 160) return;
         if (focusedPhotoId) {
           onSelectPhoto(null);
           return;
         }
-        onTriggerSkyBurst(
-          e.clientX / Math.max(1, window.innerWidth),
-          e.clientY / Math.max(1, window.innerHeight)
-        );
+        if (handDataRef.current.isPresent && handDataRef.current.gesture !== 'IDLE') return;
+        const nx = e.clientX / Math.max(1, window.innerWidth);
+        const ny = e.clientY / Math.max(1, window.innerHeight);
+        if (edition === 'v3' && !phase1Baseline && sceneState !== 'BLOOM') {
+          if (ny <= OUTDOOR_V5_PROFILES[variant].skyMaxScreenV) {
+            triggerShootingStar(nx, ny);
+          }
+          return;
+        }
+        onTriggerSkyBurst(nx, ny);
       }}
       onPointerCancel={() => {
         dragStartRef.current = null;
@@ -697,6 +954,14 @@ export function OutdoorV225DScene({
             onSetPropFlags={handleSetPropFlags}
             onSetPropSolo={handleSetPropSolo}
             propBusRef={propBusRef}
+            livingCtrl={livingCtrl}
+            lanternStateRef={lanternStateRef}
+            signSnowBurstNonceRef={signSnowBurstNonceRef}
+            benchModeRef={benchModeRef}
+            benchGlideRemainingRef={benchGlideRemainingRef}
+            onSetBenchMode={handleSetBenchMode}
+            onTriggerLiving={handleTriggerLiving}
+            getLivingSnapshot={getLivingSnapshot}
           />
 
           <OutdoorV2ParticleTreeAssembly
@@ -742,6 +1007,9 @@ export function OutdoorV225DScene({
                   propFlags={effectivePropFlags}
                   useBloomComposer={useBloom}
                   enableFgDepthOccluder={false}
+                  soundEnabled={soundEnabled}
+                  onPropInteract={handlePropInteract}
+                  onHoverTargetChange={handleHoverTargetChange}
                   propBusRef={propBusRef}
                 />
               ) : (
@@ -759,6 +1027,21 @@ export function OutdoorV225DScene({
             </Suspense>
           )}
 
+          {edition === 'v3' && !phase1Baseline && sceneState !== 'BLOOM' && (
+            <OutdoorV5LivingEffects
+              variant={variant}
+              groundNormal={calibration.groundNormal}
+              is25D={true}
+              useBloomComposer={useBloom}
+              lanternStateRef={lanternStateRef}
+              signSnowBurstNonceRef={signSnowBurstNonceRef}
+              hoveredLabelWorldPosRef={hoveredLabelWorldPosRef}
+              hoverOverlayRef={hoverOverlayRef}
+              onInteractHit={handleLivingHit}
+              onHoverTargetChange={handleHoverTargetChange}
+            />
+          )}
+
           {edition === 'v3' && !phase1Baseline ? (
             <OutdoorV3Environment
               variant={variant}
@@ -767,6 +1050,8 @@ export function OutdoorV225DScene({
               envFlags={envFlags}
               envParamsRef={envParamsRef}
               meteorTriggerRef={meteorTriggerRef}
+              lanternStateRef={lanternStateRef}
+              userMeteorRequestRef={userMeteorRequestRef}
               useBloomComposer={useBloom}
               isLite={isLite}
             />
@@ -832,9 +1117,44 @@ export function OutdoorV225DScene({
         />
       </div>
 
+      {/* Whisper-soft editorial hover label (desktop pointer hover only) */}
+      <div
+        ref={hoverOverlayRef}
+        className="pointer-events-none fixed left-0 top-0 z-20 transition-opacity duration-200 will-change-transform"
+        style={{ opacity: 0, transform: 'translate3d(-9999px, -9999px, 0)' }}
+        aria-hidden="true"
+      >
+        {hoveredMeta && (
+          <div
+            className="flex items-center gap-2 px-3 py-1.5 rounded-full border backdrop-blur-md shadow-[0_8px_28px_rgba(3,8,20,0.58)] whitespace-nowrap"
+            style={{
+              background: 'rgba(8, 16, 32, 0.72)',
+              borderColor: 'rgba(232, 208, 158, 0.34)',
+            }}
+          >
+            <span
+              className="w-1.5 h-1.5 rotate-45 shrink-0"
+              style={{
+                backgroundColor: hoveredMeta.accentHex,
+                boxShadow: `0 0 8px ${hoveredMeta.accentHex}`,
+              }}
+            />
+            <span className="text-[11.5px] tracking-[0.12em] text-[#F7EEDB]">
+              {hoveredMeta.labelZh}
+            </span>
+            <span className="w-px h-2.5 bg-white/20" />
+            <span className="text-[10.5px] tracking-[0.06em] text-[#E6D1A5]/85">
+              {hoveredHint}
+            </span>
+          </div>
+        )}
+      </div>
+
       {/* Whisper-soft bottom readability feather matching Gaussian edition */}
       <div
-        className="pointer-events-none absolute inset-x-0 bottom-0 h-28"
+        className={`pointer-events-none absolute inset-x-0 bottom-0 h-28 transition-opacity duration-700 ${
+          benchMode ? 'opacity-20' : 'opacity-100'
+        }`}
         style={{
           zIndex: 4,
           background:

@@ -16,6 +16,13 @@ import {
   type OutdoorV3LanternAnchor,
   type OutdoorV3WindowAnchor,
 } from './outdoorV3EnvData';
+import type { OutdoorLanternRuntimeState } from './outdoorV5Living';
+
+export interface OutdoorUserMeteorRequest {
+  nonce: number;
+  nx: number;
+  ny: number;
+}
 
 export type OutdoorV3EnvEffectKey =
   | 'aurora'
@@ -1088,6 +1095,7 @@ interface LanternItemProps {
   seed: number;
   groundNormal: [number, number, number];
   paramsRef: MutableRefObject<OutdoorV3EnvParams>;
+  lanternStateRef?: MutableRefObject<OutdoorLanternRuntimeState>;
   useBloomComposer: boolean;
   freezeTime: number | null;
 }
@@ -1097,11 +1105,13 @@ function SingleLanternEffect({
   seed,
   groundNormal,
   paramsRef,
+  lanternStateRef,
   useBloomComposer,
   freezeTime,
 }: LanternItemProps) {
   const flameMeshRef = useRef<THREE.Mesh | null>(null);
   const haloMeshRef = useRef<THREE.Mesh | null>(null);
+  const snowMeshRef = useRef<THREE.Mesh | null>(null);
 
   const groundQuat = useMemo(() => {
     const n = new THREE.Vector3(...groundNormal).normalize();
@@ -1283,8 +1293,23 @@ function SingleLanternEffect({
       0.14 * Math.sin(t * 6.3 + seed * 1.9) +
       0.08 * Math.cos(t * 11.9 - seed * 0.7) +
       0.04 * Math.sin(t * 17.3 + seed * 3.1);
-    const flicker = THREE.MathUtils.clamp(fRaw, 0.08, 1.0);
-    const str = paramsRef.current.lanternFlicker;
+
+    let lanternLevel = 1.0;
+    let lanternFlare = 0.0;
+    const ls = lanternStateRef?.current;
+    if (ls) {
+      if (lantern.id === 'lantern-left') {
+        lanternLevel = ls.leftLevel;
+        lanternFlare = ls.leftFlare;
+      } else if (lantern.id === 'lantern-right') {
+        lanternLevel = ls.rightLevel;
+        lanternFlare = ls.rightFlare;
+      }
+    }
+
+    const flicker = THREE.MathUtils.clamp(fRaw + lanternFlare * 0.58, 0.08, 1.0);
+    const str = paramsRef.current.lanternFlicker * (lanternLevel + lanternFlare * 0.92);
+    const snowStr = paramsRef.current.lanternFlicker * (lanternLevel + lanternFlare * 0.55);
     const direct = useBloomComposer ? 0.0 : 1.0;
 
     flameMat.uniforms.uTime.value = t;
@@ -1298,13 +1323,22 @@ function SingleLanternEffect({
 
     if (snowMat) {
       snowMat.uniforms.uFlicker.value = flicker;
-      snowMat.uniforms.uStrength.value = str;
+      snowMat.uniforms.uStrength.value = snowStr;
       snowMat.uniforms.uDirectSrgb.value = direct;
     }
 
-    // Billboard flame & halo gently toward camera so parallax never flattens them
-    if (flameMeshRef.current) flameMeshRef.current.quaternion.copy(state.camera.quaternion);
-    if (haloMeshRef.current) haloMeshRef.current.quaternion.copy(state.camera.quaternion);
+    const flameVis = str > 0.004;
+    if (flameMeshRef.current) {
+      flameMeshRef.current.visible = flameVis;
+      if (flameVis) flameMeshRef.current.quaternion.copy(state.camera.quaternion);
+    }
+    if (haloMeshRef.current) {
+      haloMeshRef.current.visible = flameVis;
+      if (flameVis) haloMeshRef.current.quaternion.copy(state.camera.quaternion);
+    }
+    if (snowMeshRef.current) {
+      snowMeshRef.current.visible = snowStr > 0.004;
+    }
   });
 
   return (
@@ -1320,7 +1354,7 @@ function SingleLanternEffect({
       {/* Ground snow bounce reflection beneath kerosene lanterns */}
       {lantern.snowPos3 && snowMat && (
         <group position={lantern.snowPos3} quaternion={groundQuat}>
-          <mesh rotation={[-Math.PI / 2, 0, 0]} material={snowMat} renderOrder={4}>
+          <mesh ref={snowMeshRef} rotation={[-Math.PI / 2, 0, 0]} material={snowMat} renderOrder={4}>
             <planeGeometry args={[lantern.snowRadius * 2.0, lantern.snowRadius * 1.55]} />
           </mesh>
         </group>
@@ -1498,6 +1532,7 @@ interface MeteorsProps {
   data: OutdoorV3EnvVariantData['meteor'];
   paramsRef: MutableRefObject<OutdoorV3EnvParams>;
   meteorTriggerRef: MutableRefObject<number>;
+  userMeteorRequestRef?: MutableRefObject<OutdoorUserMeteorRequest | null>;
   useBloomComposer: boolean;
   freezeTime: number | null;
   forcePreview?: boolean;
@@ -1507,11 +1542,17 @@ function OutdoorV3Meteors({
   data,
   paramsRef,
   meteorTriggerRef,
+  userMeteorRequestRef,
   useBloomComposer,
   freezeTime,
   forcePreview = false,
 }: MeteorsProps) {
   const meshRef = useRef<THREE.Mesh | null>(null);
+  const userMesh0Ref = useRef<THREE.Mesh | null>(null);
+  const userMesh1Ref = useRef<THREE.Mesh | null>(null);
+  const tmpNear = useMemo(() => new THREE.Vector3(), []);
+  const tmpDir = useMemo(() => new THREE.Vector3(), []);
+
   const activeRef = useRef<{
     active: boolean;
     startTime: number;
@@ -1532,66 +1573,187 @@ function OutdoorV3Meteors({
     lastTriggerNonce: 0,
   });
 
-  const meteorMat = useMemo(
-    () =>
-      new THREE.ShaderMaterial({
-        uniforms: {
-          uProgress: { value: 0 },
-          uOpacity: { value: 0 },
-          uDirectSrgb: { value: useBloomComposer ? 0.0 : 1.0 },
-        },
-        transparent: true,
-        depthWrite: false,
-        depthTest: true,
-        side: THREE.DoubleSide,
-        blending: THREE.AdditiveBlending,
-        vertexShader: /* glsl */ `
-          varying vec2 vUv;
-          void main() {
-            vUv = uv;
-            gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+  const userPoolRef = useRef<{
+    lastNonce: number;
+    nextSlot: number;
+    slots: Array<{
+      active: boolean;
+      elapsed: number;
+      duration: number;
+      startPos: THREE.Vector3;
+      endPos: THREE.Vector3;
+      tailLen: number;
+    }>;
+  }>({
+    lastNonce: 0,
+    nextSlot: 0,
+    slots: [
+      {
+        active: false,
+        elapsed: 0,
+        duration: 1.15,
+        startPos: new THREE.Vector3(),
+        endPos: new THREE.Vector3(),
+        tailLen: 4.8,
+      },
+      {
+        active: false,
+        elapsed: 0,
+        duration: 1.15,
+        startPos: new THREE.Vector3(),
+        endPos: new THREE.Vector3(),
+        tailLen: 4.8,
+      },
+    ],
+  });
+
+  const createMeteorMat = (warmWish: boolean) =>
+    new THREE.ShaderMaterial({
+      uniforms: {
+        uProgress: { value: 0 },
+        uOpacity: { value: 0 },
+        uDirectSrgb: { value: useBloomComposer ? 0.0 : 1.0 },
+      },
+      transparent: true,
+      depthWrite: false,
+      depthTest: true,
+      side: THREE.DoubleSide,
+      blending: THREE.AdditiveBlending,
+      vertexShader: /* glsl */ `
+        varying vec2 vUv;
+        void main() {
+          vUv = uv;
+          gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+        }
+      `,
+      fragmentShader: /* glsl */ `
+        uniform float uProgress;
+        uniform float uOpacity;
+        uniform float uDirectSrgb;
+        varying vec2 vUv;
+
+        ${GLSL_OUTPUT_COLOR}
+
+        void main() {
+          // u = 1 is leading star head, u = 0 is fading gossamer tail; v = 0.5 is razor-thin core
+          float dy = abs(vUv.y - 0.5) * 2.0;
+          float along = vUv.x;
+          float coreWidth = mix(${warmWish ? '0.25' : '0.22'}, 0.055, 1.0 - along);
+          float lineMask = exp(-pow(dy / max(0.03, coreWidth), 2.0) * 3.8);
+          float tailFade = pow(along, ${warmWish ? '2.1' : '2.35'}) * (1.0 - smoothstep(0.92, 1.0, along));
+          float headGlint = exp(-pow((along - 0.91) * 15.0, 2.0) - dy * dy * 16.0) * ${warmWish ? '1.35' : '1.15'};
+          ${
+            warmWish
+              ? `float crossGlint = (exp(-pow((along - 0.91) * 44.0, 2.0) - dy * dy * 4.2) + exp(-pow((along - 0.91) * 12.0, 2.0) - dy * dy * 48.0)) * 0.42;`
+              : `float crossGlint = 0.0;`
           }
-        `,
-        fragmentShader: /* glsl */ `
-          uniform float uProgress;
-          uniform float uOpacity;
-          uniform float uDirectSrgb;
-          varying vec2 vUv;
 
-          ${GLSL_OUTPUT_COLOR}
+          float alpha = clamp((lineMask * tailFade + headGlint + crossGlint) * uOpacity, 0.0, ${warmWish ? '0.94' : '0.88'});
+          if (alpha < 0.004) discard;
 
-          void main() {
-            // u = 1 is leading star head, u = 0 is fading gossamer tail; v = 0.5 is razor-thin core
-            float dy = abs(vUv.y - 0.5) * 2.0;
-            float along = vUv.x;
-            float coreWidth = mix(0.22, 0.06, 1.0 - along);
-            float lineMask = exp(-pow(dy / max(0.03, coreWidth), 2.0) * 3.8);
-            float tailFade = pow(along, 2.35) * (1.0 - smoothstep(0.92, 1.0, along));
-            float headGlint = exp(-pow((along - 0.91) * 16.0, 2.0) - dy * dy * 18.0) * 1.15;
+          vec3 cTail = ${warmWish ? 'vec3(0.84, 0.87, 0.96)' : 'vec3(0.70, 0.84, 0.98)'};
+          vec3 cHead = ${warmWish ? 'vec3(1.0, 0.96, 0.83)' : 'vec3(1.0, 0.96, 0.86)'};
+          vec3 col = mix(cTail, cHead, smoothstep(0.45, 0.94, along)) * ${warmWish ? '0.96' : '0.90'};
 
-            float alpha = clamp((lineMask * tailFade + headGlint) * uOpacity, 0.0, 0.88);
-            if (alpha < 0.004) discard;
-
-            vec3 cTail = vec3(0.70, 0.84, 0.98);
-            vec3 cHead = vec3(1.0, 0.96, 0.86);
-            vec3 col = mix(cTail, cHead, smoothstep(0.55, 0.95, along)) * 0.90;
-
-            gl_FragColor = finalizeEnvColor(col, alpha, uDirectSrgb);
-            if (uDirectSrgb <= 0.5) {
-              #include <colorspace_fragment>
-            }
+          gl_FragColor = finalizeEnvColor(col, alpha, uDirectSrgb);
+          if (uDirectSrgb <= 0.5) {
+            #include <colorspace_fragment>
           }
-        `,
-      }),
-    [useBloomComposer]
+        }
+      `,
+    });
+
+  const meteorMat = useMemo(() => createMeteorMat(false), [useBloomComposer]);
+  const userMat0 = useMemo(() => createMeteorMat(true), [useBloomComposer]);
+  const userMat1 = useMemo(() => createMeteorMat(true), [useBloomComposer]);
+
+  useEffect(
+    () => () => {
+      meteorMat.dispose();
+      userMat0.dispose();
+      userMat1.dispose();
+    },
+    [meteorMat, userMat0, userMat1]
   );
 
-  useEffect(() => () => meteorMat.dispose(), [meteorMat]);
-
-  useFrame((state) => {
+  useFrame((state, rawDelta) => {
+    const dt = Math.min(rawDelta, 0.05);
     const mesh = meshRef.current;
-    if (!mesh) return;
     const t = freezeTime !== null ? freezeTime : state.clock.getElapsedTime();
+    const direct = useBloomComposer ? 0.0 : 1.0;
+
+    // 1. User-Clicked Open-Sky Wish Shooting Stars (Independent 2-Slot Pool!)
+    const pool = userPoolRef.current;
+    const req = userMeteorRequestRef?.current;
+    if (req && req.nonce !== pool.lastNonce) {
+      pool.lastNonce = req.nonce;
+      const slot = pool.slots[pool.nextSlot % 2];
+      pool.nextSlot += 1;
+
+      const ndcX = THREE.MathUtils.clamp(req.nx * 2 - 1, -0.92, 0.92);
+      const ndcY = THREE.MathUtils.clamp(-(req.ny * 2 - 1), -0.2, 0.94);
+      tmpNear.set(ndcX, ndcY, 0.5).unproject(state.camera);
+      tmpDir.copy(tmpNear).sub(state.camera.position).normalize();
+      const tRay = (data.z - state.camera.position.z) / Math.min(-0.08, tmpDir.z);
+      const hitX = state.camera.position.x + tmpDir.x * tRay;
+      const hitY = state.camera.position.y + tmpDir.y * tRay;
+
+      const [xMin, xMax] = data.xRange;
+      const [yMin, yMax] = data.yRange;
+      const sx = THREE.MathUtils.clamp(hitX, xMin * 1.12, xMax * 1.12);
+      const sy = THREE.MathUtils.clamp(hitY, yMin * 0.72, yMax * 1.15);
+      // Sweep inward across the open starry sky so the streak reads gracefully regardless of click side
+      const dir = req.nx <= 0.56 ? 1 : -1;
+      const rnd = createSeededRandom(5502026 + req.nonce * 6151);
+      const lenX = (8.6 + rnd() * 3.8) * dir;
+      const lenY = -(2.4 + rnd() * 1.9);
+
+      slot.startPos.set(sx, sy, data.z + 0.6);
+      slot.endPos.set(sx + lenX, sy + lenY, data.z - 1.6);
+      slot.elapsed = 0;
+      slot.duration = 1.12 + rnd() * 0.24;
+      slot.tailLen = 5.0 + rnd() * 1.6;
+      slot.active = true;
+    }
+
+    const userMeshes = [userMesh0Ref.current, userMesh1Ref.current];
+    const userMats = [userMat0, userMat1];
+    for (let i = 0; i < 2; i++) {
+      const slot = pool.slots[i];
+      const um = userMeshes[i];
+      const uMat = userMats[i];
+      if (!um) continue;
+      if (!slot.active) {
+        um.visible = false;
+        continue;
+      }
+      slot.elapsed += dt;
+      const p = slot.elapsed / slot.duration;
+      if (p < 0 || p > 1) {
+        slot.active = false;
+        um.visible = false;
+        continue;
+      }
+      const ease = 1 - Math.pow(1 - p, 2.05);
+      const px = THREE.MathUtils.lerp(slot.startPos.x, slot.endPos.x, ease);
+      const py = THREE.MathUtils.lerp(slot.startPos.y, slot.endPos.y, ease);
+      const pz = THREE.MathUtils.lerp(slot.startPos.z, slot.endPos.z, ease);
+      const angle = Math.atan2(slot.endPos.y - slot.startPos.y, slot.endPos.x - slot.startPos.x);
+      const fadeIn = Math.min(1, p / 0.14);
+      const fadeOut = Math.pow(Math.max(0, 1 - p), 1.25);
+      const env = fadeIn * fadeOut;
+
+      um.visible = true;
+      um.position.set(px, py, pz);
+      um.rotation.set(0, 0, angle);
+      um.scale.set(slot.tailLen * (0.72 + 0.62 * env), 0.56, 1);
+      uMat.uniforms.uProgress.value = p;
+      uMat.uniforms.uOpacity.value = env * 0.96;
+      uMat.uniforms.uDirectSrgb.value = direct;
+    }
+
+    // 2. Existing Occasional Ambient Shooting Star (Completely Preserved!)
+    if (!mesh) return;
     const freq = Math.max(0.1, paramsRef.current.meteorFrequency);
     const st = activeRef.current;
 
@@ -1632,7 +1794,7 @@ function OutdoorV3Meteors({
       mesh.scale.set(5.4, 0.42, 1);
       meteorMat.uniforms.uProgress.value = 0.52;
       meteorMat.uniforms.uOpacity.value = 0.86;
-      meteorMat.uniforms.uDirectSrgb.value = useBloomComposer ? 0.0 : 1.0;
+      meteorMat.uniforms.uDirectSrgb.value = direct;
       return;
     }
 
@@ -1668,20 +1830,42 @@ function OutdoorV3Meteors({
     mesh.scale.set(3.4 + 2.8 * env, 0.36, 1);
     meteorMat.uniforms.uProgress.value = p;
     meteorMat.uniforms.uOpacity.value = env * 0.86;
-    meteorMat.uniforms.uDirectSrgb.value = useBloomComposer ? 0.0 : 1.0;
+    meteorMat.uniforms.uDirectSrgb.value = direct;
   });
 
   return (
-    <mesh
-      ref={meshRef}
-      name="OutdoorV3Meteors"
-      visible={false}
-      material={meteorMat}
-      renderOrder={5}
-      frustumCulled={false}
-    >
-      <planeGeometry args={[1, 1]} />
-    </mesh>
+    <group name="OutdoorV3MeteorsGroup">
+      <mesh
+        ref={meshRef}
+        name="OutdoorV3Meteors"
+        visible={false}
+        material={meteorMat}
+        renderOrder={5}
+        frustumCulled={false}
+      >
+        <planeGeometry args={[1, 1]} />
+      </mesh>
+      <mesh
+        ref={userMesh0Ref}
+        name="OutdoorV5UserMeteor0"
+        visible={false}
+        material={userMat0}
+        renderOrder={5}
+        frustumCulled={false}
+      >
+        <planeGeometry args={[1, 1]} />
+      </mesh>
+      <mesh
+        ref={userMesh1Ref}
+        name="OutdoorV5UserMeteor1"
+        visible={false}
+        material={userMat1}
+        renderOrder={5}
+        frustumCulled={false}
+      >
+        <planeGeometry args={[1, 1]} />
+      </mesh>
+    </group>
   );
 }
 
@@ -1696,6 +1880,8 @@ export interface OutdoorV3EnvironmentProps {
   envFlags: OutdoorV3EnvFlags;
   envParamsRef: MutableRefObject<OutdoorV3EnvParams>;
   meteorTriggerRef: MutableRefObject<number>;
+  lanternStateRef?: MutableRefObject<OutdoorLanternRuntimeState>;
+  userMeteorRequestRef?: MutableRefObject<OutdoorUserMeteorRequest | null>;
   useBloomComposer: boolean;
   isLite: boolean;
 }
@@ -1707,6 +1893,8 @@ export function OutdoorV3Environment({
   envFlags,
   envParamsRef,
   meteorTriggerRef,
+  lanternStateRef,
+  userMeteorRequestRef,
   useBloomComposer,
   isLite,
 }: OutdoorV3EnvironmentProps) {
@@ -1742,6 +1930,7 @@ export function OutdoorV3Environment({
           data={envData.meteor}
           paramsRef={envParamsRef}
           meteorTriggerRef={meteorTriggerRef}
+          userMeteorRequestRef={userMeteorRequestRef}
           useBloomComposer={useBloomComposer}
           freezeTime={freezeTime}
           forcePreview={soloMeteorPreview}
@@ -1781,6 +1970,7 @@ export function OutdoorV3Environment({
               seed={0.7 + idx * 2.41}
               groundNormal={calibration.groundNormal}
               paramsRef={envParamsRef}
+              lanternStateRef={lanternStateRef}
               useBloomComposer={useBloomComposer}
               freezeTime={freezeTime}
             />

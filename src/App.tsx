@@ -220,6 +220,7 @@ export function App() {
   const [appearanceId, setAppearanceId] = useState<AppearanceId>(() => loadSavedAppearanceId());
   const appearance = useMemo(() => getAppearance(appearanceId), [appearanceId]);
   const [sceneState, setSceneState] = useState<SceneState>('QUIET');
+  const [outdoorBenchMode, setOutdoorBenchMode] = useState(false);
 
   // Extensible Vintage Cabin ambient state (shared cleanly across Gaussian 3DGS & 2.5D fallback)
   const [cabinAmbience, setCabinAmbience] = useState<CabinAmbienceState>(loadInitialCabinAmbience);
@@ -337,12 +338,14 @@ export function App() {
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
         setFocusedPhotoId(null);
+        setOutdoorBenchMode(false);
       } else if (e.code === 'Space' && e.target === document.body) {
         if (!appearance.capabilities.supportsBloom) return;
         e.preventDefault();
         setSceneState((prev) => {
           const next = prev === 'QUIET' ? 'BLOOM' : 'QUIET';
           if (next === 'QUIET') setFocusedPhotoId(null);
+          if (next === 'BLOOM') setOutdoorBenchMode(false);
           return next;
         });
       }
@@ -402,6 +405,7 @@ export function App() {
       setAppearanceId(next.id);
       saveAppearanceId(next.id);
       setCabinInteraction(null);
+      setOutdoorBenchMode(false);
       if (next.capabilities.sceneType === 'vintage-cabin') {
         setCabinLoadState(INITIAL_CABIN_LOAD_STATE);
         setCabinLoadSessionKey((k) => k + 1);
@@ -514,6 +518,7 @@ export function App() {
     setSceneState((prev) => {
       const next = prev === 'QUIET' ? 'BLOOM' : 'QUIET';
       if (next === 'QUIET') setFocusedPhotoId(null);
+      if (next === 'BLOOM') setOutdoorBenchMode(false);
       return next;
     });
   }, [appearance.capabilities.supportsBloom]);
@@ -523,9 +528,11 @@ export function App() {
       if (!appearance.capabilities.supportsBloom) {
         setSceneState('QUIET');
         setFocusedPhotoId(null);
+        setOutdoorBenchMode(false);
         return;
       }
       if (nextState === 'QUIET') setFocusedPhotoId(null);
+      if (nextState === 'BLOOM') setOutdoorBenchMode(false);
       setSceneState(nextState);
     },
     [appearance.capabilities.supportsBloom]
@@ -684,6 +691,7 @@ export function App() {
     return null;
   }, [cabinInteraction]);
   const cabinInteractionLocked = isVintageCabin && cabinInteraction !== null;
+  const outdoorSoundEnabled = isPlaying && !autoplayBlocked;
 
   return (
     <div
@@ -698,6 +706,8 @@ export function App() {
         config={config}
         onConfigPatch={handleConfigPatch}
         onToggleBloom={handleToggleBloom}
+        outdoorBenchMode={outdoorBenchMode}
+        onExitOutdoorBenchMode={() => setOutdoorBenchMode(false)}
         cabinAmbience={cabinAmbience}
         onCabinAmbiencePatch={handleCabinAmbiencePatch}
         cabinEngine={cabinEngine}
@@ -848,6 +858,9 @@ export function App() {
               onFallbackTo25D={() =>
                 setOutdoorEngine(outdoorEngine === 'v2-gaussian' ? 'v2-2.5d' : 'v3-2.5d')
               }
+              soundEnabled={outdoorSoundEnabled}
+              benchMode={outdoorBenchMode}
+              onBenchModeChange={setOutdoorBenchMode}
               isLite={isLite}
             />
           ) : outdoorEngine === 'v3-2.5d' || outdoorEngine === 'v2-2.5d' ? (
@@ -864,6 +877,9 @@ export function App() {
               focusedPhotoId={focusedPhotoId}
               onSelectPhoto={setFocusedPhotoId}
               onTriggerSkyBurst={queueSnowBurst}
+              soundEnabled={outdoorSoundEnabled}
+              benchMode={outdoorBenchMode}
+              onBenchModeChange={setOutdoorBenchMode}
               isLite={isLite}
             />
           ) : (

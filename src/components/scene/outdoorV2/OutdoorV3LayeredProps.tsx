@@ -12,6 +12,7 @@ import type {
   OutdoorV3PropTelemetry,
   OutdoorV3PropTriggerBus,
 } from './outdoorV3PropsTypes';
+import { playOutdoorAcousticCue } from './outdoorV5Living';
 
 // ============================================================================
 // Cached High-Quality Transparent PNG Loader (with Load Telemetry & Anisotropy)
@@ -627,6 +628,7 @@ interface PropFusionGrading {
 
 interface LayeredPropSpec {
   name: string;
+  propKind?: 'snowman' | 'sled' | 'gifts';
   url: string;
   /** Optional pixel-accurate per-box bottom silhouette & ink-outline mask (linear RGB) */
   fusionMaskUrl?: string;
@@ -657,20 +659,252 @@ interface LayeredPropSpec {
   coupleCabinBreath?: boolean;
 }
 
+// ============================================================================
+// 2C. Lightweight Pre-Allocated Snow Shedding / Powder Kickup Burst
+//     - Used by Snowman (hat brim & shoulders) & Sled (wooden runner track)
+//     - Zero runtime allocation, additive/soft-white winter snowflakes!
+// ============================================================================
+
+function PropSnowPuff({
+  kind,
+  origin,
+  triggerNonceRef,
+  useBloomComposer,
+}: {
+  kind: 'snowman' | 'sled';
+  origin: [number, number, number];
+  triggerNonceRef: MutableRefObject<number>;
+  useBloomComposer: boolean;
+}) {
+  const count = kind === 'snowman' ? 28 : 30;
+  const ptsRef = useRef<THREE.Points | null>(null);
+  const stateRef = useRef<{
+    active: boolean;
+    lastNonce: number;
+    elapsed: number;
+    duration: number;
+    vel: Float32Array;
+    initPos: Float32Array;
+    delays: Float32Array;
+  }>({
+    active: false,
+    lastNonce: 0,
+    elapsed: 0,
+    duration: kind === 'snowman' ? 1.85 : 1.75,
+    vel: new Float32Array(count * 3),
+    initPos: new Float32Array(count * 3),
+    delays: new Float32Array(count),
+  });
+
+  const buffers = useMemo(() => {
+    const positions = new Float32Array(count * 3);
+    const sizes = new Float32Array(count);
+    const alphas = new Float32Array(count);
+    for (let i = 0; i < count; i++) {
+      sizes[i] = kind === 'snowman' ? 0.048 + (i % 5) * 0.014 : 0.042 + (i % 4) * 0.014;
+      alphas[i] = 0;
+    }
+    return { positions, sizes, alphas };
+  }, [count, kind]);
+
+  const mat = useMemo(
+    () =>
+      new THREE.ShaderMaterial({
+        uniforms: {
+          uPointScale: { value: 600 },
+          uDirectSrgb: { value: useBloomComposer ? 0.0 : 1.0 },
+        },
+        transparent: true,
+        depthWrite: false,
+        depthTest: true,
+        vertexShader: /* glsl */ `
+          attribute float aSize;
+          attribute float aAlpha;
+          uniform float uPointScale;
+          varying float vAlpha;
+          void main() {
+            vAlpha = aAlpha;
+            vec4 mv = modelViewMatrix * vec4(position, 1.0);
+            gl_PointSize = clamp((aSize * uPointScale) / max(1.0, -mv.z), 1.5, 13.0);
+            gl_Position = projectionMatrix * mv;
+          }
+        `,
+        fragmentShader: /* glsl */ `
+          uniform float uDirectSrgb;
+          varying float vAlpha;
+          void main() {
+            if (vAlpha < 0.005) discard;
+            vec2 p = (gl_PointCoord - 0.5) * 2.0;
+            float r2 = dot(p, p);
+            if (r2 > 1.0) discard;
+            float soft = exp(-r2 * 4.2) * (1.0 - smoothstep(0.55, 1.0, sqrt(r2)));
+            float a = clamp(soft * vAlpha, 0.0, 0.82);
+            if (a < 0.005) discard;
+            vec3 col = vec3(0.84, 0.87, 0.92);
+            if (uDirectSrgb > 0.5) {
+              gl_FragColor = vec4(pow(col, vec3(1.0 / 2.2)), a);
+            } else {
+              gl_FragColor = vec4(col, a);
+            }
+          }
+        `,
+      }),
+    [useBloomComposer]
+  );
+
+  useEffect(() => () => mat.dispose(), [mat]);
+
+  useFrame((state, rawDelta) => {
+    const dt = Math.min(rawDelta, 0.05);
+    const st = stateRef.current;
+    const pts = ptsRef.current;
+    if (!pts) return;
+
+    if (triggerNonceRef.current !== st.lastNonce) {
+      st.lastNonce = triggerNonceRef.current;
+      st.active = true;
+      st.elapsed = 0;
+      let seed = (st.lastNonce * 2654435761 + (kind === 'snowman' ? 137 : 881)) >>> 0;
+      const rnd = () => {
+        seed = (seed * 1664525 + 1013904223) >>> 0;
+        return seed / 4294967296;
+      };
+      for (let i = 0; i < count; i++) {
+        if (kind === 'snowman') {
+          // Shed from black hat brim (y~1.22..1.38) & snowy shoulders (y~0.82..0.98)
+          const fromHat = i < Math.floor(count * 0.55);
+          const x = (rnd() - 0.5) * (fromHat ? 0.36 : 0.62);
+          const y = fromHat ? 1.18 + rnd() * 0.22 : 0.78 + rnd() * 0.22;
+          const z = 0.08 + rnd() * 0.14;
+          st.initPos[i * 3] = x;
+          st.initPos[i * 3 + 1] = y;
+          st.initPos[i * 3 + 2] = z;
+          st.vel[i * 3] = (x >= 0 ? 1 : -1) * (0.08 + rnd() * 0.18) + (rnd() - 0.5) * 0.08;
+          st.vel[i * 3 + 1] = 0.05 + rnd() * 0.12;
+          st.vel[i * 3 + 2] = 0.04 + rnd() * 0.10;
+          st.delays[i] = rnd() * 0.24;
+        } else {
+          // Fine snow powder kicking up along the curved wooden sled runners!
+          const tTrack = rnd();
+          const x = (tTrack - 0.5) * 0.98;
+          const y = 0.04 + rnd() * 0.08;
+          const z = 0.08 + (rnd() - 0.5) * 0.28;
+          st.initPos[i * 3] = x;
+          st.initPos[i * 3 + 1] = y;
+          st.initPos[i * 3 + 2] = z;
+          // Spray backward-right opposite the forward-left glide + light upward puff
+          st.vel[i * 3] = 0.14 + rnd() * 0.28;
+          st.vel[i * 3 + 1] = 0.18 + rnd() * 0.24;
+          st.vel[i * 3 + 2] = -0.06 + (rnd() - 0.5) * 0.18;
+          st.delays[i] = rnd() * 0.36;
+        }
+      }
+      pts.visible = true;
+    }
+
+    if (!st.active) {
+      pts.visible = false;
+      return;
+    }
+
+    st.elapsed += dt;
+    const pr = state.gl.getPixelRatio();
+    const fovRad =
+      state.camera instanceof THREE.PerspectiveCamera
+        ? THREE.MathUtils.degToRad(state.camera.fov)
+        : THREE.MathUtils.degToRad(45);
+    mat.uniforms.uPointScale.value = (state.size.height * pr) / (2 * Math.tan(fovRad * 0.5));
+    mat.uniforms.uDirectSrgb.value = useBloomComposer ? 0.0 : 1.0;
+
+    const posAttr = pts.geometry.attributes.position as THREE.BufferAttribute;
+    const alphaAttr = pts.geometry.attributes.aAlpha as THREE.BufferAttribute;
+    const pArr = posAttr.array as Float32Array;
+    const aArr = alphaAttr.array as Float32Array;
+    let anyAlive = false;
+
+    const gravity = kind === 'snowman' ? 0.42 : 0.62;
+    for (let i = 0; i < count; i++) {
+      const localT = st.elapsed - st.delays[i];
+      const lifeDur = st.duration - st.delays[i];
+      if (localT <= 0 || localT >= lifeDur) {
+        aArr[i] = 0;
+        continue;
+      }
+      anyAlive = true;
+      const u = localT / Math.max(0.2, lifeDur);
+      const drag = 1.0 - Math.exp(-localT * 1.9);
+      const flutter = Math.sin(localT * 5.2 + i * 1.7) * 0.035 * u;
+      pArr[i * 3] = st.initPos[i * 3] + st.vel[i * 3] * drag * 0.65 + flutter;
+      pArr[i * 3 + 1] = Math.max(
+        0.02,
+        st.initPos[i * 3 + 1] + st.vel[i * 3 + 1] * localT - 0.5 * gravity * localT * localT
+      );
+      pArr[i * 3 + 2] = st.initPos[i * 3 + 2] + st.vel[i * 3 + 2] * drag * 0.65;
+
+      const fadeIn = Math.min(1, u / 0.14);
+      const fadeOut = Math.pow(Math.max(0, 1 - u), 1.38);
+      aArr[i] = fadeIn * fadeOut * (kind === 'snowman' ? 0.90 : 0.78);
+    }
+
+    posAttr.needsUpdate = true;
+    alphaAttr.needsUpdate = true;
+    if (!anyAlive && st.elapsed > st.duration) {
+      st.active = false;
+      pts.visible = false;
+    }
+  });
+
+  return (
+    <points
+      ref={ptsRef}
+      position={origin}
+      visible={false}
+      material={mat}
+      renderOrder={7}
+      frustumCulled={false}
+    >
+      <bufferGeometry>
+        <bufferAttribute attach="attributes-position" args={[buffers.positions, 3]} />
+        <bufferAttribute attach="attributes-aSize" args={[buffers.sizes, 1]} />
+        <bufferAttribute attach="attributes-aAlpha" args={[buffers.alphas, 1]} />
+      </bufferGeometry>
+    </points>
+  );
+}
+
+interface SnowmanMotionState {
+  active: boolean;
+  elapsed: number;
+  duration: number;
+  dir: number;
+}
+
+interface SledMotionState {
+  active: boolean;
+  elapsed: number;
+  duration: number;
+}
+
 function LayeredPropCard({
   spec,
   calibration,
   bloomChoreoRef,
   useBloomComposer,
   onLoaded,
-  motionStateRef,
+  snowmanMotionRef,
+  sledMotionRef,
+  onClickProp,
+  onHoverProp,
 }: {
   spec: LayeredPropSpec;
   calibration: OutdoorV2TreeCalibration;
   bloomChoreoRef: MutableRefObject<OutdoorBloomChoreographyState>;
   useBloomComposer: boolean;
   onLoaded?: (loadMs: number) => void;
-  motionStateRef?: MutableRefObject<{ active: boolean; elapsed: number; duration: number; dir: number }>;
+  snowmanMotionRef?: MutableRefObject<SnowmanMotionState>;
+  sledMotionRef?: MutableRefObject<SledMotionState>;
+  onClickProp?: () => void;
+  onHoverProp?: (hovered: boolean) => void;
 }) {
   const { texture, loadMs } = useCachedPngProp(spec.url, true, false);
   const { texture: fusionMask } = useCachedPngProp(
@@ -717,6 +951,9 @@ function LayeredPropCard({
           uLightPulse: { value: 1.0 },
           uGalaxyReflect: { value: 0.0 },
           uSwayRad: { value: 0.0 },
+          uHeadTiltRad: { value: 0.0 },
+          uScarfWave: { value: 0.0 },
+          uHoverGlow: { value: 0.0 },
           uDirectSrgb: { value: useBloomComposer ? 0.0 : 1.0 },
         },
         transparent: true,
@@ -726,12 +963,15 @@ function LayeredPropCard({
         vertexShader: /* glsl */ `
           uniform float uReliefDepth;
           uniform float uSwayRad;
+          uniform float uHeadTiltRad;
+          uniform float uScarfWave;
           uniform float uBottomMargin;
           varying vec2 vUv;
 
           void main() {
             vUv = uv;
             vec3 pos = position;
+            float propH = ${spec.heightMeters.toFixed(4)};
 
             // Subtle 2.5D rounded relief curvature (peaks gently at mid-center, strictly 0 along bottom ground line!)
             float hNorm = clamp((uv.y - uBottomMargin) / max(0.01, 1.0 - uBottomMargin), 0.0, 1.0);
@@ -739,15 +979,41 @@ function LayeredPropCard({
             float yArch = sin(hNorm * 3.14159265);
             pos.z += uReliefDepth * xArch * yArch;
 
-            // Reserved subtle gentle sway anchored strictly at ground base (0 by default -> purely static!)
+            // 1. Snowman neck-articulated head tilt & scarf tail follow-through (zero head/body split!)
+            if (abs(uHeadTiltRad) > 0.0001) {
+              // Neck sits right inside thick knit red scarf collar (hNorm ~ 0.62)
+              float headW = smoothstep(0.56, 0.69, hNorm);
+              if (headW > 0.001) {
+                float ang = uHeadTiltRad * headW;
+                float s = sin(ang);
+                float c = cos(ang);
+                float neckY = (0.61 - 0.5) * propH;
+                float dy = pos.y - neckY;
+                float nx = pos.x * c - dy * s;
+                float ny = pos.x * s + dy * c + neckY;
+                pos.x = nx;
+                pos.y = ny;
+              }
+            }
+
+            if (abs(uScarfWave) > 0.0001) {
+              // Localized to hanging right knit scarf tails (uv.x in [0.46..0.67], uv.y in [0.37..0.58])
+              float scarfU = smoothstep(0.45, 0.52, uv.x) * smoothstep(0.69, 0.61, uv.x);
+              float scarfV = smoothstep(0.35, 0.43, uv.y) * smoothstep(0.60, 0.52, uv.y);
+              float tailHang = 1.0 - smoothstep(0.38, 0.57, uv.y);
+              pos.x += uScarfWave * scarfU * scarfV * (0.45 + 0.55 * tailHang);
+              pos.z += abs(uScarfWave) * 0.45 * scarfU * scarfV;
+            }
+
+            // 2. Ground-anchored gentle body sway (snowman) or subtle inertia rock (sled)
             if (abs(uSwayRad) > 0.0001) {
-              float flex = pow(hNorm, 1.35);
+              float flex = smoothstep(0.06, 0.34, hNorm) * (0.55 + 0.45 * hNorm);
               float ang = uSwayRad * flex;
               float s = sin(ang);
               float c = cos(ang);
-              float yFromBase = pos.y + 0.5 * ${spec.heightMeters.toFixed(4)};
+              float yFromBase = pos.y + 0.5 * propH;
               float nx = pos.x * c - yFromBase * s;
-              float ny = pos.x * s + yFromBase * c - 0.5 * ${spec.heightMeters.toFixed(4)};
+              float ny = pos.x * s + yFromBase * c - 0.5 * propH;
               pos.x = nx;
               pos.y = ny;
             }
@@ -773,6 +1039,7 @@ function LayeredPropCard({
           uniform float uBottomMargin;
           uniform float uLightPulse;
           uniform float uGalaxyReflect;
+          uniform float uHoverGlow;
           uniform float uDirectSrgb;
           varying vec2 vUv;
 
@@ -849,8 +1116,11 @@ function LayeredPropCard({
               col *= mix(vec3(1.0), aoTint, baseCrease * uBaseAo);
             }
 
-            // 6. Overall exposure match + soft-knee highlight ceiling (< 0.93) so selective HDR Bloom (0.98) never blows out PNG art!
-            col *= uExposure;
+            // 6. Overall exposure match + subtle hover catchlight + soft-knee highlight ceiling (< 0.93)
+            col *= uExposure * (1.0 + uHoverGlow * 0.95);
+            if (uHoverGlow > 0.002) {
+              col += vec3(0.048, 0.036, 0.016) * uHoverGlow;
+            }
             col = col / (1.0 + max(vec3(0.0), col - vec3(0.76)) * 0.75);
             col = min(col, vec3(0.92));
 
@@ -922,8 +1192,11 @@ function LayeredPropCard({
 
   useEffect(() => () => mat.dispose(), [mat]);
 
+  const rootGroupRef = useRef<THREE.Group | null>(null);
   const cardGroupRef = useRef<THREE.Group | null>(null);
   const worldVec = useMemo(() => new THREE.Vector3(), []);
+  const hoveredRef = useRef(false);
+  const downPtRef = useRef<{ x: number; y: number } | null>(null);
 
   useFrame((state, rawDelta) => {
     const dt = Math.min(rawDelta, 0.05);
@@ -936,9 +1209,13 @@ function LayeredPropCard({
       const dx = state.camera.position.x - worldVec.x;
       const dz = state.camera.position.z - worldVec.z;
       const camYaw = Math.atan2(dx, dz);
-      // Blend subtly from baseYaw toward camera angle so perspective stays rock-solid with zero flat shear
       grp.rotation.y = spec.baseYaw + (camYaw - spec.baseYaw) * spec.semiBillboard;
     }
+
+    // Smooth whisper-soft hover highlight
+    const targetHover = hoveredRef.current ? 0.065 : 0.0;
+    mat.uniforms.uHoverGlow.value +=
+      (targetHover - mat.uniforms.uHoverGlow.value) * Math.min(1, dt * 10);
 
     // Harmonize live courtyard lighting rhythm (tree warmth / cabin hearth breathing)
     const choreo = bloomChoreoRef.current;
@@ -953,17 +1230,66 @@ function LayeredPropCard({
       mat.uniforms.uGalaxyReflect.value = choreo.snowStarlightReflect * 0.45;
     }
 
-    // Reserved subtle optional motion hook for Snowman (remains strictly 0 / static unless triggered!)
-    const mst = motionStateRef?.current;
-    if (mst && mst.active) {
-      mst.elapsed += dt;
-      const u = Math.min(1, mst.elapsed / mst.duration);
+    // 01. Snowman articulated greeting: curious head tilt + gentle grounded sway + delayed scarf tail wave!
+    const sm = snowmanMotionRef?.current;
+    if (sm && sm.active) {
+      sm.elapsed += dt;
+      const u = Math.min(1, sm.elapsed / sm.duration);
+      // Warm friendly curve: brisk curious tilt -> cheerful brief hold -> soft counter-sway -> calm settle
       const env = Math.sin(u * Math.PI);
-      const damp = Math.exp(-u * 2.2);
-      mat.uniforms.uSwayRad.value = mst.dir * 0.048 * Math.sin(u * Math.PI * 2.0) * damp * env;
+      const damp = Math.exp(-u * 1.95);
+      const headWave =
+        Math.sin(u * Math.PI * 1.85) * 0.78 + Math.sin(u * Math.PI * 3.7) * 0.22;
+      const bodyWave = Math.sin(u * Math.PI * 2.0 - 0.25);
+      const scarfLag = Math.sin(Math.max(0, u - 0.06) * Math.PI * 3.2);
+
+      mat.uniforms.uHeadTiltRad.value = sm.dir * 0.125 * headWave * damp * Math.pow(env, 0.55);
+      mat.uniforms.uSwayRad.value = sm.dir * 0.048 * bodyWave * damp * env;
+      mat.uniforms.uScarfWave.value = sm.dir * 0.028 * scarfLag * Math.exp(-u * 1.6) * env;
+
       if (u >= 1) {
-        mst.active = false;
+        sm.active = false;
+        mat.uniforms.uHeadTiltRad.value = 0.0;
         mat.uniforms.uSwayRad.value = 0.0;
+        mat.uniforms.uScarfWave.value = 0.0;
+      }
+    }
+
+    // 02. Sled runner glide strictly along SHARP clearingPlane slope (card + shadow move together -> 0 float!)
+    const sl = sledMotionRef?.current;
+    const rootGrp = rootGroupRef.current;
+    if (sl && rootGrp) {
+      if (sl.active) {
+        sl.elapsed += dt;
+        const u = Math.min(1, sl.elapsed / sl.duration);
+        // Smooth asymmetric glide: crisp slide forward along curved runners (~0.38) -> gentle snow catch -> smooth return
+        const forward = u < 0.42
+          ? Math.sin((u / 0.42) * Math.PI * 0.5)
+          : Math.pow(0.5 + 0.5 * Math.cos(((u - 0.42) / 0.58) * Math.PI), 1.15);
+        const glideDist = 0.175 * forward;
+        // Sled front runners glide diagonally forward-left, cleanly clear of snowman's base
+        const dirX = -0.68;
+        const dirZ = 0.73;
+        const dx = dirX * glideDist;
+        const dz = dirZ * glideDist;
+        const dy = calibration.groundPlane.a * dx + calibration.groundPlane.b * dz;
+        rootGrp.position.set(
+          spec.worldPos[0] + dx,
+          spec.worldPos[1] + dy,
+          spec.worldPos[2] + dz
+        );
+        // Subtle inertia pitch/roll rock as runners bite into snow & ease back
+        const rockEnv = Math.sin(u * Math.PI);
+        const rockWave = Math.sin(u * Math.PI * 3.0) * Math.exp(-u * 1.7);
+        mat.uniforms.uSwayRad.value = 0.036 * rockWave * rockEnv;
+
+        if (u >= 1) {
+          sl.active = false;
+          rootGrp.position.set(spec.worldPos[0], spec.worldPos[1], spec.worldPos[2]);
+          mat.uniforms.uSwayRad.value = 0.0;
+        }
+      } else {
+        rootGrp.position.set(spec.worldPos[0], spec.worldPos[1], spec.worldPos[2]);
       }
     }
   });
@@ -971,10 +1297,12 @@ function LayeredPropCard({
   if (!texture) return null;
 
   const shOff = spec.shadow.offsetXZ ?? [0, 0];
+  const segX = spec.propKind === 'snowman' ? 20 : 14;
+  const segY = spec.propKind === 'snowman' ? 28 : 14;
 
   return (
-    <group name={spec.name} position={spec.worldPos}>
-      {/* Ground Contact Shadow aligned strictly to SHARP clearingPlane surface */}
+    <group ref={rootGroupRef} name={spec.name} position={spec.worldPos}>
+      {/* Ground Contact Shadow aligned strictly to SHARP clearingPlane surface (co-moves with sliding sled!) */}
       {spec.bakedGroundShadow ? (
         <BakedGiftGroundFusion
           cfg={spec.bakedGroundShadow}
@@ -1004,8 +1332,45 @@ function LayeredPropCard({
           material={mat}
           renderOrder={spec.renderOrder}
           frustumCulled={false}
+          onPointerOver={
+            onHoverProp
+              ? (e) => {
+                  e.stopPropagation();
+                  hoveredRef.current = true;
+                  onHoverProp(true);
+                }
+              : undefined
+          }
+          onPointerOut={
+            onHoverProp
+              ? (e) => {
+                  e.stopPropagation();
+                  hoveredRef.current = false;
+                  onHoverProp(false);
+                }
+              : undefined
+          }
+          onPointerDown={
+            onClickProp
+              ? (e) => {
+                  downPtRef.current = { x: e.clientX, y: e.clientY };
+                }
+              : undefined
+          }
+          onPointerUp={
+            onClickProp
+              ? (e) => {
+                  const down = downPtRef.current;
+                  downPtRef.current = null;
+                  if (!down) return;
+                  if (Math.hypot(e.clientX - down.x, e.clientY - down.y) > 7) return;
+                  e.stopPropagation();
+                  onClickProp();
+                }
+              : undefined
+          }
         >
-          <planeGeometry args={[widthMeters, spec.heightMeters, 12, 12]} />
+          <planeGeometry args={[widthMeters, spec.heightMeters, segX, segY]} />
         </mesh>
       </group>
     </group>
@@ -1048,6 +1413,7 @@ function buildOutdoorV3LayeredSpecs(
     return {
       snowman: {
         name: 'OutdoorV3LayeredSnowman',
+        propKind: 'snowman',
         url: './scenes/outdoor_v3/props/snowman_clean.png',
         aspect: 0.7581,
         bottomMarginFrac: 0.0341,
@@ -1078,6 +1444,7 @@ function buildOutdoorV3LayeredSpecs(
       },
       sled: {
         name: 'OutdoorV3LayeredSledGifts',
+        propKind: 'sled',
         url: './scenes/outdoor_v3/props/sled_gifts_clean.png',
         aspect: 1.6809,
         bottomMarginFrac: 0.0331,
@@ -1173,6 +1540,7 @@ function buildOutdoorV3LayeredSpecs(
   return {
     snowman: {
       name: 'OutdoorV3LayeredSnowman',
+      propKind: 'snowman',
       url: './scenes/outdoor_v3/props/snowman_clean.png',
       aspect: 0.7581,
       bottomMarginFrac: 0.0341,
@@ -1203,6 +1571,7 @@ function buildOutdoorV3LayeredSpecs(
     },
     sled: {
       name: 'OutdoorV3LayeredSledGifts',
+      propKind: 'sled',
       url: './scenes/outdoor_v3/props/sled_gifts_clean.png',
       aspect: 1.6809,
       bottomMarginFrac: 0.0331,
@@ -1291,6 +1660,12 @@ export interface OutdoorV3LayeredPropsProps {
   useBloomComposer: boolean;
   /** Disable SHARP foreground depth occluder in 2.5D mode (2.5D uses HTML fg cutout layer) */
   enableFgDepthOccluder?: boolean;
+  soundEnabled?: boolean;
+  onPropInteract?: () => void;
+  onHoverTargetChange?: (
+    target: 'snowman' | 'sled' | null,
+    labelPos?: [number, number, number]
+  ) => void;
   propBusRef?: MutableRefObject<OutdoorV3PropTriggerBus | null>;
 }
 
@@ -1301,6 +1676,9 @@ export function OutdoorV3LayeredProps({
   propFlags,
   useBloomComposer,
   enableFgDepthOccluder = true,
+  soundEnabled = true,
+  onPropInteract,
+  onHoverTargetChange,
   propBusRef,
 }: OutdoorV3LayeredPropsProps) {
   const specs = useMemo(
@@ -1308,8 +1686,25 @@ export function OutdoorV3LayeredProps({
     [variant, calibration]
   );
 
-  // Reserved subtle animation state for Snowman (strictly static unless explicitly triggered!)
-  const snowmanMotionRef = useRef({ active: false, elapsed: 0, duration: 1.8, dir: 1 });
+  const soundEnabledRef = useRef(soundEnabled);
+  soundEnabledRef.current = soundEnabled;
+
+  // 01. Snowman greeting + snow shedding state
+  const snowmanMotionRef = useRef<SnowmanMotionState>({
+    active: false,
+    elapsed: 0,
+    duration: 2.15,
+    dir: 1,
+  });
+  const snowmanPuffNonceRef = useRef(0);
+
+  // 02. Sled grounded runner glide + snow powder kickup state
+  const sledMotionRef = useRef<SledMotionState>({
+    active: false,
+    elapsed: 0,
+    duration: 2.15,
+  });
+  const sledPuffNonceRef = useRef(0);
 
   const telemetryRef = useRef<OutdoorV3PropTelemetry>({
     loaded: { snowman: false, sled: false, gifts: false },
@@ -1325,23 +1720,44 @@ export function OutdoorV3LayeredProps({
     },
   });
 
+  const triggerSnowmanAction = useMemo(
+    () => () => {
+      onPropInteract?.();
+      telemetryRef.current.interactions.snowmanClicks += 1;
+      const m = snowmanMotionRef.current;
+      m.active = true;
+      m.elapsed = 0;
+      m.dir = -m.dir;
+      snowmanPuffNonceRef.current += 1;
+      playOutdoorAcousticCue('snowman', soundEnabledRef.current, m.dir > 0 ? 1.04 : 0.96);
+    },
+    [onPropInteract]
+  );
+
+  const triggerSledAction = useMemo(
+    () => () => {
+      onPropInteract?.();
+      telemetryRef.current.interactions.sledClicks += 1;
+      const m = sledMotionRef.current;
+      m.active = true;
+      m.elapsed = 0;
+      sledPuffNonceRef.current += 1;
+      playOutdoorAcousticCue('sled', soundEnabledRef.current, 1.0);
+    },
+    [onPropInteract]
+  );
+
   useEffect(() => {
     if (!propBusRef) return;
     propBusRef.current = {
-      // Reserved gentle subtle snowman sway hook (no-op unless explicitly invoked)
-      triggerSnowman: () => {
-        snowmanMotionRef.current.active = true;
-        snowmanMotionRef.current.elapsed = 0;
-        snowmanMotionRef.current.dir = -snowmanMotionRef.current.dir;
-      },
-      // Static decorative props: intentionally no-op in layered static stage
-      triggerSled: () => {},
+      triggerSnowman: triggerSnowmanAction,
+      triggerSled: triggerSledAction,
       triggerGift: () => {},
       getTelemetry: () => ({
         loaded: { ...telemetryRef.current.loaded },
         loadMs: { ...telemetryRef.current.loadMs },
         snowmanState: snowmanMotionRef.current.active ? 'acting' : 'idle',
-        sledState: 'idle',
+        sledState: sledMotionRef.current.active ? 'acting' : 'idle',
         openGifts: {},
         interactions: { ...telemetryRef.current.interactions },
       }),
@@ -1349,9 +1765,19 @@ export function OutdoorV3LayeredProps({
     return () => {
       propBusRef.current = null;
     };
-  }, [propBusRef]);
+  }, [propBusRef, triggerSnowmanAction, triggerSledAction]);
 
   const anyVisible = propFlags.snowman || propFlags.sled || propFlags.gifts;
+  const snowmanLabelPos: [number, number, number] = [
+    specs.snowman.worldPos[0],
+    specs.snowman.worldPos[1] + specs.snowman.heightMeters + 0.14,
+    specs.snowman.worldPos[2],
+  ];
+  const sledLabelPos: [number, number, number] = [
+    specs.sled.worldPos[0],
+    specs.sled.worldPos[1] + specs.sled.heightMeters + 0.14,
+    specs.sled.worldPos[2],
+  ];
 
   return (
     <group name="OutdoorV3LayeredPngPropsAssembly">
@@ -1359,30 +1785,55 @@ export function OutdoorV3LayeredProps({
       {enableFgDepthOccluder && anyVisible && <OutdoorV3SharpFgOccluder variant={variant} />}
 
       {propFlags.snowman && (
-        <LayeredPropCard
-          spec={specs.snowman}
-          calibration={calibration}
-          bloomChoreoRef={bloomChoreoRef}
-          useBloomComposer={useBloomComposer}
-          motionStateRef={snowmanMotionRef}
-          onLoaded={(ms) => {
-            telemetryRef.current.loaded.snowman = true;
-            telemetryRef.current.loadMs.snowman = ms;
-          }}
-        />
+        <>
+          <LayeredPropCard
+            spec={specs.snowman}
+            calibration={calibration}
+            bloomChoreoRef={bloomChoreoRef}
+            useBloomComposer={useBloomComposer}
+            snowmanMotionRef={snowmanMotionRef}
+            onClickProp={triggerSnowmanAction}
+            onHoverProp={(hovered) =>
+              onHoverTargetChange?.(hovered ? 'snowman' : null, hovered ? snowmanLabelPos : undefined)
+            }
+            onLoaded={(ms) => {
+              telemetryRef.current.loaded.snowman = true;
+              telemetryRef.current.loadMs.snowman = ms;
+            }}
+          />
+          <PropSnowPuff
+            kind="snowman"
+            origin={specs.snowman.worldPos}
+            triggerNonceRef={snowmanPuffNonceRef}
+            useBloomComposer={useBloomComposer}
+          />
+        </>
       )}
 
       {propFlags.sled && (
-        <LayeredPropCard
-          spec={specs.sled}
-          calibration={calibration}
-          bloomChoreoRef={bloomChoreoRef}
-          useBloomComposer={useBloomComposer}
-          onLoaded={(ms) => {
-            telemetryRef.current.loaded.sled = true;
-            telemetryRef.current.loadMs.sled = ms;
-          }}
-        />
+        <>
+          <LayeredPropCard
+            spec={specs.sled}
+            calibration={calibration}
+            bloomChoreoRef={bloomChoreoRef}
+            useBloomComposer={useBloomComposer}
+            sledMotionRef={sledMotionRef}
+            onClickProp={triggerSledAction}
+            onHoverProp={(hovered) =>
+              onHoverTargetChange?.(hovered ? 'sled' : null, hovered ? sledLabelPos : undefined)
+            }
+            onLoaded={(ms) => {
+              telemetryRef.current.loaded.sled = true;
+              telemetryRef.current.loadMs.sled = ms;
+            }}
+          />
+          <PropSnowPuff
+            kind="sled"
+            origin={specs.sled.worldPos}
+            triggerNonceRef={sledPuffNonceRef}
+            useBloomComposer={useBloomComposer}
+          />
+        </>
       )}
 
       {propFlags.gifts && (

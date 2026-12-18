@@ -260,6 +260,8 @@ interface HudOverlayProps {
   config: SceneConfig;
   onConfigPatch: (patch: Partial<SceneConfig>) => void;
   onToggleBloom: () => void;
+  outdoorBenchMode?: boolean;
+  onExitOutdoorBenchMode?: () => void;
   cabinAmbience: CabinAmbienceState;
   onCabinAmbiencePatch: (patch: Partial<CabinAmbienceState>) => void;
   cabinEngine?: CabinEngineMode;
@@ -307,6 +309,8 @@ export function HudOverlay({
   config,
   onConfigPatch,
   onToggleBloom,
+  outdoorBenchMode = false,
+  onExitOutdoorBenchMode,
   cabinAmbience,
   onCabinAmbiencePatch,
   cabinEngine = 'gaussian',
@@ -365,13 +369,13 @@ export function HudOverlay({
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [activePanel]);
 
-  // Close open HUD panels whenever an immersive cabin interaction overlay opens
+  // Close open HUD panels whenever an immersive cabin interaction overlay or quiet bench view opens
   useEffect(() => {
-    if (cabinInteraction) {
+    if (cabinInteraction || outdoorBenchMode) {
       setActivePanel('none');
       setExploreBarOpen(false);
     }
-  }, [cabinInteraction]);
+  }, [cabinInteraction, outdoorBenchMode]);
 
   const togglePanel = (panel: Exclude<ActivePanel, 'none'>) => {
     setActivePanel((prev) => {
@@ -397,6 +401,7 @@ export function HudOverlay({
 
   const isBloomed = appearance.capabilities.supportsBloom && sceneState === 'BLOOM';
   const isVintageCabin = appearance.capabilities.sceneType === 'vintage-cabin';
+  const isOutdoorBench = !isVintageCabin && outdoorBenchMode;
   const soundActive = isPlaying && !autoplayBlocked;
 
   const gestureStatusText =
@@ -448,7 +453,9 @@ export function HudOverlay({
         <>
           {/* Restrained localized corner feathers strictly behind outdoor masthead & nav over snowy pine boughs */}
           <div
-            className="fixed left-0 top-0 w-[62vw] sm:w-[420px] h-56 sm:h-64 pointer-events-none -z-10"
+            className={`fixed left-0 top-0 w-[62vw] sm:w-[420px] h-56 sm:h-64 pointer-events-none -z-10 transition-opacity duration-700 ${
+              isOutdoorBench ? 'opacity-0' : 'opacity-100'
+            }`}
             style={{
               background:
                 'radial-gradient(ellipse at 12% 14%, rgba(4, 10, 24, 0.62) 0%, rgba(4, 10, 24, 0.28) 48%, transparent 78%)',
@@ -456,7 +463,9 @@ export function HudOverlay({
             aria-hidden="true"
           />
           <div
-            className="fixed right-0 top-0 w-[62vw] sm:w-[540px] h-44 sm:h-36 pointer-events-none -z-10"
+            className={`fixed right-0 top-0 w-[62vw] sm:w-[540px] h-44 sm:h-36 pointer-events-none -z-10 transition-opacity duration-700 ${
+              isOutdoorBench ? 'opacity-0' : 'opacity-100'
+            }`}
             style={{
               background:
                 'radial-gradient(ellipse 78% 85% at 76% 16%, rgba(4, 10, 24, 0.68) 0%, rgba(4, 10, 24, 0.34) 54%, transparent 82%)',
@@ -465,7 +474,9 @@ export function HudOverlay({
           />
           {/* Focused lower-center readability cushion behind the editorial action dock over bright snow */}
           <div
-            className="fixed inset-x-0 bottom-0 h-32 pointer-events-none -z-10"
+            className={`fixed inset-x-0 bottom-0 h-32 pointer-events-none -z-10 transition-opacity duration-700 ${
+              isOutdoorBench ? 'opacity-0' : 'opacity-100'
+            }`}
             style={{
               background:
                 'radial-gradient(ellipse 72% 94% at 50% 100%, rgba(4, 10, 22, 0.72) 0%, rgba(4, 10, 22, 0.34) 56%, transparent 84%)',
@@ -478,7 +489,12 @@ export function HudOverlay({
       {/* =====================================================================
           TOP BAR: Magazine Cover Masthead (Left) + Editorial Numbered Nav (Right)
          ===================================================================== */}
-      <header className="flex justify-between items-start gap-3 sm:gap-6">
+      <header
+        className={`flex justify-between items-start gap-3 sm:gap-6 transition-all duration-700 ${
+          isOutdoorBench ? 'opacity-0 -translate-y-2 pointer-events-none' : 'opacity-100 translate-y-0'
+        }`}
+        aria-hidden={isOutdoorBench}
+      >
         {/* Top-Left: Editorial Magazine Cover Title Area */}
         <div className="flex flex-col items-start pointer-events-none select-none min-w-0">
           {/* Small English Eyebrow + Thin Decorative Hairline */}
@@ -554,7 +570,7 @@ export function HudOverlay({
         {/* Top-Right: Luxury Editorial Numbered Navigation */}
         <nav
           aria-label="顶部导航"
-          className="pointer-events-auto shrink-0 flex flex-col items-end gap-1 sm:flex-row sm:items-center sm:gap-0 pt-0.5 sm:pt-1"
+          className={`${isOutdoorBench ? 'pointer-events-none' : 'pointer-events-auto'} shrink-0 flex flex-col items-end gap-1 sm:flex-row sm:items-center sm:gap-0 pt-0.5 sm:pt-1`}
           style={{
             ...navAccentVar,
             textShadow: isVintageCabin
@@ -1697,7 +1713,12 @@ export function HudOverlay({
       {/* =====================================================================
           BOTTOM EDITORIAL FOOTER: On-Demand Strips + Magazine Footer Dock
          ===================================================================== */}
-      <footer className="flex flex-col items-center gap-3 w-full">
+      <footer
+        className={`flex flex-col items-center gap-3 w-full transition-all duration-700 ${
+          isOutdoorBench ? 'opacity-0 translate-y-3 pointer-events-none' : 'opacity-100 translate-y-0'
+        }`}
+        aria-hidden={isOutdoorBench}
+      >
         {/* On-Demand: Autoplay Blocked Audio Unlock Prompt */}
         {autoplayBlocked && isPlaying && (
           <button
@@ -1878,7 +1899,9 @@ export function HudOverlay({
             aria-hidden="true"
           />
 
-          <div className="pointer-events-auto flex items-center justify-center max-w-full">
+          <div
+            className={`${isOutdoorBench ? 'pointer-events-none' : 'pointer-events-auto'} flex items-center justify-center max-w-full`}
+          >
             {/* Zone 1: 01 / COLLECTION */}
             <button
               type="button"
@@ -2151,6 +2174,56 @@ export function HudOverlay({
           />
         </nav>
       </footer>
+
+      {/* =====================================================================
+          OUTDOOR V5.0 BENCH QUIET-VIEWING MINIMAL EXIT BAR
+          Appears softly at bottom-center while primary HUD fades out cleanly
+         ===================================================================== */}
+      {isOutdoorBench && onExitOutdoorBenchMode && (
+        <div
+          className="fixed inset-x-0 bottom-0 z-30 flex justify-center pointer-events-none px-4"
+          style={{ paddingBottom: 'max(1.35rem, env(safe-area-inset-bottom))' }}
+        >
+          <div
+            className="pointer-events-auto inline-flex items-center gap-3 sm:gap-4 px-4 sm:px-5 py-2 rounded-full border backdrop-blur-xl shadow-[0_14px_40px_rgba(3,8,20,0.62)] animate-editorial-panel"
+            style={{
+              background: 'rgba(7, 15, 30, 0.72)',
+              borderColor: 'rgba(232, 208, 158, 0.32)',
+            }}
+          >
+            <div className="inline-flex items-center gap-2 select-none">
+              <span
+                className="text-[11px]"
+                style={{ color: ui.accent }}
+                aria-hidden="true"
+              >
+                ✧
+              </span>
+              <span
+                className="hidden sm:inline font-cinzel text-[9px] tracking-[0.22em] uppercase"
+                style={{ color: ui.accent }}
+              >
+                Quiet Bench
+              </span>
+              <span className="text-[12px] tracking-[0.14em]" style={{ color: ui.ivory }}>
+                静谧观赏中
+              </span>
+            </div>
+            <span className="w-px h-3.5 bg-white/18" aria-hidden="true" />
+            <button
+              type="button"
+              data-outdoor-bench-exit="true"
+              onClick={onExitOutdoorBenchMode}
+              className="inline-flex items-center gap-1.5 min-h-[34px] sm:min-h-[28px] px-2.5 py-1 rounded-full text-[11.5px] tracking-[0.12em] transition-colors duration-200 cursor-pointer hover:bg-white/10 active:opacity-75"
+              style={{ color: ui.ivory }}
+              aria-label="退出静谧观赏模式"
+            >
+              <X size={13} strokeWidth={1.6} style={{ color: ui.accent }} />
+              <span>退出观赏</span>
+            </button>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
