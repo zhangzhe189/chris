@@ -26,7 +26,7 @@ import {
   saveStoredPhoto,
 } from './utils/photoStorage';
 import { useAudioEngine } from './hooks/useAudioEngine';
-import { ChristmasScene } from './components/scene/ChristmasScene';
+import { OutdoorStaticScene } from './components/scene/outdoorStatic/OutdoorStaticScene';
 import { HudOverlay } from './components/HudOverlay';
 import { HandTracker } from './components/HandTracker';
 import { CabinInteractionLayer } from './components/cabin25d/interactions/CabinInteractionLayer';
@@ -54,6 +54,7 @@ import type {
   GalleryPhoto,
   GestureType,
   HandData,
+  OutdoorAtmosphereState,
   OutdoorEngineMode,
   SceneConfig,
   SceneState,
@@ -84,15 +85,24 @@ const OutdoorV225DScene = lazy(() =>
   }))
 );
 
+const ChristmasScene = lazy(() =>
+  import('./components/scene/ChristmasScene').then((m) => ({
+    default: m.ChristmasScene,
+  }))
+);
+
 function detectLiteMode(): boolean {
   if (typeof window === 'undefined') return false;
-  return new URLSearchParams(window.location.search).has('lite');
+  const params = new URLSearchParams(window.location.search);
+  if (!params.has('lite')) return false;
+  const raw = (params.get('lite') ?? '').trim().toLowerCase();
+  return raw !== '0' && raw !== 'false' && raw !== 'off';
 }
 
 function detectOutdoorEngineMode(): OutdoorEngineMode {
-  if (typeof window === 'undefined') return 'v3-gaussian';
+  if (typeof window === 'undefined') return 'static';
   const params = new URLSearchParams(window.location.search);
-  const engine = params.get('outdoorEngine');
+  const engine = params.get('outdoorEngine')?.toLowerCase();
   if (engine === 'v1' || engine === 'v1-3d' || engine === '3d') {
     return 'v1-3d';
   }
@@ -108,11 +118,8 @@ function detectOutdoorEngineMode(): OutdoorEngineMode {
   if (engine === 'v3-gaussian' || engine === 'v3' || engine === 'gaussian' || engine === 'v5.0-gaussian' || engine === 'v3-legacy') {
     return 'v3-gaussian';
   }
-  // Default: Outdoor V3 Apple SHARP 3DGS on both desktop (landscape) & mobile (portrait); fall back to 2.5D on ?lite
-  if (params.has('lite')) {
-    return 'v3-2.5d';
-  }
-  return 'v3-gaussian';
+  // Default: Complete static outdoor snow-night master + lightweight 2D atmospheric effects
+  return 'static';
 }
 
 function detectCabinEngineMode(): CabinEngineMode {
@@ -126,10 +133,40 @@ function detectCabinEngineMode(): CabinEngineMode {
     return 'gaussian';
   }
   // Default: Apple SHARP 3DGS on both desktop (landscape) & mobile (portrait); fall back to 2.5D on ?lite
-  if (params.has('lite')) {
+  if (detectLiteMode()) {
     return '2.5d';
   }
   return 'gaussian';
+}
+
+const OUTDOOR_ATMOSPHERE_STORAGE_KEY = 'christmas-wonderland:outdoor-atmosphere:v1';
+
+const DEFAULT_OUTDOOR_ATMOSPHERE: OutdoorAtmosphereState = {
+  aurora: true,
+  snowIntensity: 62,
+  smoke: true,
+  treeGlow: true,
+};
+
+function loadInitialOutdoorAtmosphere(): OutdoorAtmosphereState {
+  const base: OutdoorAtmosphereState = { ...DEFAULT_OUTDOOR_ATMOSPHERE };
+  if (typeof window !== 'undefined') {
+    try {
+      const raw = window.localStorage.getItem(OUTDOOR_ATMOSPHERE_STORAGE_KEY);
+      if (raw) {
+        const parsed = JSON.parse(raw) as Partial<OutdoorAtmosphereState>;
+        if (typeof parsed.aurora === 'boolean') base.aurora = parsed.aurora;
+        if (typeof parsed.smoke === 'boolean') base.smoke = parsed.smoke;
+        if (typeof parsed.treeGlow === 'boolean') base.treeGlow = parsed.treeGlow;
+        if (typeof parsed.snowIntensity === 'number' && Number.isFinite(parsed.snowIntensity)) {
+          base.snowIntensity = Math.max(0, Math.min(100, parsed.snowIntensity));
+        }
+      }
+    } catch {
+      // Ignore unavailable storage
+    }
+  }
+  return base;
 }
 
 function detectInitialCabinView(): CabinViewPreset {
@@ -221,6 +258,9 @@ export function App() {
   const appearance = useMemo(() => getAppearance(appearanceId), [appearanceId]);
   const [sceneState, setSceneState] = useState<SceneState>('QUIET');
   const [outdoorBenchMode, setOutdoorBenchMode] = useState(false);
+  const [outdoorAtmosphere, setOutdoorAtmosphere] = useState<OutdoorAtmosphereState>(
+    loadInitialOutdoorAtmosphere
+  );
 
   // Extensible Vintage Cabin ambient state (shared cleanly across Gaussian 3DGS & 2.5D fallback)
   const [cabinAmbience, setCabinAmbience] = useState<CabinAmbienceState>(loadInitialCabinAmbience);
@@ -427,6 +467,18 @@ export function App() {
 
   const handleConfigPatch = useCallback((patch: Partial<SceneConfig>) => {
     setConfig((prev) => ({ ...prev, ...patch }));
+  }, []);
+
+  const handleOutdoorAtmospherePatch = useCallback((patch: Partial<OutdoorAtmosphereState>) => {
+    setOutdoorAtmosphere((prev) => {
+      const next: OutdoorAtmosphereState = { ...prev, ...patch };
+      try {
+        window.localStorage.setItem(OUTDOOR_ATMOSPHERE_STORAGE_KEY, JSON.stringify(next));
+      } catch {
+        // Ignore storage quota errors
+      }
+      return next;
+    });
   }, []);
 
   const handleCabinAmbiencePatch = useCallback((patch: Partial<CabinAmbienceState>) => {
@@ -705,6 +757,9 @@ export function App() {
         onSelectAppearance={handleSelectAppearance}
         config={config}
         onConfigPatch={handleConfigPatch}
+        outdoorEngine={outdoorEngine}
+        outdoorAtmosphere={outdoorAtmosphere}
+        onOutdoorAtmospherePatch={handleOutdoorAtmospherePatch}
         onToggleBloom={handleToggleBloom}
         outdoorBenchMode={outdoorBenchMode}
         onExitOutdoorBenchMode={() => setOutdoorBenchMode(false)}
@@ -841,6 +896,19 @@ export function App() {
                 isLite={isLite}
               />
             )
+          ) : outdoorEngine === 'static' ? (
+            <OutdoorStaticScene
+              sceneState={effectiveSceneState}
+              appearance={appearance}
+              atmosphere={outdoorAtmosphere}
+              photos={galleryPhotos}
+              handDataRef={handDataRef}
+              burstQueueRef={burstQueueRef}
+              focusedPhotoId={focusedPhotoId}
+              onSelectPhoto={setFocusedPhotoId}
+              onTriggerSkyBurst={queueSnowBurst}
+              isLite={isLite}
+            />
           ) : outdoorEngine === 'v3-gaussian' || outdoorEngine === 'v2-gaussian' ? (
             <OutdoorV2GaussianScene
               key={outdoorEngine}

@@ -27,6 +27,8 @@ import type {
   CabinViewPreset,
   GalleryPhoto,
   GestureType,
+  OutdoorAtmosphereState,
+  OutdoorEngineMode,
   SceneConfig,
   SceneState,
 } from '../types';
@@ -259,6 +261,9 @@ interface HudOverlayProps {
   onSelectAppearance: (id: AppearanceId) => void;
   config: SceneConfig;
   onConfigPatch: (patch: Partial<SceneConfig>) => void;
+  outdoorEngine?: OutdoorEngineMode;
+  outdoorAtmosphere?: OutdoorAtmosphereState;
+  onOutdoorAtmospherePatch?: (patch: Partial<OutdoorAtmosphereState>) => void;
   onToggleBloom: () => void;
   outdoorBenchMode?: boolean;
   onExitOutdoorBenchMode?: () => void;
@@ -308,6 +313,9 @@ export function HudOverlay({
   onSelectAppearance,
   config,
   onConfigPatch,
+  outdoorEngine = 'static',
+  outdoorAtmosphere,
+  onOutdoorAtmospherePatch,
   onToggleBloom,
   outdoorBenchMode = false,
   onExitOutdoorBenchMode,
@@ -401,6 +409,7 @@ export function HudOverlay({
 
   const isBloomed = appearance.capabilities.supportsBloom && sceneState === 'BLOOM';
   const isVintageCabin = appearance.capabilities.sceneType === 'vintage-cabin';
+  const isStaticOutdoor = !isVintageCabin && outdoorEngine === 'static';
   const isOutdoorBench = !isVintageCabin && outdoorBenchMode;
   const soundActive = isPlaying && !autoplayBlocked;
 
@@ -947,8 +956,8 @@ export function HudOverlay({
                 <div className="grid grid-cols-2 gap-2">
                   {(
                     [
-                      { id: 'QUIET', en: 'Quiet', zh: '静谧树形' },
-                      { id: 'BLOOM', en: 'Bloom', zh: '星河绽放' },
+                      { id: 'QUIET', en: 'Quiet', zh: isStaticOutdoor ? '静谧雪夜' : '静谧树形' },
+                      { id: 'BLOOM', en: 'Bloom', zh: '星光绽放' },
                     ] as const
                   ).map((item) => {
                     const active = sceneState === item.id;
@@ -1100,7 +1109,117 @@ export function HudOverlay({
               </div>
             </section>
 
-            {appearance.capabilities.supportsStarlightSettings ? (
+            {appearance.capabilities.supportsStarlightSettings && isStaticOutdoor && outdoorAtmosphere && onOutdoorAtmospherePatch ? (
+              <>
+                <div className="h-px" style={{ backgroundColor: ui.glassBorder }} />
+
+                {/* 02 / ATMOSPHERE — 静谧雪夜动态氛围控制 */}
+                <section className="space-y-4">
+                  <div className="flex items-baseline justify-between">
+                    <span
+                      className="font-cinzel text-[9.5px] tracking-[0.26em] uppercase"
+                      style={{ color: ui.accent }}
+                    >
+                      02 / Atmosphere
+                    </span>
+                    <span className="text-[10.5px] tracking-[0.14em] text-white/45">雪夜氛围</span>
+                  </div>
+
+                  {/* Snowfall Density */}
+                  <div className="space-y-1.5">
+                    <div className="flex items-baseline justify-between text-[11px]">
+                      <span className="text-white/75 tracking-wide">飘雪密度</span>
+                      <span className="text-[10px] tracking-[0.14em]" style={{ color: ui.accent }}>
+                        {outdoorAtmosphere.snowIntensity === 0
+                          ? '雪夜初霁'
+                          : outdoorAtmosphere.snowIntensity < 40
+                            ? '零星细雪'
+                            : outdoorAtmosphere.snowIntensity < 78
+                              ? '轻盈飘雪'
+                              : '冬夜密雪'}
+                      </span>
+                    </div>
+                    <input
+                      type="range"
+                      min={0}
+                      max={100}
+                      step={2}
+                      value={outdoorAtmosphere.snowIntensity}
+                      onChange={(e) =>
+                        onOutdoorAtmospherePatch({ snowIntensity: Number(e.target.value) })
+                      }
+                      aria-label="飘雪密度"
+                      className="editorial-range"
+                      style={
+                        {
+                          '--range-accent': ui.accent,
+                          '--range-pct': `${outdoorAtmosphere.snowIntensity}%`,
+                          '--range-thumb-bg': config.bgColor,
+                        } as CSSProperties
+                      }
+                    />
+                  </div>
+
+                  {/* Restrained Dynamic Effect Toggles */}
+                  <div
+                    className="pt-3 border-t grid grid-cols-3 gap-2"
+                    style={{ borderColor: 'rgba(255, 255, 255, 0.07)' }}
+                  >
+                    {(
+                      [
+                        { key: 'aurora', en: 'Aurora', zh: '极光' },
+                        { key: 'smoke', en: 'Chimney', zh: '炊烟' },
+                        { key: 'treeGlow', en: 'Glow', zh: '灯火微光' },
+                      ] as const
+                    ).map((item) => {
+                      const active = outdoorAtmosphere[item.key];
+                      return (
+                        <button
+                          key={item.key}
+                          type="button"
+                          onClick={() => onOutdoorAtmospherePatch({ [item.key]: !active })}
+                          className="py-2 px-2 rounded-[2px] border text-left transition-all duration-200 cursor-pointer"
+                          style={{
+                            borderColor: active
+                              ? `${ui.accent}78`
+                              : 'rgba(255, 255, 255, 0.12)',
+                            background: active ? `${ui.accent}14` : 'transparent',
+                          }}
+                        >
+                          <div
+                            className="font-cinzel text-[8px] tracking-[0.16em] uppercase"
+                            style={{ color: active ? ui.accent : 'rgba(255,255,255,0.42)' }}
+                          >
+                            {item.en}
+                          </div>
+                          <div
+                            className="text-[10.5px] mt-0.5 truncate"
+                            style={{ color: active ? ui.ivory : 'rgba(255,255,255,0.52)' }}
+                          >
+                            {item.zh}
+                          </div>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </section>
+
+                {/* Quiet Snow Night Guide */}
+                <div
+                  className="pt-4 border-t text-[10px] leading-[1.7] text-white/45 space-y-0.5"
+                  style={{ borderColor: 'rgba(255,255,255,0.08)' }}
+                >
+                  <div
+                    className="font-cinzel text-[8.5px] tracking-[0.26em] uppercase mb-1"
+                    style={{ color: ui.accent }}
+                  >
+                    Notes
+                  </div>
+                  <div>轻点夜空触发雪花微光 · 点击 Bloom 唤醒拍立得回忆相册</div>
+                  <div>支持手势张掌（绽放）/ 握拳（归静）/ 捏合（选中回忆）/ 单指（星雪光尾）</div>
+                </div>
+              </>
+            ) : appearance.capabilities.supportsStarlightSettings ? (
               <>
                 <div className="h-px" style={{ backgroundColor: ui.glassBorder }} />
 

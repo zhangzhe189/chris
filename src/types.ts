@@ -24,13 +24,26 @@ export interface AppearanceCapabilities {
 /** Vintage Cabin render engine: default Apple SHARP 3DGS (`gaussian`) or photorealistic 2.5D fallback (`?lite` / `?cabinEngine=2.5d`) */
 export type CabinEngineMode = 'gaussian' | '2.5d';
 
-/** Outdoor Midnight Glow engine: Outdoor V3 Apple SHARP 3DGS (`v3-gaussian`, default), V3 2.5D fallback (`v3-2.5d`), preserved V2 Gaussian/2.5D (`v2-gaussian`/`v2-2.5d`), or preserved V1 3D (`v1-3d`) */
+/** Outdoor Midnight Glow engine: Static master + lightweight effects (`static`, default), or opt-in legacy 3DGS/2.5D/3D engines */
 export type OutdoorEngineMode =
+  | 'static'
   | 'v3-gaussian'
   | 'v3-2.5d'
   | 'v2-gaussian'
   | 'v2-2.5d'
   | 'v1-3d';
+
+/** Lightweight atmospheric effect controls for the default Outdoor Static Scene */
+export interface OutdoorAtmosphereState {
+  /** Soft blue-green aurora flowing strictly across the sky region */
+  aurora: boolean;
+  /** 3-depth snowfall density [0..100] */
+  snowIntensity: number;
+  /** Translucent woodsmoke rising from the cabin stone chimney */
+  smoke: boolean;
+  /** Restrained star-topper & sparse tree-light / cabin-window warm breathing */
+  treeGlow: boolean;
+}
 
 /** Vintage Cabin cinematic viewpoints (Overview + focused Tree / Fireplace / Memories views) */
 export type CabinViewPreset = 'overview' | 'tree' | 'fireplace' | 'memories';
