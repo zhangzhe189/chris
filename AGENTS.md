@@ -152,28 +152,32 @@
 
 根据最终视觉效果选择最合适的实现手段，不为了炫技而强行增加复杂度。
 
-### 4.3 Interactive Assets（独立交互资产）
+### 4.3 Interactive Assets（独立交互资产与技术路线定论）
 
-以下对象应作为独立 3D 对象、热点或独立分层资产管理，避免与背景静态绘制重复：
+以下对象应作为独立分层资产、空间热点或原生点云局部交互区管理，避免与背景静态绘制重复：
 
-- 粒子圣诞树主体与树顶星。
-- 树下礼盒与未来隐藏礼物。
-- 漂浮拍立得照片与聚焦视图。
-- 室内入口触发区（如木屋门廊/石阶）及未来隐藏交互热点。
-- 雪地局部点击反馈与可点击节日装饰。
+- **Hybrid 混合圣诞树主体与树顶星**：实体云杉分层微曲面（含树干底部积雪包边与接触阴影融合）+ 40,000 GPU 结构粒子/灯珠 + 金色螺旋光带 + 精致树顶星 + 树底雪地暖映光。**室外已定版去除树下礼盒堆**，后续不再为了遮挡树底重新添加礼盒。
+- **室外前景/中景独立装饰道具（雪人、载礼雪橇）**：经实测，独立 Blender/3D GLB 模型在材质、光影与清晰度上容易与 Apple SHARP 3DGS 背景产生视觉割裂；因此**室外已放弃继续迭代独立 GLB 道具路线**，统一沿用与室内 `Vintage Noel` 一致的混合方案——**Apple SHARP 3DGS 底图 + AI 透明分层微曲面图像资产 + Spark `dyno` 原生点云局部形变/调暗 + GPU Shader/粒子**（历史 GLB 仅作 `?propMode=glb` 回退对照）。
+- **漂浮拍立得照片与聚焦视图**。
+- **木屋门廊/入口触发区（未来室内外转场预留）及 6 项户外轻交互热点**（雪人、雪橇、双前景煤油灯、圣诞木牌、左侧长椅、空旷夜空）。
 
 ### 4.4 四阶段资产制作流程
 
-1. **阶段一 · 完整效果概念图**：包含预期的星尘树、极光、炊烟、灯光与装饰，供直观评判最终视觉方向。
+1. **阶段一 · 完整效果概念图**：包含预期的圣诞树、极光、炊烟、灯光与装饰，供直观评判最终视觉方向。
 2. **阶段二 · 干净静态母图**：定版后通过参考图编辑移除所有实时动态元素，保留自然基础光照与材质，确保无动态轮廓残留或明显修补空洞。
-3. **阶段三 · 独立动态与交互资产**：按用途制作透明素材、2.5D 前景遮罩、Apple SHARP `.spz` 或 Three.js 独立模型。
-4. **阶段四 · 双端工程集成**：接入场景架构并做光照/景深融合验收。
+3. **阶段三 · 独立动态与交互资产**：按用途制作透明分层素材（保留边缘细节，禁止粗暴白阈值抠图）、2.5D 前景/天空深度遮罩、Apple SHARP `.spz` 或原生点云局部交互配置。
+4. **阶段四 · 双端工程集成**：接入场景架构并完成空间重校准、接触阴影与光照/景深融合验收。
 
 ### 4.5 Apple SHARP（3DGS）与 2.5D 混合管线红线
 
 - **SHARP 重建母图约束**：用于 Apple SHARP 单图重建的母图必须彻底清除半透明漂浮物（极光、炊烟、飘雪、薄雾）并避免前景大面积细碎孤立树枝遮挡主体，否则易产生飞点、拉丝或深度截断。
-- **安全深度锥**：3DGS 镜头平移、旋转与推近必须严格限制在 SHARP 无撕裂深度锥内。
-- **中央雪地几何连续性**：树体中央落位区应保持平滑或连续缓坡，保证 3D 礼盒、接触阴影与贴雪星尘自然贴地、无悬浮或被高斯深度截断。
+- **母图改版必做点云定量重校准**：即使相机内参完全不变，局部修改母图（如 V5.1 删除石板路与侧窗）仍会导致 Apple SHARP 单目深度估计产生 **5%–8% 的整体尺度漂移**。**严禁**只替换 `.spz` 文件而沿用旧锚点、`clearingPlane`、`sky_occ`/`fg_occ` 深度遮罩或 Spark `dyno` 局部点云包围盒，必须走 `tools/outdoor_v5_1/` 完整定量对比与双端重校准流程。
+- **原生烘焙光源与点云形变防重影/防串扰**：
+  - 母图已烘焙的光源（如前景煤油灯）做开关交互时，必须通过 Spark `dyno` `worldModifier` 同步压暗原生点云灯芯与雪面暖反光，不能只关闭叠加特效留下静态亮芯；
+  - 相邻前景点云形变区（如圣诞木牌与右煤油灯）必须按实测 3DGS 点云聚类硬隔离 Z 深度边界，避免形变牵连邻近物件；
+  - 动态窗光贴图必须严格匹配母图实存窗户数量（V5.1 仅正面 2 扇 + 阁楼 1 扇，实木右墙无侧窗，严禁残留幽灵窗光）。
+- **安全深度锥**：3DGS 镜头平移、旋转、推近及长椅静谧观赏镜头必须严格限制在 SHARP 无撕裂深度锥内。
+- **中央雪地几何连续性**：树体与道具落位区应精确贴合实测 `clearingPlane`，保证树干积雪包边、雪人/雪橇动态接触阴影与贴雪星尘自然贴地、无悬浮或被高斯深度截断。
 - **双端色彩与 HDR Bloom 一致性**：桌面端仅对高亮度粒子/星芒施加选择性 HDR Bloom（阈值 `0.98`，不冲白实拍高斯背景）；移动端关闭 `EffectComposer` 后处理以控温，并通过 Shader `uDirectSrgb` 路径保持双端色调一致。
 
 ---
@@ -264,42 +268,57 @@
   - 完整构建：`npm run build`（自动先执行 `prebuild: copy-mediapipe.mjs`，再运行 `tsc --noEmit && vite build`）
   - 生产预览：`npm run preview`
 - **引擎切换与 QA 调试参数**：
-  - 室外引擎：`?outdoorEngine=v2-gaussian`（默认）、`?outdoorEngine=v2-2.5d`（2.5D 分层回退）、`?outdoorEngine=v1`（旧版传统 3D 对照）、`?lite`（轻量降级）。
+  - 室外主引擎：`?outdoorEngine=v3-gaussian`（默认，3DGS）、`?outdoorEngine=v3-2.5d`（2.5D 分层回退）、`?lite`（轻量降级至 2.5D）。
+  - 室外母图版本：`?outdoorMaster=v5_1`（默认，纯白雪地庭院 + 无侧窗实木右墙）、`?outdoorMaster=v5_0`（或 `?outdoorMaster=v3-legacy` / `?outdoorEngine=v5.0-gaussian` / `v5.0-2.5d`，回退旧版石板小径与右侧有窗木屋）。
+  - 室外更早历史对照：`?outdoorEngine=v2-gaussian` / `v2-2.5d`（V2 基线）、`?outdoorEngine=v1`（旧版纯 3D 对照）。
+  - 圣诞树与道具调试：`?treeMode=hybrid`（默认混合树） / `particle`（纯 40K 粒子树） / `image`（纯实体云杉树）；`?propMode=layered`（默认透明分层道具） / `glb`（历史 GLB 回退）；`?v3Phase=1|2|3`。
   - 室内引擎：`?cabinEngine=gaussian`（默认）、`?cabinEngine=2.5d`。
-  - 视觉定帧验收：`?appearance=midnight-glow&freezeTime=4.0&bloomStage=0..5`，配合 `window.__outdoorV2Debug`（`setPreset` / `setBloomStage` / `getBloomState` / `getStats`）。
+  - 视觉定帧与遥测：`?appearance=midnight-glow&freezeTime=4.0&bloomStage=0..5`，配合 `window.__outdoorV2Debug`（含 `setPreset`、`setBloomStage`、`getBloomState`、`setTreeMode`、`setPropMode`、`setV3Phase`、环境/道具开关、6 项轻交互触发与 `getStats`）。
 
-### 7.2 关键代码入口地图（避免全仓盲扫）
+### 7.2 关键代码与资产入口地图（避免全仓盲扫）
 
 - **应用入口与 UI**：
-  - `src/App.tsx`（主题切换、双引擎隔离卸载、相册/心愿单/音频/聚焦状态管理）
-  - `src/components/HudOverlay.tsx`（顶部标题倒计时、外观/音效/设置抽屉、底部操作栏）
+  - `src/App.tsx`（主题切换、双引擎隔离卸载、相册/心愿单/音频/聚焦状态管理与引擎参数路由）
+  - `src/components/HudOverlay.tsx`（顶部标题倒计时、外观/音效/设置抽屉、底部操作栏与静谧观赏模式 UI 淡出）
   - `src/config/appearances.ts`（`midnight-glow` 与 `vintage-noel` 主题配置）
-- **室外场景 Outdoor V2**：
-  - `src/components/scene/outdoorV2/OutdoorV2GaussianScene.tsx`（Spark 3DGS 主引擎 + 相机安全锥控制）
-  - `src/components/scene/outdoorV2/OutdoorV225DScene.tsx`（2.5D 分层备选引擎）
-  - `src/components/scene/outdoorV2/outdoorV2Shared.tsx`（地面接触阴影与雪面暖反光代理、飘雪、粒子树装配与手势自转）
-  - `src/components/scene/outdoorV2/OutdoorV2HybridTree.tsx`（40k GPU 粒子星尘树、1,750 贴雪星尘、三条光带、八芒星、落地礼盒）
-  - `src/components/scene/outdoorV2/outdoorV2BloomChoreography.ts`（五阶段连续可逆时间轴与三维倾斜星河坐标）
+- **室外场景核心模块（`src/components/scene/outdoorV2/`）**：
+  - `OutdoorV2GaussianScene.tsx`（Spark 3DGS 主引擎、相机安全锥、V5.1/V5.0 资产加载与 `dyno` 交互挂载）
+  - `OutdoorV225DScene.tsx`（2.5D 分层备选与 `?lite` 引擎，同步支持 V5.1/V5.0 与 2.5D 煤油灯暗化）
+  - `outdoorV2Shared.tsx`（`OutdoorMasterRevision` 路由、`OUTDOOR_V5_1_CALIBRATION` / `OUTDOOR_V3_CALIBRATION` / `OUTDOOR_V2_CALIBRATION`、预留锚点、雪面暖光、飘雪与手势自转）
+  - `OutdoorV4HybridSpruce.tsx`（V4.1 混合云杉树体微曲面、灯珠嵌枝暖映、树干底部积雪包边与接地阴影融合）
+  - `OutdoorV2HybridTree.tsx`（40K GPU 结构粒子树、1,750 贴雪微星尘、金色螺旋光带、精致树顶星）
+  - `outdoorV2BloomChoreography.ts`（五阶段连续可逆时间轴与三维倾斜星河坐标）
+  - `OutdoorV3Environment.tsx` + `outdoorV51EnvData.ts` / `outdoorV3EnvData.ts`（Phase 2 七项动态环境：极光、炊烟、多景深飘雪、灯串、煤油灯/路灯微颤、实存木屋暖窗与偶发流星）
+  - `OutdoorV3LayeredProps.tsx`（雪人、载礼雪橇透明分层微曲面道具、动态接触阴影与交互动画）
+  - `outdoorV5Living.ts` + `OutdoorV5LivingEffects.tsx`（V5.0/V5.1 六项轻交互热点、Spark `dyno` 原生点云形变/熄灯控制器、木牌落雪与长椅静谧观赏）
+  - `OutdoorV3InteractiveProps.tsx`（保留历史 GLB 道具回退入口）
   - `src/components/scene/PhotoGallery3D.tsx`（拍立得 3D 相册、阶段四错峰浮现与点击聚焦）
 - **室内场景 Vintage Noel（稳定基线，勿误改）**：
   - `src/components/cabin25d/VintageCabinGaussianScene.tsx`
   - `src/components/cabin25d/VintageCabin25DScene.tsx`
   - `src/components/cabin25d/interactions/CabinInteractionLayer.tsx`
   - `src/components/cabin25d/CabinGestureOverlay.tsx`
+- **运行时资产与离线重建工具链**：
+  - `public/scenes/outdoor_v5_1/`（当前默认 V5.1 双端 SPZ、2.5D WebP、`sky_occ`/`fg_occ` 与 3 扇实存暖窗）
+  - `public/scenes/outdoor_v4/`（Hybrid 混合云杉树与树干接地辅助资产）
+  - `public/scenes/outdoor_v3/`（V5.0 回退底图/SPZ 与雪人、载礼雪橇透明 PNG 分层资产）
+  - `public/scenes/outdoor_v2/`、`public/scenes/vintage25d/`（V2 与室内稳定资产）
+  - `tools/outdoor_v5_1/`（SHARP 双端重建、PLY→SPZ 转码、2.5D/遮罩生成、新旧点云定量差分与交互边界提取脚本）
 
 ### 7.3 复用原则与受保护交互能力
 
-**新的室外美术探索不等于推倒重做粒子与交互系统。** 应优先复用已验证的 GPU 粒子树、五阶段 Bloom 时间轴、3D 拍立得相册、IndexedDB 照片持久化、心愿单、音频引擎及手势控制（Air Trackpad + 握拳 Clutch + Pinch Lock 点击防漂移）。如新场景确实需要调整底层架构，必须先分析影响范围并经用户确认。
+**新的室外视觉或交互迭代不等于推倒重做底层架构。** 应优先复用已验证的 Hybrid 混合圣诞树、40K GPU 粒子与五阶段 Bloom 时间轴、Phase 2 七项动态环境、V5.0 六项轻交互状态机、3D 拍立得相册、IndexedDB 照片持久化、心愿单、音频引擎及手势控制（Air Trackpad + 握拳 Clutch + Pinch Lock 点击防漂移）。如确实需要调整底层架构，必须先分析影响范围并经用户确认。
 
 ### 7.4 工程修改必检回归清单
 
 每轮涉及代码的修改至少完成以下核验（不得仅以编译通过作为验收标准）：
 
 - [ ] `npm run build`（`tsc --noEmit && vite build`）零报错通过。
-- [ ] **真实浏览器渲染截图验收**：覆盖桌面端（`1440×810` 或 `1280×720`）与移动端竖屏（`390×844`），同机位对照检查视觉融合、UI 安全区与**无视口裁切**（录屏需抽帧确认底栏与礼盒完整）。
-- [ ] 粒子规模与默认态核验（全端固定 `40,000` 结构粒子 + `1,750` 贴雪微星尘，默认态零回归）。
-- [ ] 交互回归：快速重复触发、动画中途反向（阶段二与阶段四照片优先退场）、照片点击聚焦 / `ESC` / `Return` 自动收起、室内外场景切换卸载与重入状态清零。
-- [ ] 2.5D 备选引擎兼容核验，且全程 `Console Errors`、`Page Errors`、`Failed Requests` 均为 `0`。
+- [ ] **真实浏览器渲染截图与录屏验收**：覆盖桌面端（`1440×810`）、移动端 `9:16` 与主流全面屏（`390×844`），同机位对照检查接地阴影、无重影、UI 安全区与无视口裁切。
+- [ ] **模拟环境与真机口径严格区分**：Playwright / Windows 无头 Chrome 测得的加载耗时与 FPS 仅用于新旧版本同环境横向对比，**严禁**直接等同于 iOS Safari / Android Chrome 真机硬件表现，报告中必须显式注明测试环境。
+- [ ] **核心视觉与粒子默认态核验**：默认 `v5_1` + `hybrid` 树体正常，40K 结构粒子与 1,750 贴雪微星尘完整保留，树干雪边/雪人/雪橇无漂浮，无侧窗右墙零残影发光。
+- [ ] **六项轻交互与原有系统回归**：雪人/雪橇/双煤油灯独立开关/圣诞木牌/长椅静谧观赏/夜空流星（含冷却与拖拽防误触）动画结束归零无残留；Bloom/Gather 快速重复与中途反向、照片聚焦/`ESC`/`Return`、音效、手势入口、室内外切换卸载均正常。
+- [ ] **多模式回退兼容核验**：`?outdoorMaster=v5_0`、`?outdoorEngine=v3-2.5d`、`?lite`、`?treeMode=particle`、`?treeMode=image` 及 `Vintage Noel` 室内场景均通过，全程 `Console Errors`、`Page Errors`、`Failed Requests` 均为 `0`。
 
 ---
 
@@ -324,57 +343,66 @@
 
 # Part II · 当前阶段快照（Current Stage Snapshot）
 
-> **Last Updated**：`2026-12-15`（Phase 2.3 已收官并推送至 `origin/main` `3c57840`，当前处于新一轮室外美术概念重塑阶段；完成本阶段或进入下一 Phase 时请同步更新本节。）
+> **Last Updated**：`2026-12-21`（**Outdoor V5.1** 已完成验收并推送至 `origin/main` `89d13fa`；室外庭院的美术定稿、混合圣诞树、动态环境与六项轻交互均已落位，进入下一阶段前请同步核对本节。）
 
-## 9. Current Outdoor Scene Status
+## 9. Current Outdoor Scene Status（截至 `89d13fa`）
 
-### 9.1 已收官的 Outdoor V2 工程基线（`3c57840`）
+室外场景已选定并定稿为 **Enchanted Woodland 魔法森林圣诞庭院**，已完成 V3 → V4.1 → V5.0 → V5.1 全链路演进并合入 `main`：
 
-Phase 2.3 已完成工程开发与视觉收尾验收并合入 `main`，关键基线能力包括：
+### 9.1 已定稿并上线的五大核心板块
 
-- 100% GPU Vertex Shader 驱动的粒子运动架构（零每帧 CPU 粒子遍历与缓冲上传）。
-- 桌面端与移动端统一 `40,000` 结构粒子 + `1,750` 贴雪微星尘，V6-B Quiet 落地默认态。
-- 五阶段连续可逆 Bloom 时间轴（去程 `3.8s` / 回程 `2.4s`）：星光苏醒 → 星尘解构 → 星河绽放 → 记忆浮现 → 星光归途。
-- 三条自然聚拢星河旋臂、锐利八芒星视觉核心、双端独立构图与四象限防重叠拍立得交互。
-- 历史验收通过项：`tsc --noEmit && vite build`、重复触发、中途反向、照片聚焦/ESC/Return、室内外切换及零控制台/网络错误（*注：此为 `3c57840` 历史基线记录，后续任何代码修改均需重新回归验证*）。
+1. **V5.1 最终定稿母图与双端 Apple SHARP 3DGS 重建（`89d13fa`）**
+   - 母图最终美术定版：移除中央石板小径改为自然连续纯白雪地庭院；移除木屋右侧全部窗户；重塑右墙为上竖板三角形山墙 + 下横向原木，与室内 `Vintage Noel` 建筑结构自洽。
+   - 双端独立重建与定量重校准：桌面端 `16:9`（`outdoor_v5_1_desktop_sharp.spz`，`14.55 MB` / `1,020,000 splats`）、移动端 `9:16`（`outdoor_v5_1_mobile_sharp.spz`，`12.35 MB` / `880,000 splats`），同步更新 `25d/` HD/Lite/FG WebP、`sky_occ`/`fg_occ` 深度遮罩及 3 扇实存木屋暖窗贴图。
+   - 旧版 V5.0（石板路 + 右侧有窗木屋，`public/scenes/outdoor_v3/`）完整保留，可通过 `?outdoorMaster=v5_0` 或 `?outdoorEngine=v5.0-gaussian` 一键回退。
+2. **V4.1 Hybrid 混合圣诞树默认上线（`a5bb955` / `4a718a8`）**
+   - 采用实体云杉透明微曲面 + 40,000 GPU 结构粒子/嵌枝暖金灯珠 + 连续柔和金色螺旋灯带 + 精致树顶星 + 树底雪地暖映光。
+   - 已完成树干底部自然积雪包边、接触阴影与羽化落地融合，并**正式去除室外树下礼盒堆**。
+   - 完整保留五阶段可逆 Bloom / Gather 粒子架构及 `?treeMode=particle` / `?treeMode=image` 回退对照入口。
+3. **V3 Phase 2 七项动态环境（`1212869`，已全量迁移校准至 V5.1）**
+   - 柔和绿丝带极光（含森林/木屋/前景松枝遮挡及 Bloom 阶段亮度避让）、烟囱连续炊烟、多景深 GPU 飘雪（与炊烟同风向及靠近灯火暖光染色）、松枝/门廊非同步灯串微动、煤油灯与路灯火焰微颤、仅 3 扇实存木屋暖窗微动（`attic-dormer` 阁楼窗独立控制预留）、低频偶发流星。
+4. **V3 Layered 透明分层融合道具（`01f4356`，已重校准至 V5.1）**
+   - 雪人与载礼雪橇作为独立透明 PNG 微曲面资产贴合 V5.1 `clearingPlane`，配动态接触阴影与雪夜冷暖环境校色，无贴纸感与浮空感（已终止 GLB 路线迭代，保留 `propMode=glb` 仅作历史回退）。
+5. **V5.0 六项户外轻交互（`4a718a8`，已全量迁移并通过 V5.1 验收）**
+   - **雪人**：点击歪头、身体微晃、围巾随动、抖落积雪 + 轻柔音效，自动复位。
+   - **载礼雪橇**：点击贴雪面短距滑行、惯性微晃、扬起雪粉 + 阴影同步 + 滑雪音效，平滑回位。
+   - **前景双煤油灯**：左右独立熄灭与复燃，Spark `dyno` 联动压暗原生烘焙火光与雪地暖反光（2.5D 模式同步支持遮罩压暗）。
+   - **圣诞木牌**：Spark `dyno` 原生点云微晃 + 花环滞后随动 + 积雪抖落，Z 深度严格隔离不牵连右煤油灯。
+   - **左侧长椅**：进入静谧观赏模式（镜头平缓移至安全视锥内聚焦圣诞树与雪院、非必要 UI 淡出、提供明确退出按钮并平滑复原）。
+   - **空旷夜空**：点击触发暖白流星，具备冷却防刷屏与拖拽/手势防误触。
 
-### 9.2 当前室外美术重探索背景
+### 9.2 室内与底层通用能力基线（受保护）
 
-用户对既有室外场景的整体场景美术仍不满意；上一轮尝试的冷调极简方案 C1–C3 也暴露出共同问题：
-
-- 过于写实冷清，像普通北欧冬季民宿或旅游宣传照。
-- 圣诞装饰与节日氛围不足，与 `Vintage Noel` 室内圣诞小屋的温馨复古风格存在割裂。
-- 其中 C3（冰湖雪岸）的空间组织有一定参考价值，但风格未获认可。
-
-**当前硬约束**：重新探索室外场景时，**不沿用旧室外图的构图、建筑设计或视觉模板**；以 `Vintage Noel` 室内审美为锚点，但保持室外空间构思从零出发。当前尚未最终定版新方案。
-
----
-
-## 10. Outdoor Art Direction Exploration（待选四方向）
-
-本轮使用 Nano Banana（`flow-mcp`）探索四套具有明显差异的 **Cinematic Christmas Realism** 完整最终效果桌面端概念图（先出 4 套桌面 `16:9` 供直觉判断，定版后再通过参考图编辑出干净母图、独立资产与独立 `9:16` 移动端构图）：
-
-- **A. Enchanted Woodland — 魔法森林庭院**：雪松环绕的围合式圣诞庭院，温馨复古木屋、积雪松树、木栅栏、复古灯笼、圣诞花圈木牌与中央开阔舞台，强调森林魔法感、温暖感与探索感。
-- **B. Winter Lake Retreat — 浪漫冬日湖畔**：冰封湖面、覆雪木栈桥/码头、雪松、暖色灯笼、临水复古小屋与冬夜星空倒影，强调宁静、浪漫与开阔纵深。
-- **C. Alpine Christmas — 雪山圣诞庭院**：远处宏阔月光雪山、近处复古石木圣诞木屋与覆雪庭院石阶、暖色格窗与克制圣诞装饰，强调建筑仪式感、空间纵深与电影感。
-- **D. Secret Christmas Garden — 秘密圣诞花园**：覆雪拱门/蜿蜒雪径、复古木牌、圣诞花圈、雪橇、灯笼、积雪灌木与私密庄园小屋，强调童话故事感、惊喜与隐藏探索。
-
-> 以上四套均处于待评审概念阶段，未经用户明确拍板，不得自行认定任一方案为最终定版。
+- `Vintage Noel` 室内小屋（3DGS + 2.5D、壁炉/热点/手势/相册/心愿单）持续保持零回归稳定状态。
+- 跨端音频、手势识别（Air Trackpad + Clutch + Pinch Lock）、IndexedDB 照片持久化与单引擎切换卸载机制运行正常。
 
 ---
 
-## 11. Current Priorities
+## 10. Upcoming Roadmap & Current Boundaries（后续路线图与暂缓边界）
 
-当前最高优先级：**完成室外新场景的美术方向定版。**
+以下模块已明确纳入整体规划，但在当前 `89d13fa` 节点**尚未开始开发**，后续按用户指令分阶段推进，未接到明确需求前不得擅自扩范围实施：
 
-执行顺序：
+1. **Hybrid 圣诞树完整消融与重生动画**：打通 `Quiet（实体云杉） → Bloom（枝叶边缘消融转为 40K 星河粒子） → Deconstruction / Memories → Gather（粒子聚合并重生实体枝叶）` 的无缝衔接。
+2. **室外木屋入口 ↔ Vintage Noel 室内空间转场**：点击木屋门廊/入口触发镜头推进与自然转场，严格遵循单引擎干净卸载隔离红线。
+3. **室内礼盒开盖与祝福/彩蛋交互**：保持室外礼盒已移除/不交互的边界，将开盒与隐藏内容交互聚焦在室内体验。
+4. **Secret Attic（秘密阁楼）**：室内壁炉机关解锁的第三空间，与室外已预留独立控制的阁楼窗形成空间叙事呼应。
+5. **真实移动设备硬件 QA 复核**：V5.1 性能与触摸验证目前在 Playwright / Windows 无头 Chrome 模拟环境完成，尚待真实 iOS Safari 与 Android Chrome 实机复核 SPZ 首屏加载耗时、内存峰值、真机帧率与触摸热区手感。
 
-1. 暂停对旧室外场景继续叠加新动态效果，不修改现有稳定代码与资产。
-2. 不沿用旧室外图构图，以 `Vintage Noel` 室内复古温馨审美为风格基准。
-3. 使用 Nano Banana（`flow-mcp`）输出 A / B / C / D 四套桌面端完整效果概念图，并同步标注静态层、动态层、独立交互资产、UI 安全区与 Gaussian 重建注意点。
-4. 等待用户评审并选定方向。
-5. 定版后再制作干净高清静态母图、独立动态/交互资产与独立移动端 `9:16` 构图。
-6. 最后再接入 Three.js / Spark 3DGS & 2.5D 双引擎并完成全链路回归测试。
+---
+
+## 11. Frozen Assets & Current Priorities（资产保护与当前优先级）
+
+### 已冻结的稳定资产（未经明确指示禁止改动）
+
+- `public/scenes/outdoor_v5_1/` 双端母图、SPZ、2.5D、深度遮罩与 3 扇实存窗贴图。
+- `public/scenes/outdoor_v4/` 与 `OutdoorV4HybridSpruce.tsx` 的 Hybrid 树体造型、灯带、树顶星及树干底部积雪包边融合。
+- `public/scenes/outdoor_v3/`（V5.0 回退底图/SPZ 及雪人/雪橇分层资产）与 `public/scenes/outdoor_v2/` 回退入口。
+- `Vintage Noel` 室内小屋全部代码与资产。
+
+### 当前待推进优先级
+
+1. **真机实测收尾**：在真实 iOS / Android 设备上复核 Outdoor V5.1 画面、6 项轻交互触控与性能表现，如有真机专属兼容问题优先修复。
+2. **按用户确认切入下一正式 Phase**（候选顺序：`Hybrid 树消融与重生动画` / `木屋室内外空间转场` / `室内礼盒开盖与彩蛋交互` / `Secret Attic 秘密阁楼`）。
 
 ---
 
