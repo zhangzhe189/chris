@@ -143,7 +143,7 @@ const OUTDOOR_ATMOSPHERE_STORAGE_KEY = 'christmas-wonderland:outdoor-atmosphere:
 
 const DEFAULT_OUTDOOR_ATMOSPHERE: OutdoorAtmosphereState = {
   aurora: true,
-  snowIntensity: 62,
+  snowIntensity: 76,
   smoke: true,
   treeGlow: true,
 };

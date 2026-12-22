@@ -232,47 +232,47 @@ export function OutdoorStaticEffectsCanvas({
 
     const rand = createSeededRandom(20261221);
 
-    // 3-depth natural winter snowfall (Lite cuts particle count ~58% while keeping full atmosphere)
-    const maxFlakes = isLite ? 48 : 118;
+    // 3-depth natural winter snowfall (rich cozy Christmas snow; Lite scales down ~63% cleanly)
+    const maxFlakes = isLite ? 96 : 260;
     const flakes: Snowflake[] = Array.from({ length: maxFlakes }, () => {
       const roll = rand();
-      const depth: 0 | 1 | 2 = roll < 0.52 ? 0 : roll < 0.88 ? 1 : 2;
+      const depth: 0 | 1 | 2 = roll < 0.44 ? 0 : roll < 0.86 ? 1 : 2;
       return {
         x: rand(),
         y: rand(),
         depth,
         r:
           depth === 0
-            ? 0.9 + rand() * 0.6
+            ? 1.0 + rand() * 0.72
             : depth === 1
-              ? 1.55 + rand() * 1.05
-              : 3.1 + rand() * 2.1,
+              ? 1.8 + rand() * 1.25
+              : 3.5 + rand() * 2.3,
         vy:
           depth === 0
-            ? 13 + rand() * 10
+            ? 14 + rand() * 11
             : depth === 1
-              ? 25 + rand() * 16
-              : 44 + rand() * 22,
+              ? 26 + rand() * 18
+              : 46 + rand() * 24,
         vx:
           depth === 0
-            ? 3.5 + rand() * 4.0
+            ? 3.8 + rand() * 4.2
             : depth === 1
-              ? 7.0 + rand() * 6.5
-              : 11.0 + rand() * 9.0,
+              ? 7.5 + rand() * 7.0
+              : 11.5 + rand() * 9.5,
         swayAmp:
           depth === 0
-            ? 5 + rand() * 5
+            ? 5.5 + rand() * 5.5
             : depth === 1
-              ? 10 + rand() * 10
-              : 16 + rand() * 12,
-        swaySpeed: 0.42 + rand() * 0.65,
+              ? 11 + rand() * 11
+              : 17 + rand() * 13,
+        swaySpeed: 0.42 + rand() * 0.68,
         phase: rand() * Math.PI * 2,
         alpha:
           depth === 0
-            ? 0.24 + rand() * 0.22
+            ? 0.30 + rand() * 0.24
             : depth === 1
-              ? 0.44 + rand() * 0.26
-              : 0.20 + rand() * 0.16,
+              ? 0.54 + rand() * 0.28
+              : 0.24 + rand() * 0.18,
       };
     });
 
@@ -379,97 +379,103 @@ export function OutdoorStaticEffectsCanvas({
       aCtx.save();
       aCtx.globalCompositeOperation = 'screen';
 
-      // Soft painterly blue-green northern-light curtains sweeping organically across the deep night sky
+      // Luminous, silky blue-green northern-light curtains sweeping gracefully across the dark night sky
       const ribbons =
         variant === 'desktop'
           ? [
               {
-                // Primary sweeping arc flowing softly behind tree upper boughs toward upper-right sky
-                baseY: ah * 0.27,
-                slopeY: -ah * 0.09,
-                ampY: ah * 0.052,
+                // Primary sweeping emerald-aqua arc arching from behind the tree into the upper-right sky
+                baseY: ah * 0.29,
+                slopeY: -ah * 0.11,
+                ampY: ah * 0.056,
                 speed: 0.14,
                 freq: 0.014,
                 height: ah * 0.30,
-                xStart: 0.14,
-                xEnd: 0.96,
-                colCore: [64, 206, 178],
-                colUpper: [54, 152, 208],
-                weight: 0.30,
+                xStart: 0.12,
+                xEnd: 0.97,
+                colRim: [102, 246, 206],
+                colCore: [64, 218, 192],
+                colUpper: [66, 154, 224],
+                weight: 0.56,
                 phase: 0.4,
               },
               {
-                // Secondary translucent teal-jade ribbon higher up
-                baseY: ah * 0.19,
-                slopeY: -ah * 0.06,
-                ampY: ah * 0.042,
+                // Secondary luminous teal-mint veil higher across the starry zenith
+                baseY: ah * 0.20,
+                slopeY: -ah * 0.07,
+                ampY: ah * 0.044,
                 speed: 0.10,
                 freq: 0.018,
                 height: ah * 0.25,
-                xStart: 0.28,
-                xEnd: 0.94,
-                colCore: [78, 218, 192],
-                colUpper: [76, 142, 214],
-                weight: 0.22,
+                xStart: 0.26,
+                xEnd: 0.95,
+                colRim: [116, 248, 214],
+                colCore: [76, 224, 198],
+                colUpper: [92, 146, 232],
+                weight: 0.42,
                 phase: 2.35,
               },
               {
-                // Gentle trailing shimmer veil
-                baseY: ah * 0.33,
-                slopeY: -ah * 0.05,
+                // Lower atmospheric trailing ribbon softly glowing above left-to-center forest
+                baseY: ah * 0.35,
+                slopeY: -ah * 0.055,
                 ampY: ah * 0.036,
                 speed: 0.17,
                 freq: 0.011,
-                height: ah * 0.21,
-                xStart: 0.05,
-                xEnd: 0.72,
-                colCore: [54, 186, 172],
-                colUpper: [48, 130, 192],
-                weight: 0.16,
+                height: ah * 0.20,
+                xStart: 0.03,
+                xEnd: 0.74,
+                colRim: [84, 232, 196],
+                colCore: [54, 194, 180],
+                colUpper: [54, 138, 206],
+                weight: 0.30,
                 phase: 4.2,
               },
             ]
           : [
               {
-                baseY: ah * 0.23,
-                slopeY: -ah * 0.075,
-                ampY: ah * 0.040,
+                baseY: ah * 0.24,
+                slopeY: -ah * 0.085,
+                ampY: ah * 0.042,
                 speed: 0.14,
                 freq: 0.019,
                 height: ah * 0.22,
-                xStart: 0.04,
-                xEnd: 0.96,
-                colCore: [64, 206, 178],
-                colUpper: [54, 152, 208],
-                weight: 0.30,
+                xStart: 0.03,
+                xEnd: 0.97,
+                colRim: [102, 246, 206],
+                colCore: [64, 218, 192],
+                colUpper: [66, 154, 224],
+                weight: 0.56,
                 phase: 0.5,
               },
               {
                 baseY: ah * 0.15,
-                slopeY: -ah * 0.045,
-                ampY: ah * 0.032,
+                slopeY: -ah * 0.055,
+                ampY: ah * 0.034,
                 speed: 0.10,
                 freq: 0.024,
                 height: ah * 0.18,
-                xStart: 0.10,
-                xEnd: 0.94,
-                colCore: [78, 218, 192],
-                colUpper: [76, 142, 214],
-                weight: 0.22,
+                xStart: 0.08,
+                xEnd: 0.95,
+                colRim: [116, 248, 214],
+                colCore: [76, 224, 198],
+                colUpper: [92, 146, 232],
+                weight: 0.42,
                 phase: 2.5,
               },
               {
-                baseY: ah * 0.31,
-                slopeY: -ah * 0.04,
-                ampY: ah * 0.028,
+                baseY: ah * 0.32,
+                slopeY: -ah * 0.045,
+                ampY: ah * 0.030,
                 speed: 0.16,
                 freq: 0.016,
                 height: ah * 0.16,
-                xStart: 0.32,
-                xEnd: 0.96,
-                colCore: [54, 186, 172],
-                colUpper: [48, 130, 192],
-                weight: 0.16,
+                xStart: 0.28,
+                xEnd: 0.97,
+                colRim: [84, 232, 196],
+                colCore: [54, 194, 180],
+                colUpper: [54, 138, 206],
+                weight: 0.32,
                 phase: 4.1,
               },
             ];
@@ -478,7 +484,7 @@ export function OutdoorStaticEffectsCanvas({
       const stepX = isLite ? 3 : 2;
       for (let rIdx = 0; rIdx < ribbons.length; rIdx++) {
         const rb = ribbons[rIdx];
-        const breath = 0.76 + 0.24 * Math.sin(t * 0.22 + rb.phase);
+        const breath = 0.78 + 0.22 * Math.sin(t * 0.22 + rb.phase);
         const baseAlpha = rb.weight * breath * bloomDim;
         if (baseAlpha <= 0.006) continue;
 
@@ -487,7 +493,7 @@ export function OutdoorStaticEffectsCanvas({
           const spanT = (nx - rb.xStart) / Math.max(0.05, rb.xEnd - rb.xStart);
           if (spanT <= 0.0 || spanT >= 1.0) continue;
           const edgeEnv = Math.sin(spanT * Math.PI);
-          const smoothEdge = edgeEnv * edgeEnv;
+          const smoothEdge = Math.pow(edgeEnv, 1.55);
           if (smoothEdge <= 0.01) continue;
 
           const wave1 = Math.sin(x * rb.freq + t * rb.speed + rb.phase);
@@ -497,25 +503,30 @@ export function OutdoorStaticEffectsCanvas({
             rb.baseY +
             (spanT - 0.5) * rb.slopeY +
             (wave1 * 0.56 + wave2 * 0.28 + wave3 * 0.16) * rb.ampY;
-          const localH = rb.height * (0.74 + 0.32 * (wave2 * 0.5 + 0.5));
-          // Organic slow-drifting curtain drapery (low spatial frequency so it reads as silk, never bars!)
+          const localH = rb.height * (0.76 + 0.30 * (wave2 * 0.5 + 0.5));
+          // Organic slow-drifting curtain drapery (silky polar folds, zero hard stripes)
           const fold =
-            0.56 +
-            0.28 * Math.sin(nx * 14.0 - t * 0.28 + rb.phase) +
-            0.16 * Math.sin(nx * 25.0 + t * 0.19 + rb.phase * 1.7);
-          const a = baseAlpha * smoothEdge * fold;
+            0.54 +
+            0.28 * Math.sin(nx * 12.5 - t * 0.26 + rb.phase) +
+            0.18 * Math.sin(nx * 23.0 + t * 0.18 + rb.phase * 1.7);
+          const a = Math.min(0.68, baseAlpha * smoothEdge * fold);
 
           const yTop = yBase - localH;
-          const yBot = yBase + localH * 0.24;
+          const yBot = yBase + localH * 0.18;
           const grad = aCtx.createLinearGradient(x, yTop, x, yBot);
           grad.addColorStop(0, `rgba(${rb.colUpper[0]}, ${rb.colUpper[1]}, ${rb.colUpper[2]}, 0)`);
           grad.addColorStop(
-            0.32,
-            `rgba(${rb.colUpper[0]}, ${rb.colUpper[1]}, ${rb.colUpper[2]}, ${(a * 0.42).toFixed(3)})`
+            0.28,
+            `rgba(${rb.colUpper[0]}, ${rb.colUpper[1]}, ${rb.colUpper[2]}, ${(a * 0.38).toFixed(3)})`
           );
           grad.addColorStop(
-            0.72,
-            `rgba(${rb.colCore[0]}, ${rb.colCore[1]}, ${rb.colCore[2]}, ${a.toFixed(3)})`
+            0.62,
+            `rgba(${rb.colCore[0]}, ${rb.colCore[1]}, ${rb.colCore[2]}, ${(a * 0.78).toFixed(3)})`
+          );
+          // Defined luminous emerald lower ribbon rim characteristic of real northern lights
+          grad.addColorStop(
+            0.82,
+            `rgba(${rb.colRim[0]}, ${rb.colRim[1]}, ${rb.colRim[2]}, ${a.toFixed(3)})`
           );
           grad.addColorStop(1, `rgba(${rb.colCore[0]}, ${rb.colCore[1]}, ${rb.colCore[2]}, 0)`);
 
@@ -556,11 +567,14 @@ export function OutdoorStaticEffectsCanvas({
       // LAYER 2: Sky-Masked Aurora Borealis (drawn strictly over sky region)
       // -----------------------------------------------------------------------
       if (atm.aurora && auroraCtx && skyMaskReadyRef.current) {
-        const auroraDim = 1.0 - bloomMix * 0.36;
+        const auroraDim = 1.0 - bloomMix * 0.38;
         drawAuroraLayer(auroraCtx, auroraW, auroraH, elapsed, cfg.variant, auroraDim);
         ctx.save();
         ctx.globalCompositeOperation = 'screen';
-        ctx.globalAlpha = 0.92;
+        ctx.globalAlpha = 1.0;
+        ctx.drawImage(auroraCanvas, st.left, st.top, st.width, st.height);
+        // Subtle second luminous veil pass boosts the emerald ribbon sheen without washing out the dark sky
+        ctx.globalAlpha = isLite ? 0.22 : 0.34;
         ctx.drawImage(auroraCanvas, st.left, st.top, st.width, st.height);
         ctx.restore();
       }
