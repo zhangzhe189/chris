@@ -1,0 +1,1523 @@
+import { useEffect, useRef, useState } from 'react';
+import * as THREE from 'three';
+import { SparkRenderer, SplatFileType, SplatMesh } from '@sparkjsdev/spark';
+import type { CabinLoadState } from '../cabin25d/VintageCabinPostcardLoader';
+import { ATTIC_ASSETS } from './atticAssets';
+import {
+  ATTIC_CORE_ANCHORS,
+  getAtticAnchorById,
+  type AtticCoreTargetId,
+  type AtticExtensionTargetId,
+  type AtticViewPreset,
+} from './atticInteractiveData';
+import {
+  ATTIC_CAMERA_PRESETS_DESKTOP,
+  ATTIC_CAMERA_PRESETS_MOBILE,
+  ATTIC_SAFE_CAMERA_LIMITS,
+  getAtticFocusPoseForTarget,
+  type AtticCameraPresetPose,
+} from './atticLayout';
+
+async function fetchBinaryWithProgress(
+  url: string,
+  signal: AbortSignal,
+  fallbackTotalBytes: number,
+  onRatio: (ratio: number) => void
+): Promise<Uint8Array> {
+  const res = await fetch(url, { signal });
+  if (!res.ok) {
+    throw new Error(`HTTP ${res.status} loading ${url}`);
+  }
+  const lenHeader = res.headers.get('content-length');
+  const parsedLen = lenHeader ? Number(lenHeader) : 0;
+  const totalBytes = Number.isFinite(parsedLen) && parsedLen > 0 ? parsedLen : fallbackTotalBytes;
+
+  if (!res.body) {
+    const buf = await res.arrayBuffer();
+    onRatio(1);
+    return new Uint8Array(buf);
+  }
+
+  const reader = res.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let loadedBytes = 0;
+
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    if (value) {
+      chunks.push(value);
+      loadedBytes += value.byteLength;
+      if (totalBytes > 0) {
+        onRatio(Math.min(0.99, loadedBytes / totalBytes));
+      }
+    }
+  }
+
+  const merged = new Uint8Array(loadedBytes);
+  let offset = 0;
+  for (let i = 0; i < chunks.length; i++) {
+    merged.set(chunks[i], offset);
+    offset += chunks[i].byteLength;
+  }
+  onRatio(1);
+  return merged;
+}
+
+interface AtticAnchor3DMeta {
+  uvRect: [number, number, number, number];
+  pos3: [number, number, number];
+  size3: [number, number, number];
+  depthMeters: number;
+}
+
+interface AtticLightMeta {
+  uv: [number, number];
+  pos: [number, number, number];
+  depthMeters: number;
+  haloRadius: number;
+}
+
+interface AtticBulbMeta {
+  uv: [number, number];
+  pos: [number, number, number];
+  strength: number;
+}
+
+interface AtticGaussianMeta {
+  edition: string;
+  model: string;
+  variant: 'desktop';
+  inputSize: [number, number];
+  focalLengthPx: number;
+  fovYDeg: number;
+  numGaussians: number;
+  spzSizeMB?: number;
+  assetPath: string;
+  zQuantilesMeters: {
+    p02: number;
+    p10: number;
+    p25: number;
+    p50: number;
+    p75: number;
+    p90: number;
+    p98: number;
+  };
+  window?: {
+    rect: [number, number, number, number];
+    maskPath: string;
+    mullionDepthMeters: number;
+    glassMedianDepthMeters: number;
+    snowPlaneDepthMeters: number;
+  };
+  interactiveAnchors3D?: Record<string, AtticAnchor3DMeta>;
+  structuralRegions3D?: Record<string, AtticAnchor3DMeta>;
+  lights3D?: Record<string, AtticLightMeta>;
+  fairyBulbs3D?: AtticBulbMeta[];
+}
+
+const DEFAULT_ATTIC_META: AtticGaussianMeta = {
+  edition: 'hidden-attic-v1',
+  model: 'apple/ml-sharp (sharp_2572gikvuh.pt)',
+  variant: 'desktop',
+  inputSize: [2000, 1125],
+  focalLengthPx: 1591.085,
+  fovYDeg: 38.94,
+  numGaussians: 1020000,
+  spzSizeMB: 13.43,
+  assetPath: ATTIC_ASSETS.gaussianSpz,
+  zQuantilesMeters: {
+    p02: 2.027,
+    p10: 2.42,
+    p25: 2.822,
+    p50: 3.429,
+    p75: 4.149,
+    p90: 5.432,
+    p98: 8.141,
+  },
+};
+
+function computeCoverFovDeg(
+  baseFovYDeg: number,
+  viewAspect: number,
+  overscan: number,
+  artAspect: number
+): number {
+  const refTanV = Math.tan(THREE.MathUtils.degToRad(baseFovYDeg * 0.5));
+  const refTanH = refTanV * artAspect;
+  // Never stretch! On portrait mobile, keep vertical framing faithful (overscan=1.0) so height fills naturally
+  // while horizontal gaze/pan glides smoothly across desk <-> bed <-> right credenza.
+  const camTanV =
+    viewAspect >= artAspect ? refTanH / (overscan * viewAspect) : refTanV / overscan;
+  return THREE.MathUtils.radToDeg(2 * Math.atan(camTanV));
+}
+
+function projectSharpRayToThreeJS(
+  imgX: number,
+  imgY: number,
+  depthMeters: number,
+  fPx: number,
+  wPx: number,
+  hPx: number
+): [number, number, number] {
+  const cx = ((imgX * wPx - wPx * 0.5) / fPx) * depthMeters;
+  const cy = ((imgY * hPx - hPx * 0.5) / fPx) * depthMeters;
+  return [cx, -cy, -depthMeters];
+}
+
+function buildSharpRectPlaneGeometry(
+  rect: [number, number, number, number],
+  depthMeters: number,
+  fPx: number,
+  wPx: number,
+  hPx: number
+): THREE.BufferGeometry {
+  const [x0, y0, x1, y1] = rect;
+  const tl = projectSharpRayToThreeJS(x0, y0, depthMeters, fPx, wPx, hPx);
+  const tr = projectSharpRayToThreeJS(x1, y0, depthMeters, fPx, wPx, hPx);
+  const bl = projectSharpRayToThreeJS(x0, y1, depthMeters, fPx, wPx, hPx);
+  const br = projectSharpRayToThreeJS(x1, y1, depthMeters, fPx, wPx, hPx);
+
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute(
+    'position',
+    new THREE.BufferAttribute(new Float32Array([...tl, ...bl, ...br, ...tr]), 3)
+  );
+  geo.setAttribute(
+    'uv',
+    new THREE.BufferAttribute(new Float32Array([0, 1, 0, 0, 1, 0, 1, 1]), 2)
+  );
+  geo.setIndex([0, 1, 2, 0, 2, 3]);
+  return geo;
+}
+
+const SIMPLE_UV_VERT = /* glsl */ `
+  varying vec2 vUv;
+  void main() {
+    vUv = uv;
+    gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+  }
+`;
+
+const RADIAL_GLOW_FRAG = /* glsl */ `
+  uniform vec3 uColor;
+  uniform float uOpacity;
+  varying vec2 vUv;
+  void main() {
+    float d = length(vUv - vec2(0.5)) * 2.0;
+    float falloff = exp(-d * d * 3.8) * smoothstep(1.0, 0.25, d);
+    gl_FragColor = vec4(uColor * falloff * uOpacity, falloff * uOpacity);
+  }
+`;
+
+const FAIRY_BULB_VERT = /* glsl */ `
+  attribute float aSize;
+  attribute float aPhase;
+  attribute float aStrength;
+  uniform float uTime;
+  uniform float uPixelRatio;
+  uniform float uReducedMotion;
+  varying float vAlpha;
+  void main() {
+    vec4 mvPos = modelViewMatrix * vec4(position, 1.0);
+    gl_Position = projectionMatrix * mvPos;
+    float depthScale = clamp(3.4 / max(1.2, -mvPos.z), 0.55, 1.45);
+    // Gentle asynchronous breath (never strobing or flashing in unison)
+    float w1 = sin(uTime * 1.15 + aPhase);
+    float w2 = sin(uTime * 2.05 + aPhase * 1.73);
+    float wave = mix(0.62 + 0.26 * w1 + 0.12 * w2, 0.72, uReducedMotion);
+    vAlpha = clamp(wave, 0.22, 1.0) * aStrength;
+    gl_PointSize = aSize * depthScale * uPixelRatio * (0.90 + 0.14 * wave);
+  }
+`;
+
+const FAIRY_BULB_FRAG = /* glsl */ `
+  varying float vAlpha;
+  void main() {
+    vec2 p = gl_PointCoord - vec2(0.5);
+    float d = length(p) * 2.0;
+    if (d > 1.0) discard;
+    float halo = exp(-d * d * 4.2) * 0.42;
+    float core = exp(-d * d * 18.0) * 0.36;
+    vec3 col = mix(vec3(1.0, 0.76, 0.40), vec3(1.0, 0.94, 0.76), smoothstep(0.42, 0.0, d));
+    float intensity = (halo + core) * vAlpha * 0.42;
+    gl_FragColor = vec4(col * intensity, intensity);
+  }
+`;
+
+// Strictly window-pane-masked procedural snowfall (never escapes the 4 blue glass panes!)
+const WINDOW_SNOW_FRAG = /* glsl */ `
+  uniform sampler2D uMaskTex;
+  uniform float uTime;
+  uniform float uOpacity;
+  varying vec2 vUv;
+
+  float hash21(vec2 p) {
+    p = fract(p * vec2(234.34, 435.345));
+    p += dot(p, p + 34.23);
+    return fract(p.x * p.y);
+  }
+
+  float snowLayer(vec2 uv, float scale, float speedY, float driftX, float radius, float density) {
+    vec2 st = uv * vec2(scale * 0.85, scale);
+    st.y += uTime * speedY;
+    st.x += sin(st.y * 0.55 + uTime * 0.32) * driftX;
+    vec2 id = floor(st);
+    vec2 gv = fract(st) - 0.5;
+    float n = hash21(id);
+    if (n < density) return 0.0;
+    vec2 jitter = (vec2(hash21(id + 11.7), hash21(id + 29.3)) - 0.5) * 0.58;
+    float d = length(gv - jitter);
+    float flake = smoothstep(radius, radius * 0.22, d);
+    float twinkle = 0.70 + 0.30 * sin(uTime * 1.4 + n * 40.0);
+    return flake * twinkle;
+  }
+
+  void main() {
+    float mask = texture2D(uMaskTex, vUv).r;
+    if (mask < 0.04) discard;
+    // Far fine sparse snowflakes + restrained medium flakes moving gently downward outside glass
+    float farFlakes = snowLayer(vUv, 26.0, 0.16, 0.18, 0.11, 0.68) * 0.52;
+    float midFlakes = snowLayer(vUv + vec2(0.37, 0.19), 15.0, 0.26, 0.24, 0.135, 0.76) * 0.80;
+    float snow = clamp(farFlakes + midFlakes, 0.0, 1.0) * mask * uOpacity;
+    if (snow < 0.005) discard;
+    vec3 col = vec3(0.84, 0.91, 1.0);
+    gl_FragColor = vec4(col * snow, snow);
+  }
+`;
+
+const GIFT_SPARKLE_VERT = /* glsl */ `
+  attribute float aSize;
+  attribute float aAlpha;
+  uniform float uPixelRatio;
+  varying float vAlpha;
+  void main() {
+    vAlpha = aAlpha;
+    vec4 mvPos = modelViewMatrix * vec4(position, 1.0);
+    gl_Position = projectionMatrix * mvPos;
+    float scale = clamp(3.0 / max(0.8, -mvPos.z), 0.6, 2.0);
+    gl_PointSize = aSize * scale * uPixelRatio;
+  }
+`;
+
+const GIFT_SPARKLE_FRAG = /* glsl */ `
+  varying float vAlpha;
+  void main() {
+    if (vAlpha <= 0.005) discard;
+    float d = length(gl_PointCoord - vec2(0.5)) * 2.0;
+    if (d > 1.0) discard;
+    float glow = exp(-d * d * 4.5) * vAlpha;
+    vec3 col = mix(vec3(1.0, 0.80, 0.44), vec3(1.0, 0.96, 0.82), smoothstep(0.5, 0.0, d));
+    gl_FragColor = vec4(col * glow, glow);
+  }
+`;
+
+export interface HiddenAtticGaussianSceneProps {
+  viewPreset: AtticViewPreset;
+  onSelectViewPreset?: (preset: AtticViewPreset) => void;
+  resetViewNonce: number;
+  showHotspots: boolean;
+  activeTarget: AtticCoreTargetId | null;
+  interactionLocked: boolean;
+  onTriggerCoreTarget: (targetId: AtticCoreTargetId) => void;
+  /** Reserved extension hook for future attic objects (bouquet, book, wreath, jewelry box, window) */
+  onTriggerExtensionTarget?: (targetId: AtticExtensionTargetId) => void;
+  onLoadProgress?: (state: CabinLoadState) => void;
+  onFallbackTo25D?: () => void;
+  isLite: boolean;
+}
+
+interface ProjectedPin {
+  id: AtticCoreTargetId;
+  x: number;
+  y: number;
+  visible: boolean;
+}
+
+/**
+ * Hidden Christmas Attic — Apple SHARP 3DGS (`@sparkjsdev/spark` + Three.js) Scene
+ *
+ * Faithfully renders the untouched 16:9 attic master in metric 3D Gaussian space with:
+ * - Bounded single-image camera exploration (zero 360° stretching or broken beams)
+ * - Smooth camera focus glide to clicked letter, gifts & photo frames + clean return on close
+ * - True 3D Raycaster picking with foreground furniture occluders (desk chair, bench, credenza)
+ * - Authentic SHARP-aligned A-frame fairy light breath, subtle desk/lantern warmth,
+ *   window-pane-masked gentle snowfall & warm champagne gift-open sparkles.
+ */
+export function HiddenAtticGaussianScene({
+  viewPreset,
+  resetViewNonce,
+  showHotspots,
+  activeTarget,
+  interactionLocked,
+  onTriggerCoreTarget,
+  onLoadProgress,
+  onFallbackTo25D,
+  isLite,
+}: HiddenAtticGaussianSceneProps) {
+  const containerRef = useRef<HTMLDivElement | null>(null);
+  const [hoveredTarget, setHoveredTarget] = useState<AtticCoreTargetId | null>(null);
+  const [projectedPins, setProjectedPins] = useState<ProjectedPin[]>([]);
+  const [isReady, setIsReady] = useState(false);
+
+  const viewPresetRef = useRef(viewPreset);
+  viewPresetRef.current = viewPreset;
+  const showHotspotsRef = useRef(showHotspots);
+  showHotspotsRef.current = showHotspots;
+  const activeTargetRef = useRef(activeTarget);
+  activeTargetRef.current = activeTarget;
+  const interactionLockedRef = useRef(interactionLocked);
+  interactionLockedRef.current = interactionLocked;
+  const onTriggerRef = useRef(onTriggerCoreTarget);
+  onTriggerRef.current = onTriggerCoreTarget;
+  const onLoadProgressRef = useRef(onLoadProgress);
+  onLoadProgressRef.current = onLoadProgress;
+  const onFallbackRef = useRef(onFallbackTo25D);
+  onFallbackRef.current = onFallbackTo25D;
+
+  const controlApiRef = useRef<{
+    applyPreset: (preset: AtticViewPreset) => void;
+    resetView: () => void;
+    focusTarget: (id: AtticCoreTargetId | null) => void;
+    burstGiftSparkles: (id: AtticCoreTargetId) => void;
+  } | null>(null);
+
+  useEffect(() => {
+    controlApiRef.current?.applyPreset(viewPreset);
+  }, [viewPreset, resetViewNonce]);
+
+  useEffect(() => {
+    controlApiRef.current?.focusTarget(activeTarget);
+    if (activeTarget && activeTarget.startsWith('gift-')) {
+      controlApiRef.current?.burstGiftSparkles(activeTarget);
+    }
+  }, [activeTarget]);
+
+  useEffect(() => {
+    const container = containerRef.current;
+    if (!container) return;
+
+    let disposed = false;
+    let rafId = 0;
+    let readyRaf1 = 0;
+    let readyRaf2 = 0;
+    const loadAbort = new AbortController();
+    const disposables: Array<{ dispose: () => void }> = [];
+    const track = <T extends { dispose: () => void }>(res: T): T => {
+      disposables.push(res);
+      return res;
+    };
+
+    const getDpr = () => {
+      const cap = isLite ? 1.0 : Math.min(1.65, window.devicePixelRatio || 1);
+      return Math.max(1, cap);
+    };
+
+    let reportedProgress = 0;
+    const reportLoad = (
+      status: CabinLoadState['status'],
+      progress: number,
+      stageLabel: string,
+      force = false,
+      errorMessage?: string
+    ) => {
+      if (disposed) return;
+      const clamped = Math.max(reportedProgress, Math.min(1, progress));
+      if (!force && status === 'loading' && clamped - reportedProgress < 0.025) return;
+      reportedProgress = clamped;
+      onLoadProgressRef.current?.({ status, progress: clamped, stageLabel, errorMessage });
+    };
+
+    reportLoad('loading', 0.04, '正在初始化阁楼空间引擎', true);
+
+    let renderer: THREE.WebGLRenderer;
+    try {
+      renderer = new THREE.WebGLRenderer({
+        antialias: false,
+        powerPreference: 'high-performance',
+        alpha: false,
+      });
+    } catch (err) {
+      console.error('[HiddenAtticGaussianScene] WebGL init failed, switching to 2.5D:', err);
+      onFallbackRef.current?.();
+      return;
+    }
+
+    const initW = Math.max(1, container.clientWidth || window.innerWidth);
+    const initH = Math.max(1, container.clientHeight || window.innerHeight);
+    renderer.setPixelRatio(getDpr());
+    renderer.setSize(initW, initH, false);
+    renderer.setClearColor(0x120a07, 1);
+    renderer.outputColorSpace = THREE.SRGBColorSpace;
+    renderer.toneMapping = THREE.NoToneMapping;
+    renderer.domElement.style.cssText = 'position:absolute;inset:0;width:100%;height:100%;display:block;';
+    container.appendChild(renderer.domElement);
+
+    const scene = new THREE.Scene();
+    scene.background = new THREE.Color(0x120a07);
+
+    let sceneMeta: AtticGaussianMeta = DEFAULT_ATTIC_META;
+    let artAspect = 2000 / 1125;
+    let sceneDepthZ0 = DEFAULT_ATTIC_META.zQuantilesMeters.p50;
+
+    const isPortraitNow = () => {
+      const w = Math.max(1, container.clientWidth || window.innerWidth);
+      const h = Math.max(1, container.clientHeight || window.innerHeight);
+      return w / h < 0.88;
+    };
+
+    const camera = new THREE.PerspectiveCamera(
+      computeCoverFovDeg(sceneMeta.fovYDeg, initW / initH, isPortraitNow() ? 1.0 : 1.032, artAspect),
+      initW / initH,
+      0.08,
+      80
+    );
+    camera.position.set(0, 0, 0);
+    camera.lookAt(0, 0, -sceneDepthZ0);
+
+    const spark = new SparkRenderer({
+      renderer,
+      maxStdDev: Math.sqrt(8),
+      focalAdjustment: 1.0,
+    });
+    spark.renderOrder = 2;
+    scene.add(spark);
+
+    let splatMesh: SplatMesh | null = null;
+    let fairyMat: THREE.ShaderMaterial | null = null;
+    let windowSnowMat: THREE.ShaderMaterial | null = null;
+    let giftSparkleMat: THREE.ShaderMaterial | null = null;
+    let giftSparklePosAttr: THREE.BufferAttribute | null = null;
+    let giftSparkleAlphaAttr: THREE.BufferAttribute | null = null;
+
+    const lightHalos: Array<{
+      id: string;
+      mat: THREE.ShaderMaterial;
+      baseOpacity: number;
+      flickerAmp: number;
+      phase: number;
+    }> = [];
+
+    // 3D Proxy Colliders + Foreground Furniture Occluders + Subtle Warm Hover Auras
+    const proxyMat = track(
+      new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.0, depthWrite: false })
+    );
+    const colliderMap = new Map<AtticCoreTargetId, THREE.Mesh>();
+    const activePosMap = new Map<AtticCoreTargetId, [number, number, number]>();
+    const hoverAuraMap = new Map<
+      AtticCoreTargetId,
+      { mat: THREE.ShaderMaterial; mesh: THREE.Mesh; curOpacity: number }
+    >();
+    const raycastTargets: THREE.Object3D[] = [];
+    const occluderMeshes: THREE.Mesh[] = [];
+
+    for (const anchor of ATTIC_CORE_ANCHORS) {
+      const box = new THREE.Mesh(track(new THREE.BoxGeometry(1, 1, 1)), proxyMat);
+      box.position.set(...anchor.fallbackPos3);
+      box.scale.set(...anchor.fallbackSize3);
+      box.userData = { targetId: anchor.id };
+      scene.add(box);
+      colliderMap.set(anchor.id, box);
+      activePosMap.set(anchor.id, anchor.fallbackPos3);
+      raycastTargets.push(box);
+
+      const auraMat = track(
+        new THREE.ShaderMaterial({
+          vertexShader: SIMPLE_UV_VERT,
+          fragmentShader: RADIAL_GLOW_FRAG,
+          uniforms: {
+            uColor: { value: new THREE.Color(...anchor.auraColor) },
+            uOpacity: { value: 0.0 },
+          },
+          transparent: true,
+          depthTest: false,
+          depthWrite: false,
+          blending: THREE.AdditiveBlending,
+        })
+      );
+      const auraMesh = new THREE.Mesh(track(new THREE.PlaneGeometry(1, 1)), auraMat);
+      auraMesh.position.set(
+        anchor.fallbackPos3[0],
+        anchor.fallbackPos3[1],
+        anchor.fallbackPos3[2] + 0.12
+      );
+      auraMesh.scale.set(
+        Math.max(anchor.fallbackSize3[0] * 1.65, 0.34),
+        Math.max(anchor.fallbackSize3[1] * 1.65, 0.34),
+        1
+      );
+      auraMesh.renderOrder = 4;
+      auraMesh.visible = false;
+      scene.add(auraMesh);
+      hoverAuraMap.set(anchor.id, { mat: auraMat, mesh: auraMesh, curOpacity: 0 });
+    }
+
+    // Subtle Gift-Open Warm Sparkle Burst Pool (20 gentle rising golden motes at clicked gift 3D anchor)
+    const SPARKLE_COUNT = 20;
+    const spPos = new Float32Array(SPARKLE_COUNT * 3);
+    const spVel = new Float32Array(SPARKLE_COUNT * 3);
+    const spSize = new Float32Array(SPARKLE_COUNT);
+    const spAlpha = new Float32Array(SPARKLE_COUNT);
+    const spLife = new Float32Array(SPARKLE_COUNT);
+    const spMaxLife = new Float32Array(SPARKLE_COUNT);
+
+    const spGeo = track(new THREE.BufferGeometry());
+    giftSparklePosAttr = new THREE.BufferAttribute(spPos, 3);
+    giftSparkleAlphaAttr = new THREE.BufferAttribute(spAlpha, 1);
+    spGeo.setAttribute('position', giftSparklePosAttr);
+    spGeo.setAttribute('aSize', new THREE.BufferAttribute(spSize, 1));
+    spGeo.setAttribute('aAlpha', giftSparkleAlphaAttr);
+    giftSparkleMat = track(
+      new THREE.ShaderMaterial({
+        vertexShader: GIFT_SPARKLE_VERT,
+        fragmentShader: GIFT_SPARKLE_FRAG,
+        uniforms: { uPixelRatio: { value: getDpr() } },
+        transparent: true,
+        depthTest: false,
+        depthWrite: false,
+        blending: THREE.AdditiveBlending,
+      })
+    );
+    const giftSparklesPoints = new THREE.Points(spGeo, giftSparkleMat);
+    giftSparklesPoints.renderOrder = 5;
+    giftSparklesPoints.frustumCulled = false;
+    scene.add(giftSparklesPoints);
+
+    const triggerGiftSparklesAt = (targetId: AtticCoreTargetId) => {
+      const p = activePosMap.get(targetId);
+      if (!p) return;
+      for (let i = 0; i < SPARKLE_COUNT; i++) {
+        const ang = (i / SPARKLE_COUNT) * Math.PI * 2 + Math.random() * 0.5;
+        const rad = 0.03 + Math.random() * 0.14;
+        spPos[i * 3] = p[0] + Math.cos(ang) * rad;
+        spPos[i * 3 + 1] = p[1] + 0.03 + Math.random() * 0.06;
+        spPos[i * 3 + 2] = p[2] + 0.08 + Math.sin(ang) * 0.05;
+        spVel[i * 3] = Math.cos(ang) * (0.04 + Math.random() * 0.06);
+        spVel[i * 3 + 1] = 0.14 + Math.random() * 0.16;
+        spVel[i * 3 + 2] = 0.02 + Math.random() * 0.04;
+        spSize[i] = 6.5 + Math.random() * 6.5;
+        spMaxLife[i] = 0.85 + Math.random() * 0.55;
+        spLife[i] = spMaxLife[i];
+        spAlpha[i] = 0.85;
+      }
+      if (giftSparklePosAttr) giftSparklePosAttr.needsUpdate = true;
+      if (giftSparkleAlphaAttr) giftSparkleAlphaAttr.needsUpdate = true;
+    };
+
+    // Camera Rig State: Smooth preset + bounded user exploration + save/restore focus pose
+    const getPresetPose = (preset: AtticViewPreset): AtticCameraPresetPose =>
+      (isPortraitNow() ? ATTIC_CAMERA_PRESETS_MOBILE : ATTIC_CAMERA_PRESETS_DESKTOP)[preset];
+
+    const presetTarget: AtticCameraPresetPose = { ...getPresetPose(viewPresetRef.current) };
+    const presetCur: AtticCameraPresetPose = { ...presetTarget };
+    const freeTarget = { yaw: 0, pitch: 0, truckX: 0, truckY: 0, dolly: 0 };
+    const freeCur = { yaw: 0, pitch: 0, truckX: 0, truckY: 0, dolly: 0 };
+    const pointerTarget = { nx: 0, ny: 0 };
+    const pointerCur = { nx: 0, ny: 0 };
+
+    // Saved pre-focus pose so closing a letter/gift/memory modal smoothly restores exact original camera!
+    let savedBeforeFocus: {
+      preset: AtticCameraPresetPose;
+      free: { yaw: number; pitch: number; truckX: number; truckY: number; dolly: number };
+    } | null = null;
+
+    const applyPresetPose = (preset: AtticViewPreset) => {
+      savedBeforeFocus = null;
+      const pose = getPresetPose(preset);
+      Object.assign(presetTarget, pose);
+      freeTarget.yaw = 0;
+      freeTarget.pitch = 0;
+      freeTarget.truckX = 0;
+      freeTarget.truckY = 0;
+      freeTarget.dolly = 0;
+    };
+
+    const focusOnTarget = (targetId: AtticCoreTargetId | null) => {
+      if (targetId) {
+        if (!savedBeforeFocus) {
+          savedBeforeFocus = {
+            preset: { ...presetTarget },
+            free: { ...freeTarget },
+          };
+        }
+        const focusPose = getAtticFocusPoseForTarget(targetId, isPortraitNow());
+        Object.assign(presetTarget, focusPose);
+        freeTarget.yaw = 0;
+        freeTarget.pitch = 0;
+        freeTarget.truckX = 0;
+        freeTarget.truckY = 0;
+        freeTarget.dolly = 0;
+      } else if (savedBeforeFocus) {
+        Object.assign(presetTarget, savedBeforeFocus.preset);
+        Object.assign(freeTarget, savedBeforeFocus.free);
+        savedBeforeFocus = null;
+      }
+    };
+
+    controlApiRef.current = {
+      applyPreset: applyPresetPose,
+      resetView: () => applyPresetPose('overview'),
+      focusTarget: focusOnTarget,
+      burstGiftSparkles: triggerGiftSparklesAt,
+    };
+
+    let isLoaded = false;
+    let paused = document.hidden;
+    let prefersReducedMotion =
+      typeof window !== 'undefined' &&
+      Boolean(window.matchMedia?.('(prefers-reduced-motion: reduce)').matches);
+
+    const loadTex = (url: string) =>
+      new Promise<THREE.Texture>((resolve, reject) => {
+        const loader = new THREE.TextureLoader();
+        loader.load(
+          url,
+          (tex) => {
+            tex.colorSpace = THREE.NoColorSpace;
+            tex.minFilter = THREE.LinearFilter;
+            tex.magFilter = THREE.LinearFilter;
+            track(tex);
+            resolve(tex);
+          },
+          undefined,
+          reject
+        );
+      });
+
+    const loadAtticGaussian = async () => {
+      const tStart = performance.now();
+      try {
+        reportLoad('loading', 0.08, '正在读取阁楼空间标定信息', true);
+        const [meta, winMaskTex] = await Promise.all([
+          fetch(ATTIC_ASSETS.gaussianMeta, { signal: loadAbort.signal })
+            .then((r) => (r.ok ? r.json() : DEFAULT_ATTIC_META))
+            .catch(() => DEFAULT_ATTIC_META) as Promise<AtticGaussianMeta>,
+          loadTex(ATTIC_ASSETS.windowMask).catch(() => null),
+        ]);
+        if (disposed) return;
+
+        sceneMeta = meta;
+        const [wPx, hPx] = meta.inputSize || DEFAULT_ATTIC_META.inputSize;
+        const fPx = meta.focalLengthPx || DEFAULT_ATTIC_META.focalLengthPx;
+        artAspect = wPx / Math.max(1, hPx);
+        sceneDepthZ0 = Math.max(2.0, Math.min(6.0, meta.zQuantilesMeters?.p50 || 3.429));
+
+        // Update 3D proxy colliders from exact Apple SHARP metric measurements
+        if (meta.interactiveAnchors3D) {
+          for (const anchor of ATTIC_CORE_ANCHORS) {
+            const m = meta.interactiveAnchors3D[anchor.id];
+            if (!m) continue;
+            activePosMap.set(anchor.id, m.pos3);
+            const box = colliderMap.get(anchor.id);
+            if (box) {
+              box.position.set(...m.pos3);
+              box.scale.set(
+                Math.max(m.size3[0], 0.22),
+                Math.max(m.size3[1], 0.18),
+                Math.max(m.size3[2], 0.22)
+              );
+            }
+            const aura = hoverAuraMap.get(anchor.id);
+            if (aura) {
+              aura.mesh.position.set(m.pos3[0], m.pos3[1], m.pos3[2] + 0.12);
+              aura.mesh.scale.set(
+                Math.max(m.size3[0] * 1.75, 0.34),
+                Math.max(m.size3[1] * 1.75, 0.34),
+                1
+              );
+            }
+          }
+        }
+
+        // Register foreground furniture occluders so raycasts NEVER click through desk chair / bench / credenza front
+        if (meta.structuralRegions3D) {
+          for (const occKey of ['occ-desk-chair', 'occ-bed-bench', 'occ-credenza-front']) {
+            const o = meta.structuralRegions3D[occKey];
+            if (!o) continue;
+            // Slightly inset depth so items sitting ON top of the credenza remain cleanly pickable
+            const occBox = new THREE.Mesh(track(new THREE.BoxGeometry(1, 1, 1)), proxyMat);
+            occBox.position.set(o.pos3[0], o.pos3[1], o.pos3[2] + 0.04);
+            occBox.scale.set(o.size3[0] * 0.92, o.size3[1] * 0.92, Math.min(o.size3[2], 0.36));
+            occBox.userData = { occluder: true, occluderId: occKey };
+            scene.add(occBox);
+            occluderMeshes.push(occBox);
+            raycastTargets.push(occBox);
+          }
+        }
+
+        // Stream Apple SHARP SPZ asset with real byte progress
+        const assetUrl = meta.assetPath || ATTIC_ASSETS.gaussianSpz;
+        const fallbackBytes = Math.round((meta.spzSizeMB ?? 13.43) * 1024 * 1024);
+        const spzBytes = await fetchBinaryWithProgress(
+          assetUrl,
+          loadAbort.signal,
+          fallbackBytes,
+          (ratio) => {
+            reportLoad('loading', 0.12 + ratio * 0.76, '正在加载阁楼 3D 高斯空间');
+          }
+        );
+        if (disposed) return;
+
+        reportLoad('loading', 0.90, '正在点亮阁楼暖灯与冬夜窗景', true);
+        const mesh = new SplatMesh({
+          fileBytes: spzBytes,
+          fileType: SplatFileType.SPZ,
+          fileName: assetUrl.split('/').pop() || 'attic_desktop_sharp.spz',
+        });
+        mesh.quaternion.set(1, 0, 0, 0);
+        scene.add(mesh);
+        splatMesh = mesh;
+        await mesh.initialized;
+        if (disposed) return;
+
+        // -------------------------------------------------------------------
+        // PASS 3A: Window-Pane-Masked 3D Falling Snow (strictly inside 4 blue glass panes)
+        // Zero Gaussian carving -> zero broken window splats; depth-locked to real 3D window pane!
+        // -------------------------------------------------------------------
+        if (winMaskTex && meta.window) {
+          const winDepth = Math.max(
+            meta.window.mullionDepthMeters + 0.04,
+            Math.min(meta.window.snowPlaneDepthMeters, meta.window.mullionDepthMeters + 0.25)
+          );
+          const winGeo = track(
+            buildSharpRectPlaneGeometry(meta.window.rect, winDepth, fPx, wPx, hPx)
+          );
+          windowSnowMat = track(
+            new THREE.ShaderMaterial({
+              vertexShader: SIMPLE_UV_VERT,
+              fragmentShader: WINDOW_SNOW_FRAG,
+              uniforms: {
+                uMaskTex: { value: winMaskTex },
+                uTime: { value: 0 },
+                uOpacity: { value: isLite ? 0.34 : 0.48 },
+              },
+              transparent: true,
+              depthTest: false,
+              depthWrite: false,
+              blending: THREE.AdditiveBlending,
+            })
+          );
+          const winSnowMesh = new THREE.Mesh(winGeo, windowSnowMat);
+          winSnowMesh.renderOrder = 3;
+          scene.add(winSnowMesh);
+        }
+
+        // -------------------------------------------------------------------
+        // PASS 3B: Restrained Authentic A-Frame Fairy String Lights Breath (44 real bulbs)
+        // -------------------------------------------------------------------
+        if (meta.fairyBulbs3D && meta.fairyBulbs3D.length > 0) {
+          const n = meta.fairyBulbs3D.length;
+          const bPos = new Float32Array(n * 3);
+          const bSize = new Float32Array(n);
+          const bPhase = new Float32Array(n);
+          const bStr = new Float32Array(n);
+          for (let i = 0; i < n; i++) {
+            const b = meta.fairyBulbs3D[i];
+            bPos[i * 3] = b.pos[0];
+            bPos[i * 3 + 1] = b.pos[1];
+            bPos[i * 3 + 2] = b.pos[2];
+            bSize[i] = 11.5 + b.strength * 6.5;
+            bPhase[i] = i * 2.39996 + b.pos[0] * 7.1;
+            bStr[i] = b.strength;
+          }
+          const fairyGeo = track(new THREE.BufferGeometry());
+          fairyGeo.setAttribute('position', new THREE.BufferAttribute(bPos, 3));
+          fairyGeo.setAttribute('aSize', new THREE.BufferAttribute(bSize, 1));
+          fairyGeo.setAttribute('aPhase', new THREE.BufferAttribute(bPhase, 1));
+          fairyGeo.setAttribute('aStrength', new THREE.BufferAttribute(bStr, 1));
+          fairyMat = track(
+            new THREE.ShaderMaterial({
+              vertexShader: FAIRY_BULB_VERT,
+              fragmentShader: FAIRY_BULB_FRAG,
+              uniforms: {
+                uTime: { value: 0 },
+                uPixelRatio: { value: getDpr() },
+                uReducedMotion: { value: prefersReducedMotion ? 1 : 0 },
+              },
+              transparent: true,
+              depthTest: false,
+              depthWrite: false,
+              blending: THREE.AdditiveBlending,
+            })
+          );
+          const fairyPts = new THREE.Points(fairyGeo, fairyMat);
+          fairyPts.renderOrder = 3;
+          scene.add(fairyPts);
+        }
+
+        // -------------------------------------------------------------------
+        // PASS 3C: Whisper-Subtle Warm Desk Lamp & Sill Candle / Lantern Glows
+        // (Steady desk lamp + ultra-gentle candle breath; never pumps whole room brightness!)
+        // -------------------------------------------------------------------
+        if (meta.lights3D) {
+          const specs: Record<string, { base: number; flicker: number; scale: number }> = {
+            'desk-lamp': { base: 0.14, flicker: 0.008, scale: 0.72 },
+            'sill-candle': { base: 0.22, flicker: 0.055, scale: 0.28 },
+            'sill-lantern': { base: 0.18, flicker: 0.032, scale: 0.42 },
+            'right-lantern': { base: 0.16, flicker: 0.028, scale: 0.46 },
+            'left-nook-candle': { base: 0.16, flicker: 0.042, scale: 0.26 },
+          };
+          let idx = 0;
+          for (const [lid, ldata] of Object.entries(meta.lights3D)) {
+            const sp = specs[lid];
+            if (!sp) continue;
+            const hMat = track(
+              new THREE.ShaderMaterial({
+                vertexShader: SIMPLE_UV_VERT,
+                fragmentShader: RADIAL_GLOW_FRAG,
+                uniforms: {
+                  uColor: { value: new THREE.Color(1.0, 0.78, 0.42) },
+                  uOpacity: { value: sp.base },
+                },
+                transparent: true,
+                depthTest: false,
+                depthWrite: false,
+                blending: THREE.AdditiveBlending,
+              })
+            );
+            const hMesh = new THREE.Mesh(track(new THREE.PlaneGeometry(sp.scale, sp.scale)), hMat);
+            hMesh.position.set(ldata.pos[0], ldata.pos[1], ldata.pos[2] + 0.05);
+            hMesh.renderOrder = 3;
+            scene.add(hMesh);
+            lightHalos.push({
+              id: lid,
+              mat: hMat,
+              baseOpacity: sp.base,
+              flickerAmp: sp.flicker,
+              phase: idx++ * 2.17 + 0.5,
+            });
+          }
+        }
+
+        isLoaded = true;
+        setIsReady(true);
+        const loadMs = Math.round(performance.now() - tStart);
+        (window as unknown as { __atticLoadMs?: number }).__atticLoadMs = loadMs;
+
+        readyRaf1 = window.requestAnimationFrame(() => {
+          if (disposed) return;
+          readyRaf2 = window.requestAnimationFrame(() => {
+            if (disposed) return;
+            reportLoad('ready', 1, '秘密阁楼已就绪', true);
+          });
+        });
+      } catch (err) {
+        if (disposed || loadAbort.signal.aborted) return;
+        console.error('[HiddenAtticGaussianScene] Load failed:', err);
+        if (onFallbackRef.current) {
+          reportLoad('loading', Math.max(reportedProgress, 0.25), '正在切换至 2.5D 阁楼画卷…', true);
+          onFallbackRef.current();
+        } else {
+          reportLoad('error', reportedProgress, '阁楼加载失败', true, '无法加载阁楼 3D 资源');
+        }
+      }
+    };
+
+    loadAtticGaussian();
+
+    // Raycaster + Foreground Occlusion + Touch Proximity Assist
+    const raycaster = new THREE.Raycaster();
+    const pointerNdc = new THREE.Vector2();
+    const projVec = new THREE.Vector3();
+    let hoveredCur: AtticCoreTargetId | null = null;
+
+    const setHoveredState = (next: AtticCoreTargetId | null) => {
+      if (hoveredCur !== next) {
+        hoveredCur = next;
+        setHoveredTarget(next);
+      }
+    };
+
+    const pickTargetAt = (clientX: number, clientY: number, isTouch = false): AtticCoreTargetId | null => {
+      if (!isLoaded || interactionLockedRef.current) return null;
+      const rect = renderer.domElement.getBoundingClientRect();
+      if (rect.width <= 0 || rect.height <= 0) return null;
+
+      pointerNdc.x = ((clientX - rect.left) / rect.width) * 2 - 1;
+      pointerNdc.y = -((clientY - rect.top) / rect.height) * 2 + 1;
+      raycaster.setFromCamera(pointerNdc, camera);
+      const hits = raycaster.intersectObjects(raycastTargets, false);
+
+      let occDist = Infinity;
+      let best: { id: AtticCoreTargetId; dist: number } | null = null;
+      for (let i = 0; i < hits.length; i++) {
+        const hit = hits[i];
+        const ud = hit.object.userData;
+        if (ud?.occluder) {
+          occDist = Math.min(occDist, hit.distance);
+          continue;
+        }
+        if (hit.distance > occDist) continue;
+        const tid = ud?.targetId as AtticCoreTargetId | undefined;
+        if (tid && (!best || hit.distance < best.dist)) {
+          best = { id: tid, dist: hit.distance };
+        }
+      }
+      if (best) return best.id;
+
+      // Mobile touch 44px+ ergonomics: if touch finger lands within 24px of a visible, unoccluded anchor center
+      if (isTouch) {
+        let nearestId: AtticCoreTargetId | null = null;
+        let nearestDistPx = 28;
+        for (const anchor of ATTIC_CORE_ANCHORS) {
+          const p = activePosMap.get(anchor.id);
+          if (!p) continue;
+          projVec.set(p[0], p[1], p[2]).project(camera);
+          if (projVec.z < -1 || projVec.z > 1) continue;
+          const sx = rect.left + (projVec.x * 0.5 + 0.5) * rect.width;
+          const sy = rect.top + (-projVec.y * 0.5 + 0.5) * rect.height;
+          const d = Math.hypot(clientX - sx, clientY - sy);
+          if (d < nearestDistPx) {
+            nearestDistPx = d;
+            nearestId = anchor.id;
+          }
+        }
+        return nearestId;
+      }
+
+      return null;
+    };
+
+    // Mouse / Pointer controls (strict >6px drag vs click separation!)
+    let isPointerDown = false;
+    let isDragging = false;
+    let pointerDragged = false;
+    let dragMode: 'orbit' | 'pan' = 'orbit';
+    let downX = 0;
+    let downY = 0;
+    let lastX = 0;
+    let lastY = 0;
+
+    const getLimits = () =>
+      isPortraitNow() ? ATTIC_SAFE_CAMERA_LIMITS.mobile : ATTIC_SAFE_CAMERA_LIMITS.desktop;
+
+    const onPointerDown = (e: PointerEvent) => {
+      if (interactionLockedRef.current || e.pointerType === 'touch') return;
+      isPointerDown = true;
+      isDragging = true;
+      pointerDragged = false;
+      downX = e.clientX;
+      downY = e.clientY;
+      lastX = e.clientX;
+      lastY = e.clientY;
+      dragMode = e.button === 2 || e.shiftKey ? 'pan' : 'orbit';
+    };
+
+    const onPointerMove = (e: PointerEvent) => {
+      if (e.pointerType === 'touch') return;
+      if (interactionLockedRef.current) {
+        isDragging = false;
+        isPointerDown = false;
+        setHoveredState(null);
+        return;
+      }
+      if (isPointerDown && Math.hypot(e.clientX - downX, e.clientY - downY) > 6) {
+        pointerDragged = true;
+      }
+      if (isDragging) {
+        const dx = e.clientX - lastX;
+        const dy = e.clientY - lastY;
+        lastX = e.clientX;
+        lastY = e.clientY;
+        const lim = getLimits();
+        if (dragMode === 'orbit') {
+          freeTarget.yaw = THREE.MathUtils.clamp(
+            freeTarget.yaw - dx * 0.0014,
+            -lim.maxYawRad,
+            lim.maxYawRad
+          );
+          freeTarget.pitch = THREE.MathUtils.clamp(
+            freeTarget.pitch - dy * 0.0011,
+            -lim.maxPitchRad,
+            lim.maxPitchRad
+          );
+        } else {
+          freeTarget.truckX = THREE.MathUtils.clamp(
+            freeTarget.truckX - dx * 0.0011 * sceneDepthZ0,
+            -lim.maxTruckXFrac * sceneDepthZ0,
+            lim.maxTruckXFrac * sceneDepthZ0
+          );
+          freeTarget.truckY = THREE.MathUtils.clamp(
+            freeTarget.truckY + dy * 0.001 * sceneDepthZ0,
+            -lim.maxTruckYFrac * sceneDepthZ0,
+            lim.maxTruckYFrac * sceneDepthZ0
+          );
+        }
+        return;
+      }
+
+      pointerTarget.nx = THREE.MathUtils.clamp((e.clientX / Math.max(1, window.innerWidth)) * 2 - 1, -1, 1);
+      pointerTarget.ny = THREE.MathUtils.clamp((e.clientY / Math.max(1, window.innerHeight)) * 2 - 1, -1, 1);
+      setHoveredState(pickTargetAt(e.clientX, e.clientY, false));
+    };
+
+    const onPointerUp = (e: PointerEvent) => {
+      if (e.pointerType === 'touch') return;
+      const wasClick = isPointerDown && !pointerDragged && !interactionLockedRef.current;
+      isDragging = false;
+      isPointerDown = false;
+      if (wasClick) {
+        const hit = pickTargetAt(e.clientX, e.clientY, false);
+        if (hit) {
+          onTriggerRef.current(hit);
+        }
+      }
+    };
+
+    const onWheel = (e: WheelEvent) => {
+      if (interactionLockedRef.current) return;
+      e.preventDefault();
+      const lim = getLimits();
+      const step = -Math.sign(e.deltaY) * 0.032 * sceneDepthZ0;
+      freeTarget.dolly = THREE.MathUtils.clamp(
+        freeTarget.dolly + step,
+        lim.minDollyFrac * sceneDepthZ0,
+        lim.maxDollyFrac * sceneDepthZ0
+      );
+    };
+
+    const onDoubleClick = () => {
+      if (interactionLockedRef.current) return;
+      applyPresetPose('overview');
+    };
+
+    const onPointerLeave = () => {
+      isDragging = false;
+      isPointerDown = false;
+      pointerTarget.nx = 0;
+      pointerTarget.ny = 0;
+      setHoveredState(null);
+    };
+
+    // Mobile Touch controls: strict swipe vs tap distinction (>10px = pan/orbit, tap = raycast pick)
+    let touchStartX = 0;
+    let touchStartY = 0;
+    let touchLastX = 0;
+    let touchLastY = 0;
+    let touchDragged = false;
+    let touchPinching = false;
+    let lastPinchDist = 0;
+
+    const onTouchStart = (e: TouchEvent) => {
+      if (interactionLockedRef.current) return;
+      if (e.touches.length === 1) {
+        const t = e.touches[0];
+        touchStartX = t.clientX;
+        touchStartY = t.clientY;
+        touchLastX = t.clientX;
+        touchLastY = t.clientY;
+        touchDragged = false;
+        touchPinching = false;
+      } else if (e.touches.length === 2) {
+        touchPinching = true;
+        touchDragged = true;
+        lastPinchDist = Math.hypot(
+          e.touches[0].clientX - e.touches[1].clientX,
+          e.touches[0].clientY - e.touches[1].clientY
+        );
+      }
+    };
+
+    const onTouchMove = (e: TouchEvent) => {
+      if (interactionLockedRef.current) return;
+      const lim = getLimits();
+      if (e.touches.length === 1 && !touchPinching) {
+        const t = e.touches[0];
+        if (Math.hypot(t.clientX - touchStartX, t.clientY - touchStartY) > 10) {
+          touchDragged = true;
+        }
+        if (touchDragged) {
+          e.preventDefault();
+          const dx = t.clientX - touchLastX;
+          const dy = t.clientY - touchLastY;
+          freeTarget.yaw = THREE.MathUtils.clamp(
+            freeTarget.yaw - dx * 0.0022,
+            -lim.maxYawRad,
+            lim.maxYawRad
+          );
+          freeTarget.pitch = THREE.MathUtils.clamp(
+            freeTarget.pitch - dy * 0.0014,
+            -lim.maxPitchRad,
+            lim.maxPitchRad
+          );
+        }
+        touchLastX = t.clientX;
+        touchLastY = t.clientY;
+      } else if (e.touches.length === 2) {
+        e.preventDefault();
+        const dist = Math.hypot(
+          e.touches[0].clientX - e.touches[1].clientX,
+          e.touches[0].clientY - e.touches[1].clientY
+        );
+        if (lastPinchDist > 0) {
+          freeTarget.dolly = THREE.MathUtils.clamp(
+            freeTarget.dolly + (dist - lastPinchDist) * 0.0028 * sceneDepthZ0,
+            lim.minDollyFrac * sceneDepthZ0,
+            lim.maxDollyFrac * sceneDepthZ0
+          );
+        }
+        lastPinchDist = dist;
+      }
+    };
+
+    const onTouchEnd = (e: TouchEvent) => {
+      if (interactionLockedRef.current) return;
+      if (e.touches.length === 0) {
+        if (!touchDragged && !touchPinching && e.changedTouches.length > 0) {
+          const t = e.changedTouches[0];
+          const hit = pickTargetAt(t.clientX, t.clientY, true);
+          if (hit) {
+            if (e.cancelable) e.preventDefault();
+            onTriggerRef.current(hit);
+          }
+        }
+        touchPinching = false;
+        lastPinchDist = 0;
+      }
+    };
+
+    const onResize = () => {
+      if (!container || disposed) return;
+      const w = Math.max(1, container.clientWidth || window.innerWidth);
+      const h = Math.max(1, container.clientHeight || window.innerHeight);
+      const dpr = getDpr();
+      renderer.setPixelRatio(dpr);
+      renderer.setSize(w, h, false);
+      camera.aspect = w / h;
+      camera.fov = computeCoverFovDeg(sceneMeta.fovYDeg, camera.aspect, presetCur.overscan, artAspect);
+      camera.updateProjectionMatrix();
+      if (fairyMat) fairyMat.uniforms.uPixelRatio.value = dpr;
+      if (giftSparkleMat) giftSparkleMat.uniforms.uPixelRatio.value = dpr;
+    };
+
+    const onVisibility = () => {
+      paused = document.hidden;
+    };
+
+    const mq = window.matchMedia?.('(prefers-reduced-motion: reduce)');
+    const onReducedMotion = (ev: MediaQueryListEvent) => {
+      prefersReducedMotion = ev.matches;
+      if (fairyMat) fairyMat.uniforms.uReducedMotion.value = ev.matches ? 1 : 0;
+    };
+    mq?.addEventListener('change', onReducedMotion);
+
+    const dom = renderer.domElement;
+    const onContextMenu = (e: MouseEvent) => e.preventDefault();
+    window.addEventListener('resize', onResize, { passive: true });
+    dom.addEventListener('pointerdown', onPointerDown);
+    window.addEventListener('pointermove', onPointerMove, { passive: true });
+    window.addEventListener('pointerup', onPointerUp, { passive: true });
+    window.addEventListener('pointerleave', onPointerLeave, { passive: true });
+    dom.addEventListener('wheel', onWheel, { passive: false });
+    dom.addEventListener('dblclick', onDoubleClick);
+    dom.addEventListener('contextmenu', onContextMenu);
+    dom.addEventListener('touchstart', onTouchStart, { passive: true });
+    dom.addEventListener('touchmove', onTouchMove, { passive: false });
+    dom.addEventListener('touchend', onTouchEnd, { passive: false });
+    document.addEventListener('visibilitychange', onVisibility);
+
+    let lastTime = performance.now();
+    let elapsed = 0;
+    let fpsFrames = 0;
+    let fpsLast = performance.now();
+    let currentFps = 60;
+    let lastPinUpdateAt = 0;
+
+    // Expose deterministic QA & inspection interface cleanly on window
+    const debugHandle = {
+      getStats: () => ({
+        engine: 'gaussian',
+        loaded: isLoaded,
+        fps: Math.round(currentFps * 10) / 10,
+        loadMs: (window as unknown as { __atticLoadMs?: number }).__atticLoadMs ?? null,
+        numGaussians: sceneMeta.numGaussians,
+        spzSizeMB: sceneMeta.spzSizeMB ?? null,
+        cameraPos: camera.position.toArray().map((n) => +n.toFixed(3)),
+        cameraFov: +camera.fov.toFixed(2),
+        isPortrait: isPortraitNow(),
+        hoveredTarget: hoveredCur,
+        activeTarget: activeTargetRef.current,
+        locked: interactionLockedRef.current,
+      }),
+      setOrbit: (yawRad: number, pitchRad: number, dollyFrac = 0) => {
+        const lim = getLimits();
+        freeTarget.yaw = THREE.MathUtils.clamp(yawRad, -lim.maxYawRad, lim.maxYawRad);
+        freeTarget.pitch = THREE.MathUtils.clamp(pitchRad, -lim.maxPitchRad, lim.maxPitchRad);
+        freeTarget.dolly = THREE.MathUtils.clamp(
+          dollyFrac * sceneDepthZ0,
+          lim.minDollyFrac * sceneDepthZ0,
+          lim.maxDollyFrac * sceneDepthZ0
+        );
+      },
+      getAnchorScreenPositions: () => {
+        const rect = renderer.domElement.getBoundingClientRect();
+        const out: Record<string, { x: number; y: number; visible: boolean }> = {};
+        for (const anchor of ATTIC_CORE_ANCHORS) {
+          const p = activePosMap.get(anchor.id);
+          if (!p) continue;
+          projVec.set(p[0], p[1], p[2]).project(camera);
+          out[anchor.id] = {
+            x: Math.round(rect.left + (projVec.x * 0.5 + 0.5) * rect.width),
+            y: Math.round(rect.top + (-projVec.y * 0.5 + 0.5) * rect.height),
+            visible: projVec.z >= -1 && projVec.z <= 1,
+          };
+        }
+        return out;
+      },
+      triggerTarget: (id: AtticCoreTargetId) => {
+        onTriggerRef.current(id);
+      },
+    };
+    (window as unknown as { __atticDebug?: typeof debugHandle }).__atticDebug = debugHandle;
+
+    const tick = (now: number) => {
+      if (disposed) return;
+      rafId = window.requestAnimationFrame(tick);
+      if (paused) {
+        lastTime = now;
+        return;
+      }
+
+      const dt = Math.min(0.05, Math.max(0.001, (now - lastTime) / 1000));
+      lastTime = now;
+      if (!prefersReducedMotion) {
+        elapsed += dt;
+      }
+
+      fpsFrames++;
+      if (now - fpsLast >= 600) {
+        currentFps = (fpsFrames * 1000) / (now - fpsLast);
+        fpsFrames = 0;
+        fpsLast = now;
+      }
+
+      // Smooth damped camera transitions (editorial silky easing)
+      const camLerp = 1 - Math.exp(-dt * 5.2);
+      presetCur.truckXFrac += (presetTarget.truckXFrac - presetCur.truckXFrac) * camLerp;
+      presetCur.truckYFrac += (presetTarget.truckYFrac - presetCur.truckYFrac) * camLerp;
+      presetCur.dollyFrac += (presetTarget.dollyFrac - presetCur.dollyFrac) * camLerp;
+      presetCur.lookXFrac += (presetTarget.lookXFrac - presetCur.lookXFrac) * camLerp;
+      presetCur.lookYFrac += (presetTarget.lookYFrac - presetCur.lookYFrac) * camLerp;
+      presetCur.overscan += (presetTarget.overscan - presetCur.overscan) * camLerp;
+
+      const freeLerp = 1 - Math.exp(-dt * 7.5);
+      freeCur.yaw += (freeTarget.yaw - freeCur.yaw) * freeLerp;
+      freeCur.pitch += (freeTarget.pitch - freeCur.pitch) * freeLerp;
+      freeCur.truckX += (freeTarget.truckX - freeCur.truckX) * freeLerp;
+      freeCur.truckY += (freeTarget.truckY - freeCur.truckY) * freeLerp;
+      freeCur.dolly += (freeTarget.dolly - freeCur.dolly) * freeLerp;
+
+      const ptrLerp = 1 - Math.exp(-dt * 4.5);
+      const pxT = interactionLockedRef.current || prefersReducedMotion ? 0 : pointerTarget.nx;
+      const pyT = interactionLockedRef.current || prefersReducedMotion ? 0 : pointerTarget.ny;
+      pointerCur.nx += (pxT - pointerCur.nx) * ptrLerp;
+      pointerCur.ny += (pyT - pointerCur.ny) * ptrLerp;
+
+      const lim = getLimits();
+      const totalYaw = freeCur.yaw + pointerCur.nx * lim.parallaxYawRad;
+      const totalPitch = freeCur.pitch - pointerCur.ny * lim.parallaxPitchRad;
+
+      const camX =
+        presetCur.truckXFrac * sceneDepthZ0 +
+        freeCur.truckX +
+        Math.sin(totalYaw) * sceneDepthZ0 * 0.12;
+      const camY =
+        presetCur.truckYFrac * sceneDepthZ0 +
+        freeCur.truckY +
+        Math.sin(totalPitch) * sceneDepthZ0 * 0.08;
+      const camZ = -(presetCur.dollyFrac * sceneDepthZ0 + freeCur.dolly);
+
+      const lookX = presetCur.lookXFrac * sceneDepthZ0 + Math.sin(totalYaw) * sceneDepthZ0 * 0.92;
+      const lookY = presetCur.lookYFrac * sceneDepthZ0 + Math.sin(totalPitch) * sceneDepthZ0 * 0.72;
+      const lookZ = -sceneDepthZ0;
+
+      camera.position.set(camX, camY, camZ);
+      camera.lookAt(lookX, lookY, lookZ);
+
+      const desiredFov = computeCoverFovDeg(
+        sceneMeta.fovYDeg,
+        camera.aspect,
+        presetCur.overscan,
+        artAspect
+      );
+      if (Math.abs(camera.fov - desiredFov) > 0.015) {
+        camera.fov = desiredFov;
+        camera.updateProjectionMatrix();
+      }
+
+      // Update restrained atmospheric shaders
+      if (fairyMat) {
+        fairyMat.uniforms.uTime.value = elapsed;
+      }
+      if (windowSnowMat) {
+        windowSnowMat.uniforms.uTime.value = elapsed;
+      }
+      for (let i = 0; i < lightHalos.length; i++) {
+        const h = lightHalos[i];
+        const flicker = prefersReducedMotion
+          ? 0
+          : Math.sin(elapsed * 2.6 + h.phase) * 0.6 + Math.sin(elapsed * 5.1 + h.phase * 1.4) * 0.4;
+        h.mat.uniforms.uOpacity.value = Math.max(0, h.baseOpacity + flicker * h.flickerAmp);
+      }
+
+      // Subtle warm hover aura updates
+      for (const anchor of ATTIC_CORE_ANCHORS) {
+        const aura = hoverAuraMap.get(anchor.id);
+        if (!aura) continue;
+        const active =
+          !interactionLockedRef.current &&
+          (hoveredCur === anchor.id || activeTargetRef.current === anchor.id);
+        const goal = active ? 0.34 : 0.0;
+        aura.curOpacity += (goal - aura.curOpacity) * (1 - Math.exp(-dt * 9.0));
+        aura.mesh.visible = aura.curOpacity > 0.008;
+        if (aura.mesh.visible) {
+          aura.mat.uniforms.uOpacity.value = aura.curOpacity;
+        }
+      }
+
+      // Update gift-open rising golden sparkles if active
+      let anySparkle = false;
+      for (let i = 0; i < SPARKLE_COUNT; i++) {
+        if (spLife[i] <= 0) continue;
+        anySparkle = true;
+        spLife[i] -= dt;
+        if (spLife[i] <= 0) {
+          spAlpha[i] = 0;
+        } else {
+          spPos[i * 3] += spVel[i * 3] * dt;
+          spPos[i * 3 + 1] += spVel[i * 3 + 1] * dt;
+          spPos[i * 3 + 2] += spVel[i * 3 + 2] * dt;
+          const frac = spLife[i] / spMaxLife[i];
+          spAlpha[i] = Math.sin(frac * Math.PI) * 0.85;
+        }
+      }
+      if (anySparkle && giftSparklePosAttr && giftSparkleAlphaAttr) {
+        giftSparklePosAttr.needsUpdate = true;
+        giftSparkleAlphaAttr.needsUpdate = true;
+      }
+
+      renderer.render(scene, camera);
+
+      // Update projected hotspot pins at ~15Hz ONLY when user toggles hotspot hints
+      if (isLoaded && showHotspotsRef.current && now - lastPinUpdateAt > 65) {
+        lastPinUpdateAt = now;
+        const rect = renderer.domElement.getBoundingClientRect();
+        const nextPins: ProjectedPin[] = [];
+        for (const anchor of ATTIC_CORE_ANCHORS) {
+          const p = activePosMap.get(anchor.id);
+          if (!p) continue;
+          projVec.set(p[0], p[1], p[2]).project(camera);
+          const visible = projVec.z >= -1 && projVec.z <= 1 && Math.abs(projVec.x) <= 0.98 && Math.abs(projVec.y) <= 0.96;
+          nextPins.push({
+            id: anchor.id,
+            x: (projVec.x * 0.5 + 0.5) * rect.width,
+            y: (-projVec.y * 0.5 + 0.5) * rect.height,
+            visible,
+          });
+        }
+        setProjectedPins(nextPins);
+      }
+    };
+
+    rafId = window.requestAnimationFrame(tick);
+
+    return () => {
+      disposed = true;
+      loadAbort.abort();
+      window.cancelAnimationFrame(rafId);
+      window.cancelAnimationFrame(readyRaf1);
+      window.cancelAnimationFrame(readyRaf2);
+      controlApiRef.current = null;
+      delete (window as unknown as { __atticDebug?: unknown }).__atticDebug;
+
+      window.removeEventListener('resize', onResize);
+      dom.removeEventListener('pointerdown', onPointerDown);
+      window.removeEventListener('pointermove', onPointerMove);
+      window.removeEventListener('pointerup', onPointerUp);
+      window.removeEventListener('pointerleave', onPointerLeave);
+      dom.removeEventListener('wheel', onWheel);
+      dom.removeEventListener('dblclick', onDoubleClick);
+      dom.removeEventListener('contextmenu', onContextMenu);
+      dom.removeEventListener('touchstart', onTouchStart);
+      dom.removeEventListener('touchmove', onTouchMove);
+      dom.removeEventListener('touchend', onTouchEnd);
+      document.removeEventListener('visibilitychange', onVisibility);
+      mq?.removeEventListener('change', onReducedMotion);
+
+      if (splatMesh) {
+        scene.remove(splatMesh);
+        splatMesh.dispose();
+        splatMesh = null;
+      }
+      scene.remove(spark);
+      for (const r of disposables) {
+        r.dispose();
+      }
+      renderer.dispose();
+      if (dom.parentNode) {
+        dom.parentNode.removeChild(dom);
+      }
+    };
+  }, [isLite]);
+
+  const hoveredDef = hoveredTarget ? getAtticAnchorById(hoveredTarget) : null;
+
+  return (
+    <div
+      ref={containerRef}
+      data-attic-scene="gaussian"
+      data-attic-ready={isReady}
+      className="relative w-full h-full overflow-hidden select-none"
+      style={{
+        backgroundColor: '#120a07',
+        cursor: hoveredTarget && !interactionLocked ? 'pointer' : 'grab',
+      }}
+    >
+      {/* Optional Discreet 3D-Projected Hotspot Pins (ONLY rendered when user toggles Hints on!) */}
+      {showHotspots && !interactionLocked && (
+        <div className="pointer-events-none absolute inset-0 z-10 overflow-hidden">
+          {projectedPins.map((pin) => {
+            if (!pin.visible) return null;
+            const def = getAtticAnchorById(pin.id);
+            return (
+              <button
+                key={pin.id}
+                type="button"
+                onClick={() => onTriggerCoreTarget(pin.id)}
+                data-attic-pin={pin.id}
+                className="pointer-events-auto absolute -translate-x-1/2 -translate-y-1/2 group flex items-center gap-1.5 min-w-[44px] min-h-[44px] justify-center cursor-pointer"
+                style={{ left: `${pin.x}px`, top: `${pin.y}px` }}
+                aria-label={`${def.labelZh}：${def.hintZh}`}
+              >
+                <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full border backdrop-blur-md shadow-[0_6px_18px_rgba(0,0,0,0.55)] transition-transform duration-200 group-hover:scale-105 bg-[#1b100b]/78 border-[#d8b77b]/48 text-[#f4ebdc]">
+                  <span className="w-1.5 h-1.5 rounded-full bg-[#e6c585] shadow-[0_0_8px_rgba(230,197,133,0.9)]" />
+                  <span className="text-[10.5px] tracking-[0.1em] whitespace-nowrap">
+                    {def.labelZh}
+                  </span>
+                </span>
+              </button>
+            );
+          })}
+        </div>
+      )}
+
+      {/* Restrained Desktop Hover Tooltip (only when hovering a real 3D interactive object) */}
+      {hoveredDef && !interactionLocked && !showHotspots && (
+        <div
+          className="pointer-events-none fixed bottom-24 left-1/2 -translate-x-1/2 z-20 px-3.5 py-1.5 rounded-full border backdrop-blur-md shadow-[0_10px_28px_rgba(0,0,0,0.52)] animate-editorial-panel"
+          style={{
+            background: 'rgba(22, 13, 9, 0.78)',
+            borderColor: 'rgba(216, 183, 123, 0.36)',
+          }}
+        >
+          <div className="flex items-center gap-2 text-[11px] tracking-[0.12em] text-[#f4ebdc]">
+            <span className="w-1.5 h-1.5 rounded-full bg-[#e5c585]" />
+            <span>{hoveredDef.labelZh}</span>
+            <span className="opacity-35">·</span>
+            <span className="text-[#f4ebdc]/68">{hoveredDef.hintZh}</span>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}

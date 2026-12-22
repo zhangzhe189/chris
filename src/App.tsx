@@ -38,6 +38,23 @@ import {
   type CabinLoadState,
 } from './components/cabin25d/VintageCabinPostcardLoader';
 import {
+  detectAtticEngineMode,
+  preloadAtticPostcard,
+  type AtticEngineMode,
+} from './components/attic/atticAssets';
+import {
+  AtticTransitionCurtain,
+  INITIAL_ATTIC_LOAD_STATE,
+} from './components/attic/AtticTransitionCurtain';
+import { AtticHudOverlay } from './components/attic/AtticHudOverlay';
+import { AtticInteractionLayer } from './components/attic/interactions/AtticInteractionLayer';
+import type {
+  AtticCoreTargetId,
+  AtticGiftId,
+  AtticInteractionState,
+  AtticViewPreset,
+} from './components/attic/atticInteractiveData';
+import {
   createEmptyCabinGestureFrame,
   type CabinGestureFrame,
 } from './components/cabin25d/cabinGestureTypes';
@@ -70,6 +87,18 @@ const VintageCabin25DScene = lazy(() =>
 const VintageCabinGaussianScene = lazy(() =>
   import('./components/cabin25d/VintageCabinGaussianScene').then((m) => ({
     default: m.VintageCabinGaussianScene,
+  }))
+);
+
+const HiddenAtticGaussianScene = lazy(() =>
+  import('./components/attic/HiddenAtticGaussianScene').then((m) => ({
+    default: m.HiddenAtticGaussianScene,
+  }))
+);
+
+const HiddenAttic25DScene = lazy(() =>
+  import('./components/attic/HiddenAttic25DScene').then((m) => ({
+    default: m.HiddenAttic25DScene,
   }))
 );
 
@@ -169,6 +198,15 @@ function loadInitialOutdoorAtmosphere(): OutdoorAtmosphereState {
   return base;
 }
 
+function detectInitialAtticSpace(): boolean {
+  if (typeof window === 'undefined') return false;
+  const params = new URLSearchParams(window.location.search);
+  const space = params.get('space')?.trim().toLowerCase();
+  if (space === 'attic' || space === 'secret-attic') return true;
+  const attic = params.get('attic')?.trim().toLowerCase();
+  return attic === '1' || attic === 'true';
+}
+
 function detectInitialCabinView(): CabinViewPreset {
   if (typeof window === 'undefined') return 'overview';
   const param = new URLSearchParams(window.location.search).get('cabinView');
@@ -254,8 +292,23 @@ export function App() {
   );
 
   // Appearance and SceneState are strictly independent
-  const [appearanceId, setAppearanceId] = useState<AppearanceId>(() => loadSavedAppearanceId());
+  const [appearanceId, setAppearanceId] = useState<AppearanceId>(() =>
+    detectInitialAtticSpace() ? 'vintage-noel' : loadSavedAppearanceId()
+  );
   const appearance = useMemo(() => getAppearance(appearanceId), [appearanceId]);
+  const [cabinFloor, setCabinFloor] = useState<'main' | 'attic'>(() =>
+    detectInitialAtticSpace() ? 'attic' : 'main'
+  );
+  const [atticEngine, setAtticEngine] = useState<AtticEngineMode>(() =>
+    detectAtticEngineMode(isLite)
+  );
+  const [atticView, setAtticView] = useState<AtticViewPreset>('overview');
+  const [atticResetViewNonce, setAtticResetViewNonce] = useState(0);
+  const [showAtticHotspots, setShowAtticHotspots] = useState(false);
+  const [atticInteraction, setAtticInteraction] = useState<AtticInteractionState>(null);
+  const [atticOpenedGiftIds, setAtticOpenedGiftIds] = useState<AtticGiftId[]>([]);
+  const [atticLoadState, setAtticLoadState] = useState<CabinLoadState>(INITIAL_ATTIC_LOAD_STATE);
+  const [atticLoadSessionKey, setAtticLoadSessionKey] = useState(0);
   const [sceneState, setSceneState] = useState<SceneState>('QUIET');
   const [outdoorBenchMode, setOutdoorBenchMode] = useState(false);
   const [outdoorAtmosphere, setOutdoorAtmosphere] = useState<OutdoorAtmosphereState>(
@@ -419,6 +472,13 @@ export function App() {
     return () => window.clearTimeout(id);
   }, []);
 
+  // Quietly preload Hidden Attic preview card while exploring 1F Vintage Noel cabin
+  useEffect(() => {
+    if (appearance.capabilities.sceneType !== 'vintage-cabin') return;
+    const id = window.setTimeout(() => preloadAtticPostcard(), 900);
+    return () => window.clearTimeout(id);
+  }, [appearance.capabilities.sceneType]);
+
   // Automatically disengage & release camera when leaving Vintage Noel Gaussian cabin
   useEffect(() => {
     const canUseCabinGesture =
@@ -444,6 +504,8 @@ export function App() {
       const next = getAppearance(nextId);
       setAppearanceId(next.id);
       saveAppearanceId(next.id);
+      setCabinFloor('main');
+      setAtticInteraction(null);
       setCabinInteraction(null);
       setOutdoorBenchMode(false);
       if (next.capabilities.sceneType === 'vintage-cabin') {
@@ -502,6 +564,55 @@ export function App() {
     setCabinEngine(detectCabinEngineMode());
     setCabinLoadState(INITIAL_CABIN_LOAD_STATE);
     setCabinLoadSessionKey((k) => k + 1);
+  }, []);
+
+  const handleEnterAttic = useCallback(() => {
+    setCabinInteraction(null);
+    setCabinGestureEnabled(false);
+    setAtticInteraction(null);
+    setAtticView('overview');
+    setAtticResetViewNonce((n) => n + 1);
+    setAtticEngine(detectAtticEngineMode(isLite));
+    setAtticLoadState(INITIAL_ATTIC_LOAD_STATE);
+    setAtticLoadSessionKey((k) => k + 1);
+    setCabinFloor('attic');
+  }, [isLite]);
+
+  const handleExitAttic = useCallback(() => {
+    setAtticInteraction(null);
+    setShowAtticHotspots(false);
+    setCabinLoadState(INITIAL_CABIN_LOAD_STATE);
+    setCabinLoadSessionKey((k) => k + 1);
+    setCabinFloor('main');
+  }, []);
+
+  const handleRetryAtticLoad = useCallback(() => {
+    setAtticEngine(detectAtticEngineMode(isLite));
+    setAtticLoadState(INITIAL_ATTIC_LOAD_STATE);
+    setAtticLoadSessionKey((k) => k + 1);
+  }, [isLite]);
+
+  const handleSelectAtticView = useCallback((preset: AtticViewPreset) => {
+    setAtticView(preset);
+    setAtticResetViewNonce((n) => n + 1);
+  }, []);
+
+  const handleTriggerAtticTarget = useCallback((target: AtticCoreTargetId) => {
+    if (target === 'desk-letter') {
+      setAtticInteraction({ kind: 'letter' });
+    } else if (
+      target === 'gift-cabinet-top' ||
+      target === 'gift-cabinet-front' ||
+      target === 'gift-floor'
+    ) {
+      setAtticInteraction({ kind: 'gift', id: target });
+    } else if (target === 'photo-frame-main' || target === 'photo-frame-portrait') {
+      setAtticInteraction({ kind: 'memory', frameId: target });
+    }
+  }, []);
+
+  const handleMarkAtticGiftOpened = useCallback((id: AtticGiftId) => {
+    setAtticOpenedGiftIds((prev) => (prev.includes(id) ? prev : [...prev, id]));
   }, []);
 
   const handleToggleCabinHotspots = useCallback(() => {
@@ -732,7 +843,16 @@ export function App() {
   const effectiveHandTracking =
     appearance.capabilities.supportsHandTracking && handTrackingEnabled;
   const isVintageCabin = appearance.capabilities.sceneType === 'vintage-cabin';
-  const showVintagePostcardLoader = isVintageCabin;
+  const isHiddenAttic = isVintageCabin && cabinFloor === 'attic';
+  const showVintagePostcardLoader = isVintageCabin && !isHiddenAttic;
+  const activeAtticTarget: AtticCoreTargetId | null = useMemo(() => {
+    if (!atticInteraction) return null;
+    if (atticInteraction.kind === 'letter') return 'desk-letter';
+    if (atticInteraction.kind === 'gift') return atticInteraction.id;
+    if (atticInteraction.kind === 'memory') return atticInteraction.frameId;
+    return null;
+  }, [atticInteraction]);
+  const atticInteractionLocked = isHiddenAttic && atticInteraction !== null;
   const activeCabinTarget: CabinInteractiveTarget | null = useMemo(() => {
     if (!cabinInteraction) return null;
     if (cabinInteraction.kind === 'gift') return cabinInteraction.id;
@@ -750,59 +870,76 @@ export function App() {
       className="fixed inset-0 w-full h-[100dvh] text-white overflow-hidden transition-colors duration-700"
       style={{ background: config.bgColor }}
     >
-      <HudOverlay
-        sceneState={effectiveSceneState}
-        onSceneStateChange={handleSceneStateChange}
-        appearance={appearance}
-        onSelectAppearance={handleSelectAppearance}
-        config={config}
-        onConfigPatch={handleConfigPatch}
-        outdoorEngine={outdoorEngine}
-        outdoorAtmosphere={outdoorAtmosphere}
-        onOutdoorAtmospherePatch={handleOutdoorAtmospherePatch}
-        onToggleBloom={handleToggleBloom}
-        outdoorBenchMode={outdoorBenchMode}
-        onExitOutdoorBenchMode={() => setOutdoorBenchMode(false)}
-        cabinAmbience={cabinAmbience}
-        onCabinAmbiencePatch={handleCabinAmbiencePatch}
-        cabinEngine={cabinEngine}
-        cabinView={cabinView}
-        onSelectCabinView={handleSelectCabinView}
-        onResetCabinView={handleResetCabinView}
-        showCabinHotspots={showCabinHotspots}
-        onToggleCabinHotspots={handleToggleCabinHotspots}
-        cabinInteraction={cabinInteraction}
-        onOpenCabinAlbum={() => setCabinInteraction({ kind: 'album' })}
-        onOpenCabinWishes={() => setCabinInteraction({ kind: 'wishes' })}
-        onCloseCabinInteraction={() => setCabinInteraction(null)}
-        wishCount={wishes.length}
-        isPlaying={isPlaying}
-        onTogglePlay={() => setIsPlaying((p) => !p)}
-        audioName={audioName}
-        activeTrackId={activeTrackId}
-        onSelectTrack={handleSelectTrack}
-        hasCustomAudio={customAudioUrl !== null}
-        onAudioUpload={handleAudioUpload}
-        onResetAudio={handleResetAudio}
-        autoplayBlocked={autoplayBlocked}
-        onUnlockAudio={unlockAudio}
-        photos={galleryPhotos}
-        focusedPhotoId={focusedPhotoId}
-        onSelectPhoto={setFocusedPhotoId}
-        onPhotoUpload={handlePhotoUpload}
-        onRemovePhoto={handleRemovePhoto}
-        onRestoreDefaultPhotos={handleRestoreDefaultPhotos}
-        hasRemovedDefaults={removedDefaultIds.length > 0}
-        handTrackingEnabled={effectiveHandTracking}
-        onToggleHandTracking={handleToggleHandTracking}
-        cabinGestureEnabled={cabinGestureEnabled}
-        onToggleCabinGesture={() => setCabinGestureEnabled((prev) => !prev)}
-        gesture={hudGesture}
-        isHandPresent={isHandPresent}
-        cursorRef={cursorElRef}
-      />
+      {!isHiddenAttic ? (
+        <HudOverlay
+          sceneState={effectiveSceneState}
+          onSceneStateChange={handleSceneStateChange}
+          appearance={appearance}
+          onSelectAppearance={handleSelectAppearance}
+          config={config}
+          onConfigPatch={handleConfigPatch}
+          outdoorEngine={outdoorEngine}
+          outdoorAtmosphere={outdoorAtmosphere}
+          onOutdoorAtmospherePatch={handleOutdoorAtmospherePatch}
+          onToggleBloom={handleToggleBloom}
+          outdoorBenchMode={outdoorBenchMode}
+          onExitOutdoorBenchMode={() => setOutdoorBenchMode(false)}
+          cabinAmbience={cabinAmbience}
+          onCabinAmbiencePatch={handleCabinAmbiencePatch}
+          cabinEngine={cabinEngine}
+          cabinView={cabinView}
+          onSelectCabinView={handleSelectCabinView}
+          onResetCabinView={handleResetCabinView}
+          showCabinHotspots={showCabinHotspots}
+          onToggleCabinHotspots={handleToggleCabinHotspots}
+          cabinInteraction={cabinInteraction}
+          onOpenCabinAlbum={() => setCabinInteraction({ kind: 'album' })}
+          onOpenCabinWishes={() => setCabinInteraction({ kind: 'wishes' })}
+          onCloseCabinInteraction={() => setCabinInteraction(null)}
+          wishCount={wishes.length}
+          isPlaying={isPlaying}
+          onTogglePlay={() => setIsPlaying((p) => !p)}
+          audioName={audioName}
+          activeTrackId={activeTrackId}
+          onSelectTrack={handleSelectTrack}
+          hasCustomAudio={customAudioUrl !== null}
+          onAudioUpload={handleAudioUpload}
+          onResetAudio={handleResetAudio}
+          autoplayBlocked={autoplayBlocked}
+          onUnlockAudio={unlockAudio}
+          photos={galleryPhotos}
+          focusedPhotoId={focusedPhotoId}
+          onSelectPhoto={setFocusedPhotoId}
+          onPhotoUpload={handlePhotoUpload}
+          onRemovePhoto={handleRemovePhoto}
+          onRestoreDefaultPhotos={handleRestoreDefaultPhotos}
+          hasRemovedDefaults={removedDefaultIds.length > 0}
+          handTrackingEnabled={effectiveHandTracking}
+          onToggleHandTracking={handleToggleHandTracking}
+          cabinGestureEnabled={cabinGestureEnabled}
+          onToggleCabinGesture={() => setCabinGestureEnabled((prev) => !prev)}
+          onEnterAttic={handleEnterAttic}
+          gesture={hudGesture}
+          isHandPresent={isHandPresent}
+          cursorRef={cursorElRef}
+        />
+      ) : (
+        <AtticHudOverlay
+          viewPreset={atticView}
+          onSelectViewPreset={handleSelectAtticView}
+          showHotspots={showAtticHotspots}
+          onToggleHotspots={() => setShowAtticHotspots((prev) => !prev)}
+          interaction={atticInteraction}
+          onTriggerTarget={handleTriggerAtticTarget}
+          onReturnDownstairs={handleExitAttic}
+          isPlaying={isPlaying}
+          autoplayBlocked={autoplayBlocked}
+          onTogglePlay={() => setIsPlaying((p) => !p)}
+          onUnlockAudio={unlockAudio}
+        />
+      )}
 
-      {isVintageCabin && cabinEngine === 'gaussian' && cabinGestureEnabled && (
+      {isVintageCabin && !isHiddenAttic && cabinEngine === 'gaussian' && cabinGestureEnabled && (
         <CabinGestureOverlay
           gestureFrameRef={cabinGestureFrameRef}
           interactionLocked={cabinInteractionLocked}
@@ -811,7 +948,7 @@ export function App() {
         />
       )}
 
-      {isVintageCabin && cabinInteraction && (
+      {isVintageCabin && !isHiddenAttic && cabinInteraction && (
         <CabinInteractionLayer
           interaction={cabinInteraction}
           onChangeInteraction={setCabinInteraction}
@@ -826,6 +963,15 @@ export function App() {
           onAddWish={handleAddWish}
           onUpdateWish={handleUpdateWish}
           onDeleteWish={handleDeleteWish}
+        />
+      )}
+
+      {isHiddenAttic && atticInteraction && (
+        <AtticInteractionLayer
+          interaction={atticInteraction}
+          onChangeInteraction={setAtticInteraction}
+          openedGiftIds={atticOpenedGiftIds}
+          onMarkGiftOpened={handleMarkAtticGiftOpened}
         />
       )}
 
@@ -846,10 +992,18 @@ export function App() {
         />
       )}
 
+      {isHiddenAttic && (
+        <AtticTransitionCurtain
+          key={atticLoadSessionKey}
+          loadState={atticLoadState}
+          onRetry={handleRetryAtticLoad}
+        />
+      )}
+
       <div className="w-full h-full">
         <Suspense
           fallback={
-            showVintagePostcardLoader ? null : (
+            showVintagePostcardLoader || isHiddenAttic ? null : (
               <div
                 className="absolute inset-0 flex items-center justify-center font-editorial italic text-xl tracking-[0.16em] animate-pulse"
                 style={{ color: appearance.ui.ivory }}
@@ -861,7 +1015,34 @@ export function App() {
             )
           }
         >
-          {isVintageCabin ? (
+          {isHiddenAttic ? (
+            atticEngine === 'gaussian' ? (
+              <HiddenAtticGaussianScene
+                key={`attic-gaussian-${atticLoadSessionKey}`}
+                viewPreset={atticView}
+                onSelectViewPreset={handleSelectAtticView}
+                resetViewNonce={atticResetViewNonce}
+                showHotspots={showAtticHotspots}
+                activeTarget={activeAtticTarget}
+                interactionLocked={atticInteractionLocked}
+                onTriggerCoreTarget={handleTriggerAtticTarget}
+                onLoadProgress={setAtticLoadState}
+                onFallbackTo25D={() => setAtticEngine('2.5d')}
+                isLite={isLite}
+              />
+            ) : (
+              <HiddenAttic25DScene
+                key={`attic-25d-${atticLoadSessionKey}`}
+                viewPreset={atticView}
+                showHotspots={showAtticHotspots}
+                activeTarget={activeAtticTarget}
+                interactionLocked={atticInteractionLocked}
+                onTriggerCoreTarget={handleTriggerAtticTarget}
+                onLoadProgress={setAtticLoadState}
+                isLite={isLite}
+              />
+            )
+          ) : isVintageCabin ? (
             cabinEngine === 'gaussian' ? (
               <VintageCabinGaussianScene
                 key={`gaussian-${cabinLoadSessionKey}`}

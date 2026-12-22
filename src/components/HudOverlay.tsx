@@ -301,6 +301,7 @@ interface HudOverlayProps {
   onToggleHandTracking: () => void;
   cabinGestureEnabled?: boolean;
   onToggleCabinGesture?: () => void;
+  onEnterAttic?: () => void;
   gesture: GestureType;
   isHandPresent: boolean;
   cursorRef: RefObject<HTMLDivElement | null>;
@@ -353,6 +354,7 @@ export function HudOverlay({
   onToggleHandTracking,
   cabinGestureEnabled = false,
   onToggleCabinGesture,
+  onEnterAttic,
   gesture,
   isHandPresent,
   cursorRef,
@@ -741,6 +743,34 @@ export function HudOverlay({
                     }}
                   />
                 )}
+              </button>
+            </>
+          )}
+
+          {/* Secret Attic Upstairs Entrance (1F Vintage Noel only — discreet architectural cue) */}
+          {isVintageCabin && onEnterAttic && (
+            <>
+              <span
+                className="hidden sm:inline-block w-px h-3 mx-4 md:mx-5"
+                style={{ backgroundColor: 'rgba(232,220,196,0.14)' }}
+                aria-hidden="true"
+              />
+              <button
+                type="button"
+                onClick={() => {
+                  setActivePanel('none');
+                  onEnterAttic();
+                }}
+                data-enter-attic-nav="true"
+                title="前往二楼秘密阁楼"
+                className="editorial-link font-cinzel inline-flex items-center gap-1.5 min-h-[32px] sm:min-h-0 py-1 sm:py-0 text-[10px] sm:text-[10.5px] tracking-[0.2em] sm:tracking-[0.22em] uppercase transition-colors duration-250 cursor-pointer active:opacity-75"
+                style={{ color: ui.accent }}
+              >
+                <span className="opacity-70">✧</span>
+                <span className="hover:text-white transition-colors duration-200">Attic</span>
+                <span className="hidden md:inline font-sans text-[10.5px] tracking-[0.1em] opacity-85">
+                  阁楼
+                </span>
               </button>
             </>
           )}
@@ -1997,6 +2027,29 @@ export function HudOverlay({
                     }}
                   />
                   <span className="tracking-wider">物件提示</span>
+                </button>
+              </>
+            )}
+
+            {onEnterAttic && (
+              <>
+                <span className="w-px h-3.5 bg-white/10 mx-0.5" aria-hidden="true" />
+                <button
+                  type="button"
+                  data-enter-attic-explore="true"
+                  onClick={() => {
+                    setExploreBarOpen(false);
+                    onEnterAttic();
+                  }}
+                  className="inline-flex items-center gap-1.5 min-h-[34px] sm:min-h-0 px-2.5 py-1.5 sm:py-1 rounded-[2px] border text-[11px] sm:text-[10.5px] transition-all duration-200 cursor-pointer hover:bg-white/[0.06]"
+                  style={{
+                    borderColor: `${ui.accent}52`,
+                    background: `${ui.accent}14`,
+                    color: ui.ivory,
+                  }}
+                >
+                  <span style={{ color: ui.accent }}>✧</span>
+                  <span className="tracking-wider">上阁楼</span>
                 </button>
               </>
             )}

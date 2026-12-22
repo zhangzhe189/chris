@@ -1,0 +1,322 @@
+import { useEffect, useMemo, useRef, useState } from 'react';
+import type { CabinLoadState } from '../cabin25d/VintageCabinPostcardLoader';
+import { ATTIC_ASSETS } from './atticAssets';
+import {
+  ATTIC_CORE_ANCHORS,
+  getAtticAnchorById,
+  type AtticCoreTargetId,
+  type AtticViewPreset,
+} from './atticInteractiveData';
+import { computeAttic25DStage } from './atticLayout';
+
+interface HiddenAttic25DSceneProps {
+  viewPreset: AtticViewPreset;
+  showHotspots: boolean;
+  activeTarget: AtticCoreTargetId | null;
+  interactionLocked: boolean;
+  onTriggerCoreTarget: (targetId: AtticCoreTargetId) => void;
+  onLoadProgress?: (state: CabinLoadState) => void;
+  isLite: boolean;
+}
+
+const PRESET_PAN_X: Record<AtticViewPreset, number> = {
+  overview: 0,
+  desk: -0.92,
+  bed: 0,
+  memories: 0.94,
+};
+
+/**
+ * Hidden Christmas Attic — Photorealistic 2.5D Fallback Scene (`?atticEngine=2.5d` / `?lite=1`)
+ *
+ * Uses the exact same untouched 16:9 attic master, exact same interactive object IDs and
+ * normalized UV anchors, subtle window-masked 2D snowfall, gentle mouse/touch pan, and zero stretching.
+ */
+export function HiddenAttic25DScene({
+  viewPreset,
+  showHotspots,
+  activeTarget,
+  interactionLocked,
+  onTriggerCoreTarget,
+  onLoadProgress,
+  isLite,
+}: HiddenAttic25DSceneProps) {
+  const [viewport, setViewport] = useState(() => ({
+    w: typeof window !== 'undefined' ? window.innerWidth : 1280,
+    h: typeof window !== 'undefined' ? window.innerHeight : 720,
+  }));
+  const [panX, setPanX] = useState(() => PRESET_PAN_X[viewPreset]);
+  const [hoveredId, setHoveredId] = useState<AtticCoreTargetId | null>(null);
+  const [ready, setReady] = useState(false);
+
+  const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const onLoadProgressRef = useRef(onLoadProgress);
+  onLoadProgressRef.current = onLoadProgress;
+  const baseSrc = isLite ? ATTIC_ASSETS.base25dLite : ATTIC_ASSETS.base25dFull;
+
+  useEffect(() => {
+    setPanX(PRESET_PAN_X[viewPreset]);
+  }, [viewPreset]);
+
+  useEffect(() => {
+    if (!activeTarget) return;
+    const anchor = getAtticAnchorById(activeTarget);
+    setPanX(PRESET_PAN_X[anchor.focusPreset]);
+  }, [activeTarget]);
+
+  useEffect(() => {
+    const onResize = () => setViewport({ w: window.innerWidth, h: window.innerHeight });
+    window.addEventListener('resize', onResize, { passive: true });
+    return () => window.removeEventListener('resize', onResize);
+  }, []);
+
+  // Report true image load progress to AtticTransitionCurtain
+  useEffect(() => {
+    let cancelled = false;
+    onLoadProgressRef.current?.({
+      status: 'loading',
+      progress: 0.15,
+      stageLabel: '正在加载阁楼 2.5D 画卷',
+    });
+
+    const img = new Image();
+    img.onload = () => {
+      if (cancelled) return;
+      setReady(true);
+      onLoadProgressRef.current?.({
+        status: 'ready',
+        progress: 1,
+        stageLabel: '秘密阁楼已就绪',
+      });
+    };
+    img.onerror = () => {
+      if (cancelled) return;
+      onLoadProgressRef.current?.({
+        status: 'error',
+        progress: 0.3,
+        stageLabel: '场景加载失败',
+        errorMessage: '无法加载阁楼 2.5D 图像资源',
+      });
+    };
+    img.src = baseSrc;
+    return () => {
+      cancelled = true;
+    };
+  }, [baseSrc]);
+
+  const stage = useMemo(
+    () => computeAttic25DStage(viewport.w, viewport.h, panX),
+    [viewport.w, viewport.h, panX]
+  );
+
+  // Subtle window-masked 2D snowfall strictly inside the 4 glass panes
+  useEffect(() => {
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return;
+
+    let disposed = false;
+    let rafId = 0;
+    const reducedMotion =
+      typeof window !== 'undefined' &&
+      Boolean(window.matchMedia?.('(prefers-reduced-motion: reduce)').matches);
+
+    const maskImg = new Image();
+    let maskReady = false;
+    maskImg.onload = () => {
+      maskReady = true;
+    };
+    maskImg.src = ATTIC_ASSETS.windowMask;
+
+    const count = isLite ? 22 : 38;
+    const flakes = Array.from({ length: count }, (_, i) => ({
+      x: ((i * 73.1) % 100) / 100,
+      y: ((i * 41.7) % 100) / 100,
+      r: 0.9 + (i % 3) * 0.55,
+      vy: 0.045 + (i % 4) * 0.018,
+      phase: i * 1.7,
+    }));
+
+    const cw = 256;
+    const ch = 256;
+    canvas.width = cw;
+    canvas.height = ch;
+
+    let last = performance.now();
+    const tick = (now: number) => {
+      if (disposed) return;
+      rafId = window.requestAnimationFrame(tick);
+      if (document.hidden || reducedMotion) return;
+      const dt = Math.min(0.05, Math.max(0.001, (now - last) / 1000));
+      last = now;
+
+      ctx.clearRect(0, 0, cw, ch);
+      ctx.globalCompositeOperation = 'source-over';
+      for (const f of flakes) {
+        f.y = (f.y + f.vy * dt) % 1;
+        const fx = (f.x + Math.sin(now * 0.0005 + f.phase) * 0.025 + 1) % 1;
+        ctx.fillStyle = 'rgba(222, 236, 255, 0.52)';
+        ctx.beginPath();
+        ctx.arc(fx * cw, f.y * ch, f.r, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      if (maskReady) {
+        ctx.globalCompositeOperation = 'destination-in';
+        ctx.drawImage(maskImg, 0, 0, cw, ch);
+      }
+    };
+    rafId = window.requestAnimationFrame(tick);
+    return () => {
+      disposed = true;
+      window.cancelAnimationFrame(rafId);
+    };
+  }, [isLite]);
+
+  // Expose QA telemetry handle on window matching Gaussian scene schema
+  useEffect(() => {
+    const debugHandle = {
+      getStats: () => ({
+        engine: '2.5d',
+        loaded: ready,
+        isLite,
+        isPortrait: stage.isPortrait,
+        activeTarget,
+        locked: interactionLocked,
+      }),
+      triggerTarget: (id: AtticCoreTargetId) => onTriggerCoreTarget(id),
+    };
+    (window as unknown as { __atticDebug?: typeof debugHandle }).__atticDebug = debugHandle;
+    return () => {
+      delete (window as unknown as { __atticDebug?: unknown }).__atticDebug;
+    };
+  }, [ready, isLite, stage.isPortrait, activeTarget, interactionLocked, onTriggerCoreTarget]);
+
+  // Gentle drag-to-pan on touch/narrow viewports (with >8px drag guard)
+  const dragRef = useRef({ active: false, startX: 0, startPan: 0, dragged: false });
+
+  const hoveredDef = hoveredId ? getAtticAnchorById(hoveredId) : null;
+
+  return (
+    <div
+      data-attic-scene="2.5d"
+      data-attic-ready={ready}
+      className="relative w-full h-full overflow-hidden select-none bg-[#120a07]"
+      onPointerDown={(e) => {
+        if (interactionLocked) return;
+        dragRef.current = { active: true, startX: e.clientX, startPan: panX, dragged: false };
+      }}
+      onPointerMove={(e) => {
+        if (!dragRef.current.active || interactionLocked) return;
+        const dx = e.clientX - dragRef.current.startX;
+        if (Math.abs(dx) > 8) dragRef.current.dragged = true;
+        if (dragRef.current.dragged && stage.width > viewport.w + 8) {
+          const next = dragRef.current.startPan - (dx / Math.max(120, stage.width - viewport.w)) * 1.8;
+          setPanX(Math.max(-1, Math.min(1, next)));
+        }
+      }}
+      onPointerUp={() => {
+        dragRef.current.active = false;
+      }}
+      onPointerCancel={() => {
+        dragRef.current.active = false;
+      }}
+    >
+      {/* Locked-Aspect 16:9 Stage (zero stretching!) */}
+      <div
+        className="absolute transition-[left] duration-500 ease-out"
+        style={{
+          left: `${stage.left}px`,
+          top: `${stage.top}px`,
+          width: `${stage.width}px`,
+          height: `${stage.height}px`,
+        }}
+      >
+        <img
+          src={baseSrc}
+          alt="秘密圣诞阁楼"
+          draggable={false}
+          className="block w-full h-full object-cover"
+        />
+
+        {/* Window-Pane-Masked 2D Snowfall strictly over the 4 glass panes */}
+        <canvas
+          ref={canvasRef}
+          aria-hidden="true"
+          className="pointer-events-none absolute mix-blend-screen"
+          style={{
+            left: '41.5%',
+            top: '19.5%',
+            width: '17.3%',
+            height: '28.7%',
+            opacity: 0.72,
+          }}
+        />
+
+        {/* Interactive Anchors (100% shared IDs & UV boxes with Gaussian scene) */}
+        {!interactionLocked &&
+          ATTIC_CORE_ANCHORS.map((anchor) => {
+            const [u0, v0, u1, v1] = anchor.uvRect;
+            const isHovered = hoveredId === anchor.id;
+            return (
+              <button
+                key={anchor.id}
+                type="button"
+                data-attic-hotspot={anchor.id}
+                onMouseEnter={() => setHoveredId(anchor.id)}
+                onMouseLeave={() => setHoveredId((prev) => (prev === anchor.id ? null : prev))}
+                onClick={(e) => {
+                  if (dragRef.current.dragged) return;
+                  e.stopPropagation();
+                  onTriggerCoreTarget(anchor.id);
+                }}
+                className="absolute min-w-[44px] min-h-[44px] cursor-pointer focus:outline-none group"
+                style={{
+                  left: `${u0 * 100}%`,
+                  top: `${v0 * 100}%`,
+                  width: `${(u1 - u0) * 100}%`,
+                  height: `${(v1 - v0) * 100}%`,
+                }}
+                aria-label={`${anchor.labelZh}：${anchor.hintZh}`}
+              >
+                {/* Warm Subtle Glow on Hover */}
+                <span
+                  className="pointer-events-none absolute inset-0 rounded-full transition-opacity duration-300"
+                  style={{
+                    opacity: isHovered ? 0.42 : 0,
+                    background:
+                      'radial-gradient(ellipse at center, rgba(255, 214, 134, 0.72) 0%, transparent 72%)',
+                    filter: 'blur(8px)',
+                  }}
+                />
+                {showHotspots && (
+                  <span className="pointer-events-none absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full border backdrop-blur-md shadow-[0_6px_18px_rgba(0,0,0,0.55)] bg-[#1b100b]/80 border-[#d8b77b]/50 text-[#f4ebdc] whitespace-nowrap">
+                    <span className="w-1.5 h-1.5 rounded-full bg-[#e6c585]" />
+                    <span className="text-[10.5px] tracking-[0.1em]">{anchor.labelZh}</span>
+                  </span>
+                )}
+              </button>
+            );
+          })}
+      </div>
+
+      {/* Hover Tooltip */}
+      {hoveredDef && !interactionLocked && !showHotspots && (
+        <div
+          className="pointer-events-none fixed bottom-24 left-1/2 -translate-x-1/2 z-20 px-3.5 py-1.5 rounded-full border backdrop-blur-md shadow-[0_10px_28px_rgba(0,0,0,0.52)] animate-editorial-panel"
+          style={{
+            background: 'rgba(22, 13, 9, 0.78)',
+            borderColor: 'rgba(216, 183, 123, 0.36)',
+          }}
+        >
+          <div className="flex items-center gap-2 text-[11px] tracking-[0.12em] text-[#f4ebdc]">
+            <span className="w-1.5 h-1.5 rounded-full bg-[#e5c585]" />
+            <span>{hoveredDef.labelZh}</span>
+            <span className="opacity-35">·</span>
+            <span className="text-[#f4ebdc]/68">{hoveredDef.hintZh}</span>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
