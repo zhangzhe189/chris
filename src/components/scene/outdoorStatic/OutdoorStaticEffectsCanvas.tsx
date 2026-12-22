@@ -650,75 +650,162 @@ export function OutdoorStaticEffectsCanvas({
       }
 
       // -----------------------------------------------------------------------
-      // LAYER 2b: Delicate Curved Snow-Dust Trail Behind Santa's Distant Sleigh
-      //           (warm ivory-white + faint icy-blue atmospheric glow, sky-masked)
+      // LAYER 2b: Graceful Curved Starlight Snow-Dust Trail Behind Santa's Sleigh
+      //           (warm champagne-ivory -> moonlight white -> faint icy-blue, sky-masked)
       // -----------------------------------------------------------------------
       const sf = santaFlightRef?.current;
       if (sf && sf.active && !prefersReducedMotion) {
         ctx.save();
         ctx.globalCompositeOperation = 'screen';
 
+        const drawCurvedGlowStream = (tHead: number) => {
+          const arcSpan = sf.variant === 'mobile' ? 0.15 : 0.12;
+          const isMob = sf.variant === 'mobile';
+          // Sample dense overlapping Gaussian radial sprites (~0.25*R spacing) -> mathematically smooth,
+          // 100% feathered atmospheric mist tube with ZERO hard polygon edges & ZERO segment beads!
+          const steps = isLite ? 32 : 56;
+
+          for (let i = 0; i <= steps; i++) {
+            const frac = i / steps;
+            const tPt = tHead - frac * arcSpan;
+            if (tPt <= 0.005) break;
+            const pose = evaluateSantaPose(sf.variant, tPt);
+            const maskA = sampleSkyMask(pose.tailX, pose.tailY);
+            if (maskA < 0.05) continue;
+
+            const px = st.left + pose.tailX * st.width;
+            // Gentle organic downward drift + whisper-soft wave along the starry wake
+            const droop = Math.pow(frac, 1.35) * (isMob ? 8.5 : 10.5);
+            const wave = Math.sin(frac * Math.PI * 2.2 - elapsed * 1.4) * (isMob ? 0.9 : 1.3) * frac;
+            const py = st.top + pose.tailY * st.height + droop + wave;
+
+            const fade = Math.pow(1 - frac, 1.55) * pose.opacity * maskA;
+            if (fade < 0.015) continue;
+
+            // 1. Wide airy atmospheric mist halo (softly widens slightly mid-wake, then dissolves cleanly)
+            const mistR = (isMob ? 8.5 : 12.0) * (0.72 + Math.sin(frac * Math.PI * 0.85) * 0.58);
+            const mistAlpha = fade * (isLite ? 0.072 : 0.044);
+            if (mistAlpha > 0.003) {
+              ctx.globalAlpha = mistAlpha;
+              ctx.drawImage(
+                frac > 0.36 ? trailIceSprite : trailIvorySprite,
+                px - mistR,
+                py - mistR,
+                mistR * 2,
+                mistR * 2
+              );
+            }
+
+            // 2. Soft warm champagne-ivory inner runner glow tapering smoothly into moonlight stardust
+            const coreR = (isMob ? 3.8 : 5.0) * (1 - frac * 0.58);
+            const coreAlpha = fade * (isLite ? 0.115 : 0.072) * Math.pow(1 - frac, 0.55);
+            if (coreAlpha > 0.004) {
+              ctx.globalAlpha = coreAlpha;
+              ctx.drawImage(
+                frac > 0.55 ? trailIceSprite : trailIvorySprite,
+                px - coreR,
+                py - coreR,
+                coreR * 2,
+                coreR * 2
+              );
+            }
+          }
+        };
+
+        const drawStarSparkle = (sx: number, sy: number, r: number, color: string, alpha: number) => {
+          ctx.globalAlpha = alpha;
+          ctx.fillStyle = color;
+          ctx.beginPath();
+          ctx.arc(sx, sy, r * 0.58, 0, Math.PI * 2);
+          ctx.fill();
+          // Tiny delicate 4-point starlight cross for crisp magical glints
+          if (r >= 1.25) {
+            ctx.strokeStyle = color;
+            ctx.lineWidth = 0.7;
+            ctx.globalAlpha = alpha * 0.65;
+            ctx.beginPath();
+            ctx.moveTo(sx - r * 1.6, sy);
+            ctx.lineTo(sx + r * 1.6, sy);
+            ctx.moveTo(sx, sy - r * 1.6);
+            ctx.lineTo(sx, sy + r * 1.6);
+            ctx.stroke();
+          }
+        };
+
         if (sf.frozenProgress !== null) {
-          // Deterministic frozen trail preview along the trailing arc for QA/static inspection
-          const steps = isLite ? 10 : 16;
+          drawCurvedGlowStream(sf.frozenProgress);
+          const steps = isLite ? 16 : 26;
+          const arcSpan = sf.variant === 'mobile' ? 0.155 : 0.125;
           for (let i = 1; i <= steps; i++) {
             const frac = i / steps;
-            const tTrail = sf.frozenProgress - frac * 0.068;
+            const tTrail = sf.frozenProgress - frac * arcSpan;
             if (tTrail <= 0.01) break;
             const pose = evaluateSantaPose(sf.variant, tTrail);
             const maskA = sampleSkyMask(pose.tailX, pose.tailY);
             if (maskA < 0.05) continue;
-            const px = st.left + pose.tailX * st.width;
-            const py = st.top + pose.tailY * st.height + frac * 4.0;
-            const fade = Math.pow(1 - frac, 1.55) * pose.opacity * maskA;
-            const spreadR = (isLite ? 4.2 : 5.6) * (0.68 + frac * 1.15);
+            const droop = Math.pow(frac, 1.35) * (sf.variant === 'mobile' ? 8.5 : 10.5);
+            const fanSpread = (2.2 + frac * (sf.variant === 'mobile' ? 8.5 : 11.5));
+            const px = st.left + pose.tailX * st.width + Math.cos(i * 2.3) * (1.2 + frac * 4.0);
+            const py = st.top + pose.tailY * st.height + droop + Math.sin(i * 2.9) * fanSpread;
+            const fade = Math.pow(1 - frac, 1.38) * pose.opacity * maskA;
+            const spreadR = (isLite ? 4.4 : 6.4) * (0.64 + frac * 1.15);
             ctx.globalAlpha = fade * 0.24;
             ctx.drawImage(
-              i % 2 === 0 ? trailIceSprite : trailIvorySprite,
+              frac > 0.42 ? trailIceSprite : trailIvorySprite,
               px - spreadR,
               py - spreadR,
               spreadR * 2,
               spreadR * 2
             );
-            // A few tiny occasional snow-crystal sparkles inside the soft wake
-            if (i === 3 || i === 7 || i === 12) {
-              const spX = px + (i % 2 === 0 ? 2.5 : -2.2);
-              const spY = py + (i === 7 ? -2.8 : 2.1);
-              ctx.globalAlpha = fade * 0.62;
-              ctx.fillStyle = i === 7 ? '#d8eeff' : '#fff9ea';
-              ctx.beginPath();
-              ctx.arc(spX, spY, i === 3 ? 1.5 : 1.15, 0, Math.PI * 2);
-              ctx.fill();
+            // Scattered organic starlight crystal glints fanned softly above & below the wake
+            if (i % 2 === 1 && i <= 22) {
+              const spX = px + Math.cos(i * 4.1) * (3.0 + frac * 9.5);
+              const spY = py + Math.sin(i * 3.7) * (2.6 + frac * 8.0);
+              const sr = (i <= 8 ? 1.55 : 1.15) * (1 - frac * 0.28);
+              drawStarSparkle(
+                spX,
+                spY,
+                sr,
+                frac > 0.46 ? '#d8efff' : '#fff6da',
+                fade * 0.72
+              );
             }
           }
         } else {
-          // Live flight emission locked analytically to the exact Bezier flight curve
+          const nowMs = performance.now();
+          const liveElapsed = sf.paused
+            ? sf.elapsedSec
+            : sf.elapsedSec + Math.max(0, (nowMs - sf.lastPerfMs) / 1000);
+          const tNow = Math.min(1, liveElapsed / Math.max(1, sf.durationSec));
+
+          if (tNow > 0.015 && tNow < 0.99) {
+            drawCurvedGlowStream(tNow);
+          }
+
           if (!sf.paused) {
-            const nowMs = performance.now();
-            const liveElapsed = sf.elapsedSec + Math.max(0, (nowMs - sf.lastPerfMs) / 1000);
-            const tNow = Math.min(1, liveElapsed / Math.max(1, sf.durationSec));
-            const emitInterval = isLite ? 0.11 : 0.062;
+            const emitInterval = isLite ? 0.082 : 0.04;
             santaEmitAccum += dt;
             if (santaEmitAccum >= emitInterval && tNow > 0.02 && tNow < 0.97) {
               santaEmitAccum %= emitInterval;
               const pose = evaluateSantaPose(sf.variant, tNow);
-              const jitterX = (rand() - 0.5) * 0.004;
-              const jitterY = (rand() - 0.5) * 0.005;
-              const maxTrail = isLite ? 14 : 26;
+              // Organic initial scatter around sleigh runners & hanging lantern height
+              const jitterX = (rand() - 0.5) * 0.006;
+              const jitterY = (rand() - 0.45) * 0.011;
+              const maxTrail = isLite ? 22 : 44;
               if (santaTrail.length >= maxTrail) {
                 santaTrail.shift();
               }
               santaTrail.push({
                 x: pose.tailX + jitterX,
                 y: pose.tailY + jitterY,
-                vx: -(0.0022 + rand() * 0.0032),
-                vy: 0.0014 + rand() * 0.0032,
+                vx: -(0.0022 + rand() * 0.0042),
+                vy: (rand() - 0.34) * 0.0082,
                 age: 0,
-                life: 0.95 + rand() * 0.6,
-                r: (isLite ? 3.2 : 3.8) + rand() * 3.4,
-                alpha: (0.16 + rand() * 0.14) * pose.opacity,
-                icy: rand() < 0.48,
-                glint: rand() < 0.19,
+                life: 1.35 + rand() * 0.95,
+                r: (isLite ? 3.8 : 4.8) + rand() * 4.4,
+                alpha: (0.18 + rand() * 0.16) * pose.opacity,
+                icy: rand() < 0.44,
+                glint: rand() < 0.34,
                 phase: rand() * Math.PI * 2,
               });
             }
@@ -739,15 +826,15 @@ export function OutdoorStaticEffectsCanvas({
             if (maskA < 0.05) continue;
 
             const frac = m.age / m.life;
-            const env = Math.min(1, frac / 0.12) * Math.pow(Math.max(0, 1 - frac), 1.45);
+            const env = Math.min(1, frac / 0.12) * Math.pow(Math.max(0, 1 - frac), 1.38);
             const px = st.left + m.x * st.width;
             const py = st.top + m.y * st.height;
-            const drawR = m.r * (0.78 + frac * 0.95);
+            const drawR = m.r * (0.76 + frac * 1.12);
             const alpha = m.alpha * env * maskA;
             if (alpha > 0.006) {
               ctx.globalAlpha = alpha;
               ctx.drawImage(
-                m.icy ? trailIceSprite : trailIvorySprite,
+                m.icy || frac > 0.48 ? trailIceSprite : trailIvorySprite,
                 px - drawR,
                 py - drawR,
                 drawR * 2,
@@ -755,16 +842,17 @@ export function OutdoorStaticEffectsCanvas({
               );
             }
 
-            // Very occasional tiny twinkling snow sparkle (never dense or bright neon)
             if (m.glint) {
-              const tw = 0.45 + 0.55 * Math.sin(elapsed * 7.5 + m.phase);
-              const ga = env * tw * maskA * 0.58;
+              const tw = 0.38 + 0.62 * Math.sin(elapsed * 7.6 + m.phase);
+              const ga = env * tw * maskA * 0.76;
               if (ga > 0.04) {
-                ctx.globalAlpha = ga;
-                ctx.fillStyle = m.icy ? '#d8eeff' : '#fff9ea';
-                ctx.beginPath();
-                ctx.arc(px, py, 1.15 + (1 - frac) * 0.45, 0, Math.PI * 2);
-                ctx.fill();
+                drawStarSparkle(
+                  px,
+                  py,
+                  1.1 + (1 - frac) * 0.62,
+                  m.icy ? '#d8efff' : '#fff6da',
+                  ga
+                );
               }
             }
           }

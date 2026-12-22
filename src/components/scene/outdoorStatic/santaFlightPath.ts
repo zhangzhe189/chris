@@ -2,13 +2,13 @@ import type { OutdoorStaticVariant } from './outdoorStaticConfig';
 
 export const SANTA_SLEIGH_SRC = './scenes/outdoor_static/santa_sleigh.png';
 
-/** Aspect ratio of cropped painterly `santa_sleigh.png` (700 x 323) */
-export const SANTA_SLEIGH_ASPECT = 700 / 323;
+/** Aspect ratio of cropped `santa_sleigh.png` (720 x 323) */
+export const SANTA_SLEIGH_ASPECT = 720 / 323;
 
-/** Normalized anchor of sleigh back runner tips inside `santa_sleigh.png` (0..1) */
+/** Normalized anchor of sleigh rear runner stardust stream inside `santa_sleigh.png` (0..1) */
 export const SANTA_TAIL_LOCAL = {
-  x: 0.055,
-  y: 0.855,
+  x: 0.145,
+  y: 0.845,
 } as const;
 
 export interface SantaVariantFlightSpec {
@@ -34,37 +34,36 @@ export interface SantaVariantFlightSpec {
 
 export const SANTA_FLIGHT_SPECS: Record<OutdoorStaticVariant, SantaVariantFlightSpec> = {
   desktop: {
-    durationSec: 19.5,
-    // ~188px wide on 1920px desktop, ~157px on 1440x900 -> unmistakably distant & never dominates!
-    widthRatio: 0.098,
-    // Enters outside left sky below subtitle -> curves behind tree crown (masked by sky_alpha!)
-    // -> soars across open aurora sky well below top-right nav & well above cabin chimney -> exits right
-    p0: { x: -0.10, y: 0.255 },
-    p1: { x: 0.46, y: 0.142 },
-    p2: { x: 1.11, y: 0.145 },
-    scaleStart: 0.80,
+    durationSec: 22.0,
+    // ~130px wide on 1920px desktop, ~109px on 1440x900 -> truly far across the distant winter horizon!
+    widthRatio: 0.068,
+    // Enters far left sky -> curves behind tree crown (masked by sky_alpha!) -> glides high across open aurora sky -> exits far right
+    p0: { x: -0.09, y: 0.245 },
+    p1: { x: 0.48, y: 0.132 },
+    p2: { x: 1.10, y: 0.140 },
+    scaleStart: 0.74,
     scaleMid: 1.0,
-    scaleEnd: 0.78,
-    rotStartDeg: -2.4,
+    scaleEnd: 0.72,
+    rotStartDeg: -2.6,
     rotMidDeg: -0.4,
     rotEndDeg: 1.8,
-    peakOpacity: 0.90,
+    peakOpacity: 0.88,
   },
   mobile: {
-    durationSec: 15.0,
-    // ~109px wide on 390x844, ~101px on 360x800 -> delicate distant silhouette in open sky band!
-    widthRatio: 0.27,
-    // Glides cleanly in open starry band (y=0.16..0.24) below masthead/nav and well above tree star (0.304)
-    p0: { x: -0.22, y: 0.245 },
-    p1: { x: 0.48, y: 0.162 },
-    p2: { x: 1.22, y: 0.155 },
-    scaleStart: 0.82,
+    durationSec: 16.8,
+    // ~81px wide on 390x844, ~75px on 360x800 -> delicate distant sleigh far up in the starry night sky!
+    widthRatio: 0.20,
+    // Glides cleanly in open starry band (y=0.15..0.24) below header/nav and well above tree star (0.304)
+    p0: { x: -0.20, y: 0.238 },
+    p1: { x: 0.48, y: 0.154 },
+    p2: { x: 1.20, y: 0.148 },
+    scaleStart: 0.78,
     scaleMid: 1.0,
-    scaleEnd: 0.80,
+    scaleEnd: 0.76,
     rotStartDeg: -2.2,
     rotMidDeg: -0.3,
     rotEndDeg: 1.5,
-    peakOpacity: 0.90,
+    peakOpacity: 0.88,
   },
 };
 

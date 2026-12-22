@@ -332,25 +332,25 @@ export function OutdoorSantaSleigh({
             animationPlayState: isPaused || frozenProgress !== null ? 'paused' : 'running',
           }}
         >
-          {/* Whisper-delicate diffused ivory-white & faint icy-blue wake directly behind runners */}
+          {/* Soft warm-champagne bloom bridging the hanging lantern & runner stardust into the curved canvas wake */}
           <div
             aria-hidden="true"
             className="absolute pointer-events-none"
             style={{
-              left: '-44%',
-              top: '77%',
-              width: '54%',
-              height: '18%',
+              left: '-30%',
+              top: '70%',
+              width: '48%',
+              height: '24%',
               transform: 'rotate(-7deg)',
               transformOrigin: 'right center',
               background:
-                'linear-gradient(to left, rgba(255, 248, 232, 0.30) 0%, rgba(196, 228, 255, 0.16) 44%, rgba(164, 212, 255, 0.05) 76%, transparent 100%)',
-              filter: 'blur(3.5px)',
+                'linear-gradient(to left, rgba(255, 236, 184, 0.30) 0%, rgba(242, 246, 255, 0.14) 48%, transparent 100%)',
+              filter: 'blur(5px)',
               borderRadius: '999px',
             }}
           />
 
-          {/* Painterly transparent PNG — subtly moonlit-graded to harmonize with the winter night sky */}
+          {/* Transparent Santa sleigh PNG — gently moonlit-graded for far-horizon night-sky depth */}
           <img
             src={SANTA_SLEIGH_SRC}
             alt=""
@@ -358,7 +358,7 @@ export function OutdoorSantaSleigh({
             className="relative block w-full h-full object-contain"
             style={{
               filter:
-                'brightness(0.88) contrast(0.98) saturate(0.88) drop-shadow(0 0 8px rgba(188, 224, 255, 0.22))',
+                'brightness(0.92) contrast(0.97) saturate(0.92) drop-shadow(0 0 6px rgba(205, 232, 255, 0.24))',
             }}
           />
         </div>

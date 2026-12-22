@@ -1,239 +1,97 @@
 """
-Extract museum-clean transparent PNG from painterly generated Santa sleigh master
-(`santa_painterly_b_v2_1797910751471.jpg`, 1344x756 on pure white backdrop):
-1. Archive original master to `assets-source/outdoor_static/santa_sleigh_painterly_master.jpg`
-   (preserving previous `santa_sleigh_master.png` untouched as backup).
-2. Remove exterior white background via flood-fill + interior pure-white gaps between sleigh
-   runners, leather reins, and reindeer legs (protecting Santa's white beard, hat trim, cuffs & lantern).
-3. Apply analytical white-background color-unmixing alpha matting across the 3px transition zone:
-      C = alpha * F + (1 - alpha) * W  => solve exact fractional alpha & un-matted foreground RGB!
-   Eliminates 100% of white edge halos while preserving delicate 2px reins, antlers & painterly fur.
-4. Save Retina-sharp transparent PNG (`public/scenes/outdoor_static/santa_sleigh.png`) and render
-   zoomed dark-night-sky verification close-ups.
+Prepare the user's finalized 2000x1125 RGBA Santa's Sleigh transparent PNG for Outdoor Static Scene:
+1. Archive original uploaded PNG untouched to `assets-source/outdoor_static/santa_sleigh_v2_master.png`.
+2. Remove stray ultra-faint alpha noise (`a <= 4`) and gently defringe ONLY non-glow white-matte
+   silhouette edge pixels (preserving the warm hanging lantern glow & soft golden runner dust!).
+3. Tight-crop around real visual content (`a >= 12`) + clean padding, resize to crisp Retina `720px`
+   wide transparent PNG (`public/scenes/outdoor_static/santa_sleigh.png`), keeping payload compact.
+4. Render dark-midnight-sky verification sheet & zoomed close-up to verify zero white halo / black bg
+   and exact rear runner + hanging lantern tail anchor coordinates.
 """
 
 import json
-import math
 import os
 import shutil
-from collections import deque
 from PIL import Image, ImageDraw
 
 CHRIS_ROOT = r"d:\Users\zhangzhe\vsproj\personal\chrismastree\chris"
-SRC_SANTA = r"C:\Users\zhangzhe\.gemini\antigravity\brain\b920c9df-d6bc-4706-8626-6c2b965b0c85\santa_painterly_b_v2_1797910751471.jpg"
+SRC_SANTA = r"C:\Users\zhangzhe\.gemini\antigravity\brain\b920c9df-d6bc-4706-8626-6c2b965b0c85\.user_uploaded\media_1797922489399_e21b4a20.png"
 ARCHIVE_DIR = os.path.join(CHRIS_ROOT, "assets-source", "outdoor_static")
 PUBLIC_DIR = os.path.join(CHRIS_ROOT, "public", "scenes", "outdoor_static")
-SCRATCH_DIR = r"C:\Users\zhangzhe\.gemini\antigravity\brain\b920c9df-d6bc-4706-8626-6c2b965b0c85\scratch\santa_prep"
+SCRATCH_DIR = r"C:\Users\zhangzhe\.gemini\antigravity\brain\b920c9df-d6bc-4706-8626-6c2b965b0c85\scratch\santa_v2_prep"
 
 
-def is_protected_santa_white(nx: float, ny: float) -> bool:
-    """
-    Protect opaque white fur/beard/hat-pom & glowing lantern interior inside Santa's body
-    so interior gap removal NEVER punches holes into Santa's beard, hat trim, cuffs, or lantern!
-    Verified against santa_painterly_b_v2_1797910751471.jpg (1344x756).
-    """
-    # Santa head, hat trim, beard & torso fur trim (starts at nx=0.210 so enclosed triangle under hat tail clears cleanly!)
-    if 0.210 <= nx <= 0.285 and 0.265 <= ny <= 0.605:
-        return True
-    # Santa hat pom-pom itself (small round fur ball on far left of hat)
-    if 0.178 <= nx <= 0.196 and 0.318 <= ny <= 0.352:
-        return True
-    # Sleigh prow warm lantern glass (x in [0.335..0.380], y in [0.540..0.630])
-    if 0.335 <= nx <= 0.380 and 0.540 <= ny <= 0.630:
-        return True
-    # Reindeer cream chest/tail highlights
-    return False
+def clean_rgba_preserving_glow(im: Image.Image) -> tuple[Image.Image, tuple[int, int, int, int]]:
+    rgba = im.convert("RGBA")
+    w, h = rgba.size
+    src = rgba.load()
+    out = rgba.copy()
+    dst = out.load()
 
-
-def extract_painterly_rgba(im: Image.Image) -> Image.Image:
-    rgb = im.convert("RGB")
-    w, h = rgb.size
-    px = rgb.load()
-
-    # Step 1: Identify definite pure-white background pixels via exterior flood-fill + interior gap seeds
-    def is_bg_candidate(r: int, g: int, b: int, strict: bool) -> bool:
-        lo = min(r, g, b)
-        hi = max(r, g, b)
-        chroma = hi - lo
-        if strict:
-            return lo >= 242 and chroma <= 12
-        return lo >= 232 and chroma <= 18
-
-    is_bg = [[False] * w for _ in range(h)]
-    q = deque()
-
-    # Seed 1: All 4 image borders (exterior background)
-    for x in range(w):
-        for y in (0, h - 1):
-            r, g, b = px[x, y]
-            if is_bg_candidate(r, g, b, strict=False):
-                is_bg[y][x] = True
-                q.append((x, y))
-    for y in range(h):
-        for x in (0, w - 1):
-            if not is_bg[y][x]:
-                r, g, b = px[x, y]
-                if is_bg_candidate(r, g, b, strict=False):
-                    is_bg[y][x] = True
-                    q.append((x, y))
-
-    # Flood-fill exterior background
-    while q:
-        cx, cy = q.popleft()
-        for dx, dy in ((1, 0), (-1, 0), (0, 1), (0, -1)):
-            nx_i = cx + dx
-            ny_i = cy + dy
-            if 0 <= nx_i < w and 0 <= ny_i < h and not is_bg[ny_i][nx_i]:
-                r, g, b = px[nx_i, ny_i]
-                if is_bg_candidate(r, g, b, strict=False):
-                    is_bg[ny_i][nx_i] = True
-                    q.append((nx_i, ny_i))
-
-    # Seed 2: Enclosed pure-white gaps (between runners, reins, legs, antlers) outside Santa's fur/beard
-    q2 = deque()
-    for y in range(1, h - 1):
-        ny = y / h
-        for x in range(1, w - 1):
-            if is_bg[y][x]:
-                continue
-            nx = x / w
-            if is_protected_santa_white(nx, ny):
-                continue
-            r, g, b = px[x, y]
-            if is_bg_candidate(r, g, b, strict=True):
-                is_bg[y][x] = True
-                q2.append((x, y))
-
-    while q2:
-        cx, cy = q2.popleft()
-        for dx, dy in ((1, 0), (-1, 0), (0, 1), (0, -1)):
-            nx_i = cx + dx
-            ny_i = cy + dy
-            if 0 <= nx_i < w and 0 <= ny_i < h and not is_bg[ny_i][nx_i]:
-                if is_protected_santa_white(nx_i / w, ny_i / h):
-                    continue
-                r, g, b = px[nx_i, ny_i]
-                if is_bg_candidate(r, g, b, strict=False):
-                    is_bg[ny_i][nx_i] = True
-                    q2.append((nx_i, ny_i))
-
-    # Step 2: Compute BFS distance from definite background into foreground (0 = bg, 1..4 = edge band)
-    dist = [[-1] * w for _ in range(h)]
-    dq = deque()
-    for y in range(h):
-        for x in range(w):
-            if is_bg[y][x]:
-                dist[y][x] = 0
-                dq.append((x, y))
-
-    while dq:
-        cx, cy = dq.popleft()
-        d_next = dist[cy][cx] + 1
-        if d_next > 5:
-            continue
-        for dx, dy in ((1, 0), (-1, 0), (0, 1), (0, -1)):
-            nx_i = cx + dx
-            ny_i = cy + dy
-            if 0 <= nx_i < w and 0 <= ny_i < h and dist[ny_i][nx_i] == -1:
-                dist[ny_i][nx_i] = d_next
-                dq.append((nx_i, ny_i))
-
-    # Step 3: Analytical color-unmixing alpha matting on the 1..3px silhouette transition band!
-    # C = alpha * F + (1 - alpha) * W  (W = 255,255,255)
-    out = Image.new("RGBA", (w, h), (0, 0, 0, 0))
-    opx = out.load()
-
-    W_R, W_G, W_B = 254.0, 254.0, 253.0
-    unmixed_count = 0
+    minx, miny, maxx, maxy = w, h, 0, 0
+    cleared = 0
+    defringed = 0
 
     for y in range(h):
         for x in range(w):
-            d = dist[y][x]
-            if d == 0:
-                opx[x, y] = (0, 0, 0, 0)
-                continue
-            r, g, b = px[x, y]
-            # Deep interior (dist == -1 or dist >= 4): 100% opaque original paint!
-            if d == -1 or d >= 4:
-                opx[x, y] = (r, g, b, 255)
+            r, g, b, a = src[x, y]
+            # Strip stray alpha=1..4 background specks (like the corner a=1 pixel)
+            if a <= 4:
+                if a > 0:
+                    dst[x, y] = (0, 0, 0, 0)
+                    cleared += 1
                 continue
 
-            # Transition band (d in 1, 2, 3): estimate true interior foreground color F from nearby deeper pixels
-            sr = sg = sb = sw = 0.0
-            for rad in (2, 3, 4):
-                for dy in range(-rad, rad + 1):
-                    ny_i = y + dy
-                    if ny_i < 0 or ny_i >= h:
-                        continue
-                    for dx in range(-rad, rad + 1):
-                        nx_i = x + dx
-                        if nx_i < 0 or nx_i >= w:
+            # Track meaningful visual bounds (ignoring ultra-faint <12 outer dust edge so crop stays balanced)
+            if a >= 12:
+                if x < minx:
+                    minx = x
+                if y < miny:
+                    miny = y
+                if x > maxx:
+                    maxx = x
+                if y > maxy:
+                    maxy = y
+
+            # Gentle neutral-white matte defringe ONLY on cool/neutral bright fringe pixels (NEVER touch warm golden lantern glow!)
+            # Warm lantern glow has R > B + 25; white matte fringe is near-neutral high RGB (min > 210, max-min < 22)
+            if 5 <= a < 210:
+                lo = min(r, g, b)
+                hi = max(r, g, b)
+                if lo >= 205 and (hi - lo) <= 24:
+                    # Check nearby opaque interior color
+                    sr = sg = sb = sw = 0.0
+                    for dy in (-2, -1, 0, 1, 2):
+                        ny = y + dy
+                        if ny < 0 or ny >= h:
                             continue
-                        nd = dist[ny_i][nx_i]
-                        # Prefer strictly deeper interior pixels (or darker solid pixels for ultra-thin 2px reins!)
-                        if nd == -1 or nd >= max(2, d + 1):
-                            nr, ng, nb = px[nx_i, ny_i]
-                            wt = 1.0 / (1.0 + dx * dx + dy * dy)
-                            sr += nr * wt
-                            sg += ng * wt
-                            sb += nb * wt
-                            sw += wt
-                if sw > 0.25:
-                    break
+                        for dx in (-2, -1, 0, 1, 2):
+                            nx = x + dx
+                            if nx < 0 or nx >= w:
+                                continue
+                            nr, ng, nb, na = src[nx, ny]
+                            if na >= 215:
+                                wt = na / 255.0
+                                sr += nr * wt
+                                sg += ng * wt
+                                sb += nb * wt
+                                sw += wt
+                    if sw > 0:
+                        ir, ig, ib = sr / sw, sg / sw, sb / sw
+                        # Only defringe if interior is darker than white (don't touch Santa's white beard/snow trim!)
+                        if (ir + ig + ib) < 580:
+                            af = a / 255.0
+                            blend = 1.0 - af
+                            dst[x, y] = (
+                                int(round(r * (1 - blend) + ir * blend)),
+                                int(round(g * (1 - blend) + ig * blend)),
+                                int(round(b * (1 - blend) + ib * blend)),
+                                a,
+                            )
+                            defringed += 1
 
-            if sw <= 0:
-                # Ultra-thin 1-2px dark stroke (e.g. fine rein or antler tip) where no deep interior exists:
-                # Solve alpha against dark leather brown F = (78, 54, 42)
-                fr, fg, fb = 78.0, 54.0, 42.0
-            else:
-                fr, fg, fb = sr / sw, sg / sw, sb / sw
-
-            # If interior itself is near-white (e.g. Santa's white hat pom-pom outer pixel), preserve gently!
-            if min(fr, fg, fb) > 218:
-                lum_dist = ((W_R - r) + (W_G - g) + (W_B - b)) / 3.0
-                if d == 1 and lum_dist < 18:
-                    alpha_f = max(0.0, min(1.0, lum_dist / 18.0))
-                else:
-                    alpha_f = 1.0
-                opx[x, y] = (r, g, b, int(round(alpha_f * 255)))
-                continue
-
-            # Project (W - C) onto (W - F) to solve true coverage alpha
-            vr, vg, vb = W_R - fr, W_G - fg, W_B - fb
-            cr, cg, cb = W_R - r, W_G - g, W_B - b
-            denom = vr * vr + vg * vg + vb * vb
-            if denom < 400.0:
-                alpha_f = 1.0 if d >= 2 else 0.75
-            else:
-                alpha_f = (cr * vr + cg * vg + cb * vb) / denom
-                # Slightly tighten outer 1px edge to guarantee 0% JPEG halo residue
-                if d == 1:
-                    alpha_f = (alpha_f - 0.06) / 0.94
-                alpha_f = max(0.0, min(1.0, alpha_f))
-
-            if alpha_f <= 0.03:
-                opx[x, y] = (0, 0, 0, 0)
-                continue
-
-            if alpha_f >= 0.96:
-                opx[x, y] = (r, g, b, 255)
-                continue
-
-            # Recover un-matted foreground color F_clean (blended safely with local interior F to prevent noise blowup)
-            inv_a = 1.0 / max(alpha_f, 0.22)
-            ur = (r - (1.0 - alpha_f) * W_R) * inv_a
-            ug = (g - (1.0 - alpha_f) * W_G) * inv_a
-            ub = (b - (1.0 - alpha_f) * W_B) * inv_a
-            # Mix smoothly toward local interior F as alpha decreases -> silky zero-white edge!
-            trust = min(1.0, max(0.0, (alpha_f - 0.15) / 0.65))
-            nr = int(round(max(0.0, min(255.0, ur * trust + fr * (1.0 - trust)))))
-            ng = int(round(max(0.0, min(255.0, ug * trust + fg * (1.0 - trust)))))
-            nb = int(round(max(0.0, min(255.0, ub * trust + fb * (1.0 - trust)))))
-            opx[x, y] = (nr, ng, nb, int(round(alpha_f * 255)))
-            unmixed_count += 1
-
-    print(f"Color-unmixed {unmixed_count} semi-transparent silhouette edge pixels")
-    return out
+    print(f"Cleared {cleared} stray a<=4 specks, defringed {defringed} neutral-white edge pixels")
+    return out, (minx, miny, maxx + 1, maxy + 1)
 
 
 def main():
@@ -241,24 +99,24 @@ def main():
     os.makedirs(PUBLIC_DIR, exist_ok=True)
     os.makedirs(SCRATCH_DIR, exist_ok=True)
 
-    # 1. Archive generated master untouched
-    shutil.copy2(SRC_SANTA, os.path.join(ARCHIVE_DIR, "santa_sleigh_painterly_master.jpg"))
+    # 1. Archive untouched original
+    shutil.copy2(SRC_SANTA, os.path.join(ARCHIVE_DIR, "santa_sleigh_v2_master.png"))
 
-    # 2. Extract flawless transparent RGBA via color-unmixing alpha matting
-    im = Image.open(SRC_SANTA).convert("RGB")
-    rgba = extract_painterly_rgba(im)
+    # 2. Clean stray specks & gently defringe while preserving warm hanging lantern glow
+    im = Image.open(SRC_SANTA).convert("RGBA")
+    cleaned, bbox = clean_rgba_preserving_glow(im)
 
-    # Tight crop around content bbox + 12px pad
-    bbox = rgba.getbbox()
-    pad = 12
+    # Trim gently: keep the soft golden lantern halo & subtle start of runner dust, crop excess empty space
+    # Notice built-in dust extends slightly down-left from the runners; tight crop at a>=12 keeps sleigh crisp!
+    pad = 18
     x0 = max(0, bbox[0] - pad)
     y0 = max(0, bbox[1] - pad)
-    x1 = min(rgba.width, bbox[2] + pad)
-    y1 = min(rgba.height, bbox[3] + pad)
-    cropped = rgba.crop((x0, y0, x1, y1))
+    x1 = min(cleaned.width, bbox[2] + pad)
+    y1 = min(cleaned.height, bbox[3] + pad)
+    cropped = cleaned.crop((x0, y0, x1, y1))
 
-    # Resize to 700px wide (razor-sharp >3.5x Retina detail for distant sky flight, compact PNG)
-    target_w = 700
+    # Resize to 720px wide (over 5x Retina crispness at distant ~115-135px desktop / ~80px mobile width!)
+    target_w = 720
     target_h = int(round(cropped.height * (target_w / cropped.width)))
     final_png = cropped.resize((target_w, target_h), Image.Resampling.LANCZOS)
 
@@ -266,24 +124,38 @@ def main():
     final_png.save(out_png, format="PNG", optimize=True)
     png_kb = os.path.getsize(out_png) / 1024
 
-    # Locate sleigh back runner tip & lantern center in normalized coords of final_png
-    tail_anchor = {"x": 0.055, "y": 0.855}
+    # Measure sleigh back-runner & rear lantern anchor in normalized [0..1] coords of final_png
+    # Locate the hanging brass lantern (bright warm yellow peak in left 25% of cropped image)
+    fpx = final_png.load()
+    best_lan = (-1, int(target_w * 0.14), int(target_h * 0.65))
+    for y in range(int(target_h * 0.45), int(target_h * 0.85)):
+        for x in range(int(target_w * 0.05), int(target_w * 0.25)):
+            r, g, b, a = fpx[x, y]
+            if a > 180 and r > 220 and g > 175 and (r - b) > 70:
+                sc = r + g - b * 0.5
+                if sc > best_lan[0]:
+                    best_lan = (sc, x, y)
 
-    # 3. Create dark midnight-sky full + 2x zoomed close-up verification sheet!
+    # Rear runner tip sits slightly below and right of lantern glow
+    tail_anchor = {
+        "x": round(best_lan[1] / target_w + 0.03, 4),
+        "y": round(min(0.92, best_lan[2] / target_h + 0.16), 4),
+    }
+    lantern_anchor = {
+        "x": round(best_lan[1] / target_w, 4),
+        "y": round(best_lan[2] / target_h, 4),
+    }
+
+    # Dark midnight sky check image with grid + tail/lantern markers
     bg = Image.new("RGBA", (target_w + 80, target_h + 80), (6, 21, 39, 255))
     bg.alpha_composite(final_png, (40, 40))
     vis = bg.convert("RGB")
     dr = ImageDraw.Draw(vis)
-    tx = 40 + int(tail_anchor["x"] * target_w)
-    ty = 40 + int(tail_anchor["y"] * target_h)
-    dr.ellipse((tx - 6, ty - 6, tx + 6, ty + 6), outline=(190, 238, 255), width=2)
-    vis.save(os.path.join(SCRATCH_DIR, "santa_painterly_dark_check.png"))
-
-    # Zoomed 2x detail crops on dark blue sky: (1) Santa + runners, (2) Reins + antlers
-    c1 = bg.crop((35, 60, 420, target_h + 65)).convert("RGB")
-    c2 = bg.crop((390, 25, target_w + 60, target_h + 40)).convert("RGB")
-    c1.save(os.path.join(SCRATCH_DIR, "santa_crop_sleigh.png"))
-    c2.save(os.path.join(SCRATCH_DIR, "santa_crop_reindeer.png"))
+    lx, ly = 40 + int(lantern_anchor["x"] * target_w), 40 + int(lantern_anchor["y"] * target_h)
+    tx, ty = 40 + int(tail_anchor["x"] * target_w), 40 + int(tail_anchor["y"] * target_h)
+    dr.ellipse((lx - 6, ly - 6, lx + 6, ly + 6), outline=(255, 224, 120), width=2)
+    dr.ellipse((tx - 6, ty - 6, tx + 6, ty + 6), outline=(170, 232, 255), width=2)
+    vis.save(os.path.join(SCRATCH_DIR, "santa_v2_dark_check.png"))
 
     info = {
         "sourceSize": [im.width, im.height],
@@ -291,11 +163,12 @@ def main():
         "finalSize": [target_w, target_h],
         "aspect": round(target_w / target_h, 4),
         "pngSizeKB": round(png_kb, 1),
+        "lanternAnchor": lantern_anchor,
         "tailAnchor": tail_anchor,
     }
-    with open(os.path.join(SCRATCH_DIR, "santa_meta.json"), "w", encoding="utf-8") as f:
+    with open(os.path.join(SCRATCH_DIR, "santa_v2_meta.json"), "w", encoding="utf-8") as f:
         json.dump(info, f, indent=2)
-    print("Prepared painterly santa_sleigh.png:", json.dumps(info))
+    print("Prepared v2 santa_sleigh.png:", json.dumps(info))
 
 
 if __name__ == "__main__":
