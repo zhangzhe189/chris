@@ -17,6 +17,8 @@ import {
   OutdoorStaticEffectsCanvas,
   type OutdoorStaticEffectsMetrics,
 } from './OutdoorStaticEffectsCanvas';
+import { OutdoorSantaSleigh } from './OutdoorSantaSleigh';
+import { createIdleSantaRuntime, type SantaFlightRuntime } from './santaFlightPath';
 
 interface OutdoorStaticSceneProps {
   sceneState: SceneState;
@@ -108,6 +110,18 @@ export function OutdoorStaticScene({
   });
   const bloomLayerRef = useRef<HTMLDivElement | null>(null);
   const pinchLockRef = useRef(false);
+  const santaFlightRef = useRef<SantaFlightRuntime>(createIdleSantaRuntime('desktop'));
+  const santaControlRef = useRef<{
+    triggerNow: (frozenProgress?: number | null) => void;
+    stop: () => void;
+    getState: () => {
+      active: boolean;
+      flightCount: number;
+      variant: 'desktop' | 'mobile';
+      paused: boolean;
+      frozenProgress: number | null;
+    };
+  } | null>(null);
 
   // Track window & iOS Safari dynamic visualViewport resizing cleanly
   useEffect(() => {
@@ -245,7 +259,14 @@ export function OutdoorStaticScene({
         focusedPhotoId,
         photoCount: photos.length,
         effects: metricsRef.current,
+        santa: santaControlRef.current?.getState() ?? null,
       }),
+      triggerSantaFlight: (frozenProgress: number | null = null) => {
+        santaControlRef.current?.triggerNow(frozenProgress);
+      },
+      stopSantaFlight: () => {
+        santaControlRef.current?.stop();
+      },
     };
     const win = window as unknown as Record<string, unknown>;
     win.__outdoorStaticDebug = api;
@@ -321,7 +342,16 @@ export function OutdoorStaticScene({
         />
       </div>
 
-      {/* Layers 2-5: Sky-masked Aurora + Tree Star/Lights + Chimney Smoke + 3-Depth Snow + Bloom Starlight */}
+      {/* Layer 1b: Distant Santa's Sleigh & 4 Reindeer (GPU CSS transform, sky-masked behind tree & snow!) */}
+      <OutdoorSantaSleigh
+        config={cfg}
+        stageRect={stageRect}
+        prefersReducedMotion={prefersReducedMotion}
+        flightRuntimeRef={santaFlightRef}
+        controlRef={santaControlRef}
+      />
+
+      {/* Layers 2-5: Sky-masked Aurora + Santa Snow-Dust Wake + Tree Star/Lights + Chimney Smoke + 3-Depth Snow + Bloom */}
       <OutdoorStaticEffectsCanvas
         config={cfg}
         stageRect={stageRect}
@@ -329,6 +359,7 @@ export function OutdoorStaticScene({
         atmosphere={atmosphere}
         sceneState={sceneState}
         burstQueueRef={burstQueueRef}
+        santaFlightRef={santaFlightRef}
         isLite={isLite}
         prefersReducedMotion={prefersReducedMotion}
         metricsRef={metricsRef}

@@ -37,6 +37,8 @@ export interface OutdoorStaticVariantConfig {
   aspect: number;
   imageSrc: string;
   skyMaskSrc: string;
+  /** Alpha-channel sky mask PNG for universal CSS mask-image (iOS Safari / Android / Desktop) */
+  skyAlphaMaskSrc: string;
   /** Exact sampled top/bottom edge hex colors for seamless tall-viewport blending */
   topEdgeHex: string;
   bottomEdgeHex: string;
@@ -58,6 +60,7 @@ export const OUTDOOR_STATIC_CONFIG: Record<OutdoorStaticVariant, OutdoorStaticVa
     aspect: 16 / 9,
     imageSrc: './scenes/outdoor_static/outdoor_desktop.webp',
     skyMaskSrc: './scenes/outdoor_static/sky_mask_desktop.png',
+    skyAlphaMaskSrc: './scenes/outdoor_static/sky_alpha_desktop.png',
     topEdgeHex: '#010f1e',
     bottomEdgeHex: '#17384e',
     // Tree spans x=[0.10..0.425], Cabin spans x=[0.58..0.78] -> midpoint x=0.44 keeps BOTH intact even on 16:10 & 4:3!
@@ -99,6 +102,7 @@ export const OUTDOOR_STATIC_CONFIG: Record<OutdoorStaticVariant, OutdoorStaticVa
     aspect: 9 / 16,
     imageSrc: './scenes/outdoor_static/outdoor_mobile.webp',
     skyMaskSrc: './scenes/outdoor_static/sky_mask_mobile.png',
+    skyAlphaMaskSrc: './scenes/outdoor_static/sky_alpha_mobile.png',
     topEdgeHex: '#020915',
     bottomEdgeHex: '#0b263d',
     // Tree spans x=[0.04..0.55], Cabin spans x=[0.605..0.952] -> centered horizontally, slightly biased vertically

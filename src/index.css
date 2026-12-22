@@ -231,6 +231,29 @@
   animation: spin-slow 12s linear infinite;
 }
 
+/* Gentle atmospheric buoyancy for distant Santa sleigh night-sky flyby */
+@keyframes santa-sleigh-bob {
+  0% {
+    transform: translate3d(0, 2.2px, 0) rotate(0.7deg);
+  }
+  50% {
+    transform: translate3d(0, -2.6px, 0) rotate(-0.9deg);
+  }
+  100% {
+    transform: translate3d(0, 2.2px, 0) rotate(0.7deg);
+  }
+}
+
+.santa-sleigh-bob {
+  animation: santa-sleigh-bob 3.8s ease-in-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .santa-sleigh-bob {
+    animation: none !important;
+  }
+}
+
 /* =====================================================================
    PHASE 2 — VINTAGE NOEL TACTILE PAPER, UNBOXING & KEEPSAKE ANIMATIONS
    Restrained, warm, nostalgic choreography (transform & opacity only)

@@ -9,6 +9,10 @@ import type {
   OutdoorStaticVariantConfig,
   StaticStageRect,
 } from './outdoorStaticConfig';
+import {
+  evaluateSantaPose,
+  type SantaFlightRuntime,
+} from './santaFlightPath';
 
 interface Snowflake {
   /** Normalized viewport X [0..1] */
@@ -65,6 +69,22 @@ interface BloomMote {
   alpha: number;
 }
 
+interface SantaTrailMote {
+  /** Normalized stage coordinates [0..1] */
+  x: number;
+  y: number;
+  vx: number;
+  vy: number;
+  age: number;
+  life: number;
+  r: number;
+  alpha: number;
+  icy: boolean;
+  /** Occasional tiny twinkling snow-crystal glint */
+  glint: boolean;
+  phase: number;
+}
+
 function createRadialSprite(size: number, stops: Array<[number, string]>): HTMLCanvasElement {
   const c = document.createElement('canvas');
   c.width = size;
@@ -105,6 +125,7 @@ interface OutdoorStaticEffectsCanvasProps {
   atmosphere: OutdoorAtmosphereState;
   sceneState: SceneState;
   burstQueueRef: MutableRefObject<SnowBurstRequest[]>;
+  santaFlightRef?: MutableRefObject<SantaFlightRuntime>;
   isLite: boolean;
   prefersReducedMotion: boolean;
   metricsRef?: MutableRefObject<OutdoorStaticEffectsMetrics>;
@@ -133,6 +154,7 @@ export function OutdoorStaticEffectsCanvas({
   atmosphere,
   sceneState,
   burstQueueRef,
+  santaFlightRef,
   isLite,
   prefersReducedMotion,
   metricsRef,
@@ -140,6 +162,7 @@ export function OutdoorStaticEffectsCanvas({
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const skyMaskImgRef = useRef<HTMLImageElement | null>(null);
   const skyMaskReadyRef = useRef(false);
+  const skyMaskLutRef = useRef<{ w: number; h: number; data: Uint8Array } | null>(null);
 
   // Live reactive refs so the single RAF loop never tears down on state toggles or resizes
   const configRef = useRef(config);
@@ -166,6 +189,26 @@ export function OutdoorStaticEffectsCanvas({
       if (!active) return;
       skyMaskImgRef.current = img;
       skyMaskReadyRef.current = true;
+      // Pre-sample a tiny 128x72 lookup grid once so subtle Santa snow-dust trail respects tree occlusion in O(1)
+      try {
+        const lw = 128;
+        const lh = 72;
+        const c = document.createElement('canvas');
+        c.width = lw;
+        c.height = lh;
+        const lctx = c.getContext('2d', { willReadFrequently: true });
+        if (lctx) {
+          lctx.drawImage(img, 0, 0, lw, lh);
+          const pixels = lctx.getImageData(0, 0, lw, lh).data;
+          const lut = new Uint8Array(lw * lh);
+          for (let i = 0; i < lw * lh; i++) {
+            lut[i] = pixels[i * 4];
+          }
+          skyMaskLutRef.current = { w: lw, h: lh, data: lut };
+        }
+      } catch {
+        skyMaskLutRef.current = null;
+      }
       if (metricsRef) {
         metricsRef.current = { ...metricsRef.current, skyMaskReady: true };
       }
@@ -176,6 +219,7 @@ export function OutdoorStaticEffectsCanvas({
       active = false;
       skyMaskImgRef.current = null;
       skyMaskReadyRef.current = false;
+      skyMaskLutRef.current = null;
     };
   }, [config.skyMaskSrc]);
 
@@ -228,6 +272,19 @@ export function OutdoorStaticEffectsCanvas({
       [0, 'rgba(255, 210, 134, 0.72)'],
       [0.52, 'rgba(245, 176, 86, 0.24)'],
       [1, 'rgba(240, 156, 66, 0)'],
+    ]);
+    // Delicate diffused warm ivory-white & faint icy-blue wake sprites for Santa's sleigh trail
+    const trailIvorySprite = createRadialSprite(32, [
+      [0, 'rgba(255, 249, 236, 0.72)'],
+      [0.36, 'rgba(248, 242, 228, 0.28)'],
+      [0.72, 'rgba(232, 236, 242, 0.08)'],
+      [1, 'rgba(232, 236, 242, 0)'],
+    ]);
+    const trailIceSprite = createRadialSprite(32, [
+      [0, 'rgba(202, 232, 255, 0.56)'],
+      [0.42, 'rgba(162, 210, 252, 0.20)'],
+      [0.78, 'rgba(142, 196, 248, 0.05)'],
+      [1, 'rgba(142, 196, 248, 0)'],
     ]);
 
     const rand = createSeededRandom(20261221);
@@ -310,6 +367,19 @@ export function OutdoorStaticEffectsCanvas({
 
     // Ephemeral hand-tracking POINT / tap snow sparkles
     const sparkles: SparkleParticle[] = [];
+
+    // Delicate snow-dust wake trailing gently behind Santa's distant sleigh (max ~24 tiny motes)
+    const santaTrail: SantaTrailMote[] = [];
+    let santaEmitAccum = 0;
+
+    const sampleSkyMask = (nx: number, ny: number): number => {
+      const lut = skyMaskLutRef.current;
+      if (!lut) return 1;
+      if (nx < 0 || nx > 1 || ny < 0 || ny > 1) return 0;
+      const ix = Math.min(lut.w - 1, Math.max(0, Math.floor(nx * lut.w)));
+      const iy = Math.min(lut.h - 1, Math.max(0, Math.floor(ny * lut.h)));
+      return lut.data[iy * lut.w + ix] / 255;
+    };
 
     // Pre-assign organic asynchronous phases for tree lights
     const bulbPhases = Array.from({ length: 24 }, (_, i) => {
@@ -576,6 +646,159 @@ export function OutdoorStaticEffectsCanvas({
         // Subtle second luminous veil pass boosts the emerald ribbon sheen without washing out the dark sky
         ctx.globalAlpha = isLite ? 0.22 : 0.34;
         ctx.drawImage(auroraCanvas, st.left, st.top, st.width, st.height);
+        ctx.restore();
+      }
+
+      // -----------------------------------------------------------------------
+      // LAYER 2b: Delicate Curved Snow-Dust Trail Behind Santa's Distant Sleigh
+      //           (warm ivory-white + faint icy-blue atmospheric glow, sky-masked)
+      // -----------------------------------------------------------------------
+      const sf = santaFlightRef?.current;
+      if (sf && sf.active && !prefersReducedMotion) {
+        ctx.save();
+        ctx.globalCompositeOperation = 'screen';
+
+        if (sf.frozenProgress !== null) {
+          // Deterministic frozen trail preview along the trailing arc for QA/static inspection
+          const steps = isLite ? 10 : 16;
+          for (let i = 1; i <= steps; i++) {
+            const frac = i / steps;
+            const tTrail = sf.frozenProgress - frac * 0.068;
+            if (tTrail <= 0.01) break;
+            const pose = evaluateSantaPose(sf.variant, tTrail);
+            const maskA = sampleSkyMask(pose.tailX, pose.tailY);
+            if (maskA < 0.05) continue;
+            const px = st.left + pose.tailX * st.width;
+            const py = st.top + pose.tailY * st.height + frac * 4.0;
+            const fade = Math.pow(1 - frac, 1.55) * pose.opacity * maskA;
+            const spreadR = (isLite ? 4.2 : 5.6) * (0.68 + frac * 1.15);
+            ctx.globalAlpha = fade * 0.24;
+            ctx.drawImage(
+              i % 2 === 0 ? trailIceSprite : trailIvorySprite,
+              px - spreadR,
+              py - spreadR,
+              spreadR * 2,
+              spreadR * 2
+            );
+            // A few tiny occasional snow-crystal sparkles inside the soft wake
+            if (i === 3 || i === 7 || i === 12) {
+              const spX = px + (i % 2 === 0 ? 2.5 : -2.2);
+              const spY = py + (i === 7 ? -2.8 : 2.1);
+              ctx.globalAlpha = fade * 0.62;
+              ctx.fillStyle = i === 7 ? '#d8eeff' : '#fff9ea';
+              ctx.beginPath();
+              ctx.arc(spX, spY, i === 3 ? 1.5 : 1.15, 0, Math.PI * 2);
+              ctx.fill();
+            }
+          }
+        } else {
+          // Live flight emission locked analytically to the exact Bezier flight curve
+          if (!sf.paused) {
+            const nowMs = performance.now();
+            const liveElapsed = sf.elapsedSec + Math.max(0, (nowMs - sf.lastPerfMs) / 1000);
+            const tNow = Math.min(1, liveElapsed / Math.max(1, sf.durationSec));
+            const emitInterval = isLite ? 0.11 : 0.062;
+            santaEmitAccum += dt;
+            if (santaEmitAccum >= emitInterval && tNow > 0.02 && tNow < 0.97) {
+              santaEmitAccum %= emitInterval;
+              const pose = evaluateSantaPose(sf.variant, tNow);
+              const jitterX = (rand() - 0.5) * 0.004;
+              const jitterY = (rand() - 0.5) * 0.005;
+              const maxTrail = isLite ? 14 : 26;
+              if (santaTrail.length >= maxTrail) {
+                santaTrail.shift();
+              }
+              santaTrail.push({
+                x: pose.tailX + jitterX,
+                y: pose.tailY + jitterY,
+                vx: -(0.0022 + rand() * 0.0032),
+                vy: 0.0014 + rand() * 0.0032,
+                age: 0,
+                life: 0.95 + rand() * 0.6,
+                r: (isLite ? 3.2 : 3.8) + rand() * 3.4,
+                alpha: (0.16 + rand() * 0.14) * pose.opacity,
+                icy: rand() < 0.48,
+                glint: rand() < 0.19,
+                phase: rand() * Math.PI * 2,
+              });
+            }
+          }
+
+          for (let i = santaTrail.length - 1; i >= 0; i--) {
+            const m = santaTrail[i];
+            if (!sf.paused) {
+              m.age += dt;
+              if (m.age >= m.life) {
+                santaTrail.splice(i, 1);
+                continue;
+              }
+              m.x += m.vx * dt;
+              m.y += m.vy * dt;
+            }
+            const maskA = sampleSkyMask(m.x, m.y);
+            if (maskA < 0.05) continue;
+
+            const frac = m.age / m.life;
+            const env = Math.min(1, frac / 0.12) * Math.pow(Math.max(0, 1 - frac), 1.45);
+            const px = st.left + m.x * st.width;
+            const py = st.top + m.y * st.height;
+            const drawR = m.r * (0.78 + frac * 0.95);
+            const alpha = m.alpha * env * maskA;
+            if (alpha > 0.006) {
+              ctx.globalAlpha = alpha;
+              ctx.drawImage(
+                m.icy ? trailIceSprite : trailIvorySprite,
+                px - drawR,
+                py - drawR,
+                drawR * 2,
+                drawR * 2
+              );
+            }
+
+            // Very occasional tiny twinkling snow sparkle (never dense or bright neon)
+            if (m.glint) {
+              const tw = 0.45 + 0.55 * Math.sin(elapsed * 7.5 + m.phase);
+              const ga = env * tw * maskA * 0.58;
+              if (ga > 0.04) {
+                ctx.globalAlpha = ga;
+                ctx.fillStyle = m.icy ? '#d8eeff' : '#fff9ea';
+                ctx.beginPath();
+                ctx.arc(px, py, 1.15 + (1 - frac) * 0.45, 0, Math.PI * 2);
+                ctx.fill();
+              }
+            }
+          }
+        }
+        ctx.restore();
+      } else if (santaTrail.length > 0) {
+        // Gracefully finish fading any last trailing dust after sleigh exits the right edge
+        ctx.save();
+        ctx.globalCompositeOperation = 'screen';
+        for (let i = santaTrail.length - 1; i >= 0; i--) {
+          const m = santaTrail[i];
+          m.age += dt;
+          if (m.age >= m.life) {
+            santaTrail.splice(i, 1);
+            continue;
+          }
+          m.x += m.vx * dt;
+          m.y += m.vy * dt;
+          const maskA = sampleSkyMask(m.x, m.y);
+          if (maskA < 0.05) continue;
+          const frac = m.age / m.life;
+          const env = Math.pow(Math.max(0, 1 - frac), 1.45);
+          const px = st.left + m.x * st.width;
+          const py = st.top + m.y * st.height;
+          const drawR = m.r * (0.78 + frac * 0.95);
+          ctx.globalAlpha = m.alpha * env * maskA;
+          ctx.drawImage(
+            m.icy ? trailIceSprite : trailIvorySprite,
+            px - drawR,
+            py - drawR,
+            drawR * 2,
+            drawR * 2
+          );
+        }
         ctx.restore();
       }
 
@@ -882,7 +1105,7 @@ export function OutdoorStaticEffectsCanvas({
       document.removeEventListener('visibilitychange', onVisibility);
       updateMetrics(false);
     };
-  }, [isLite, prefersReducedMotion, burstQueueRef, metricsRef]);
+  }, [isLite, prefersReducedMotion, burstQueueRef, santaFlightRef, metricsRef]);
 
   return (
     <canvas
