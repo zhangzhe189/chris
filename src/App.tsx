@@ -49,6 +49,11 @@ import {
 } from './components/attic/AtticTransitionCurtain';
 import { AtticHudOverlay } from './components/attic/AtticHudOverlay';
 import { AtticInteractionLayer } from './components/attic/interactions/AtticInteractionLayer';
+import {
+  SceneTransitionVeil,
+  type SceneTransitionDirection,
+  type SceneTransitionState,
+} from './components/SceneTransitionVeil';
 import type {
   AtticCoreTargetId,
   AtticGiftId,
@@ -312,6 +317,10 @@ export function App() {
   const [atticLoadSessionKey, setAtticLoadSessionKey] = useState(0);
   const [sceneState, setSceneState] = useState<SceneState>('QUIET');
   const [outdoorBenchMode, setOutdoorBenchMode] = useState(false);
+  const [sceneTransition, setSceneTransition] = useState<SceneTransitionState | null>(null);
+  const transitionTimersRef = useRef<number[]>([]);
+  const transitionNonceRef = useRef(0);
+  const transitionBusyRef = useRef(false);
   const [outdoorAtmosphere, setOutdoorAtmosphere] = useState<OutdoorAtmosphereState>(
     loadInitialOutdoorAtmosphere
   );
@@ -424,6 +433,8 @@ export function App() {
       if (customAudioUrlRef.current) {
         URL.revokeObjectURL(customAudioUrlRef.current);
       }
+      transitionTimersRef.current.forEach((id) => window.clearTimeout(id));
+      transitionTimersRef.current = [];
     };
   }, []);
 
@@ -500,7 +511,7 @@ export function App() {
     }
   }, [focusedPhotoId, galleryPhotos]);
 
-  const handleSelectAppearance = useCallback(
+  const commitAppearanceSwitch = useCallback(
     (nextId: AppearanceId) => {
       const next = getAppearance(nextId);
       setAppearanceId(next.id);
@@ -526,6 +537,60 @@ export function App() {
       }));
     },
     [isLite]
+  );
+
+  const handleSelectAppearance = useCallback(
+    (nextId: AppearanceId) => {
+      const current = getAppearance(appearanceId);
+      const next = getAppearance(nextId);
+      if (current.id === next.id && cabinFloor === 'main') return;
+
+      const crossingBoundary =
+        current.capabilities.sceneType !== next.capabilities.sceneType &&
+        (current.capabilities.sceneType === 'vintage-cabin' ||
+          next.capabilities.sceneType === 'vintage-cabin');
+
+      if (!crossingBoundary) {
+        commitAppearanceSwitch(nextId);
+        return;
+      }
+
+      if (transitionBusyRef.current) return;
+      transitionBusyRef.current = true;
+      transitionTimersRef.current.forEach((id) => window.clearTimeout(id));
+      transitionTimersRef.current = [];
+
+      const direction: SceneTransitionDirection =
+        next.capabilities.sceneType === 'vintage-cabin' ? 'to-cabin' : 'to-outdoor';
+      const reducedMotion =
+        typeof window !== 'undefined' &&
+        Boolean(window.matchMedia?.('(prefers-reduced-motion: reduce)').matches);
+
+      const enterMs = reducedMotion ? 200 : 420;
+      const holdMs = direction === 'to-outdoor' ? (reducedMotion ? 80 : 160) : 40;
+      const revealMs = reducedMotion ? 220 : direction === 'to-cabin' ? 460 : 760;
+      const nonce = ++transitionNonceRef.current;
+
+      setSceneTransition({ direction, phase: 'entering', nonce });
+
+      const tSwap = window.setTimeout(() => {
+        commitAppearanceSwitch(nextId);
+        setSceneTransition({ direction, phase: 'holding', nonce });
+
+        const tReveal = window.setTimeout(() => {
+          setSceneTransition({ direction, phase: 'revealing', nonce });
+          transitionBusyRef.current = false;
+
+          const tDone = window.setTimeout(() => {
+            setSceneTransition((cur) => (cur && cur.nonce === nonce ? null : cur));
+          }, revealMs + 40);
+          transitionTimersRef.current.push(tDone);
+        }, holdMs);
+        transitionTimersRef.current.push(tReveal);
+      }, enterMs);
+      transitionTimersRef.current.push(tSwap);
+    },
+    [appearanceId, cabinFloor, commitAppearanceSwitch]
   );
 
   const handleConfigPatch = useCallback((patch: Partial<SceneConfig>) => {
@@ -1006,7 +1071,27 @@ export function App() {
         />
       )}
 
-      <div className="w-full h-full">
+      <SceneTransitionVeil transition={sceneTransition} />
+
+      <div
+        className="w-full h-full"
+        style={
+          sceneTransition
+            ? {
+                transform:
+                  sceneTransition.phase === 'entering'
+                    ? 'scale(1.045)'
+                    : sceneTransition.phase === 'holding'
+                      ? 'scale(1.028)'
+                      : 'scale(1)',
+                transition:
+                  sceneTransition.phase === 'entering'
+                    ? 'transform 440ms cubic-bezier(0.22, 1, 0.36, 1)'
+                    : 'transform 760ms cubic-bezier(0.22, 1, 0.36, 1)',
+              }
+            : undefined
+        }
+      >
         <Suspense
           fallback={
             showVintagePostcardLoader || isHiddenAttic ? null : (

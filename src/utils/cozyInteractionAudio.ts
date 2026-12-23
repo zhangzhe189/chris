@@ -18,6 +18,7 @@ export type CozyInteractionSfxKind =
   | 'gift-unbox'
   | 'letter-unseal'
   | 'letter-unfold'
+  | 'paper-tear'
   | 'stocking-card'
   | 'photo-open'
   | 'photo-flip'
@@ -267,6 +268,14 @@ export function playCozyInteractionSfx(
       playFilteredNoise(0.0, 0.22, 1250 * pitchMul, 0.85, 0.40, 'bandpass', 1850 * pitchMul);
       playFilteredNoise(0.10, 0.24, 1580 * pitchMul, 1.0, 0.30, 'bandpass', 960 * pitchMul);
       playTone(1046.5 * pitchMul, 0.07, 0.085, 0.46, 'sine');
+    } else if (kind === 'paper-tear') {
+      // Tactile Christmas wrapping-paper rip across center seam + soft vertical unfold whoosh + warm bell
+      playFilteredNoise(0.0, 0.28, 2400 * pitchMul, 1.35, 0.38, 'bandpass', 1150 * pitchMul);
+      playFilteredNoise(0.06, 0.24, 3400 * pitchMul, 1.8, 0.24, 'bandpass', 1900 * pitchMul);
+      playFilteredNoise(0.24, 0.34, 920 * pitchMul, 0.85, 0.30, 'bandpass', 1480 * pitchMul);
+      [1046.5, 1318.51, 1567.98].forEach((hz, i) => {
+        playTone(hz * pitchMul, 0.28 + i * 0.075, 0.095, 0.58, 'sine');
+      });
     } else if (kind === 'stocking-card') {
       // Soft knit wool brush + vintage cotton card slip + crisp brass bell shimmer
       playFilteredNoise(0.0, 0.15, 860 * pitchMul, 0.9, 0.28, 'bandpass', 1380 * pitchMul);
