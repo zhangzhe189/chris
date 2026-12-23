@@ -1,6 +1,11 @@
 import * as THREE from 'three';
 import { dyno, type GsplatModifier } from '@sparkjsdev/spark';
 import type { AtticViewportVariant } from './atticAssets';
+import {
+  getCozyAudioContext,
+  playCozyInteractionSfx,
+  recordCozySfxDebug,
+} from '../../utils/cozyInteractionAudio';
 
 export type AtticLivingTargetId =
   | 'pillow-pine'
@@ -140,8 +145,8 @@ export const ATTIC_LIVING_TARGETS: AtticLivingTargetDef[] = [
     id: 'bench-book',
     labelZh: '床尾旧书',
     labelEn: 'Winter Book',
-    hintZh: '轻轻翻动冬夜枕边读物',
-    toastZh: '冬夜旧书 · 书页在暖光下轻轻翻动',
+    hintZh: '轻触旧书，聆听精装书本轻落之声',
+    toastZh: '冬夜旧书 · 精装书本在长凳上轻轻落定',
     desktopUvRect: [0.598, 0.692, 0.678, 0.746],
     mobileUvRect: [0.622, 0.654, 0.728, 0.684],
     auraColor: [0.96, 0.86, 0.64],
@@ -226,8 +231,8 @@ export const ATTIC_LIVING_3D_PROFILES: Record<AtticViewportVariant, AtticLiving3
   desktop: {
     colliders: {
       'pillow-pine': { pos3: [-0.555, -0.094, -4.34], size3: [0.40, 0.28, 0.36] },
-      'pillow-burgundy-left': { pos3: [-0.900, -0.115, -4.18], size3: [0.32, 0.38, 0.36] },
-      'pillow-burgundy-right': { pos3: [0.892, -0.134, -4.25], size3: [0.38, 0.28, 0.36] },
+      'pillow-burgundy-left': { pos3: [-0.900, -0.115, -4.18], size3: [0.34, 0.38, 0.38] },
+      'pillow-burgundy-right': { pos3: [0.892, -0.134, -4.25], size3: [0.42, 0.32, 0.40] },
       'wall-wreath': { pos3: [1.055, 0.585, -5.36], size3: [0.48, 0.56, 0.22] },
       'fairy-lights': { pos3: [0.0, 1.30, -5.36], size3: [1.56, 0.34, 0.45] },
       'desk-lamp': { pos3: [-1.46, 0.16, -2.76], size3: [0.46, 0.42, 0.44] },
@@ -263,12 +268,12 @@ export const ATTIC_LIVING_3D_PROFILES: Record<AtticViewportVariant, AtticLiving3
     },
     // Measured PLY: pillow_br x=[0.766..1.041], y=[-0.233..-0.033], z_front=-4.14, z_med=-4.30
     pillowBurgR: {
-      c: [0.898, -0.132, -4.24],
-      r: [0.168, 0.125, 0.21],
-      baseY: -0.246,
-      zBack: -4.52,
-      xMin: 0.725,
-      xMax: 1.075,
+      c: [0.896, -0.132, -4.24],
+      r: [0.186, 0.145, 0.23],
+      baseY: -0.258,
+      zBack: -4.54,
+      xMin: 0.715,
+      xMax: 1.085,
     },
     // Measured PLY: wall_next z=-5.478; wreath_ring x=[0.869..1.253], y=[0.487..0.825], z_front=-5.314;
     // wreath_hole center (1.066, 0.665) radius ~0.06; wreath_bow x=[0.986..1.151], y=[0.316..0.471], z=-5.337
@@ -292,8 +297,8 @@ export const ATTIC_LIVING_3D_PROFILES: Record<AtticViewportVariant, AtticLiving3
   mobile: {
     colliders: {
       'pillow-pine': { pos3: [-0.614, -0.720, -6.92], size3: [0.46, 0.36, 0.46] },
-      'pillow-burgundy-left': { pos3: [-1.038, -0.685, -6.76], size3: [0.38, 0.46, 0.46] },
-      'pillow-burgundy-right': { pos3: [1.012, -0.755, -6.92], size3: [0.44, 0.36, 0.46] },
+      'pillow-burgundy-left': { pos3: [-1.038, -0.685, -6.76], size3: [0.40, 0.46, 0.46] },
+      'pillow-burgundy-right': { pos3: [1.012, -0.755, -6.90], size3: [0.48, 0.40, 0.48] },
       'wall-wreath': { pos3: [1.190, 0.095, -8.375], size3: [0.56, 0.78, 0.28] },
       'fairy-lights': { pos3: [0.0, 1.82, -5.80], size3: [2.15, 0.62, 1.40] },
       'desk-lamp': { pos3: [-1.42, -0.14, -4.76], size3: [0.48, 0.52, 0.52] },
@@ -327,12 +332,12 @@ export const ATTIC_LIVING_3D_PROFILES: Record<AtticViewportVariant, AtticLiving3
     },
     // Measured PLY: pillow_br x=[0.868..1.199], y=[-0.868..-0.644], z_front=-6.60, z_med=-6.96
     pillowBurgR: {
-      c: [1.022, -0.755, -6.88],
-      r: [0.198, 0.135, 0.32],
-      baseY: -0.878,
-      zBack: -7.28,
-      xMin: 0.825,
-      xMax: 1.235,
+      c: [1.020, -0.755, -6.88],
+      r: [0.216, 0.158, 0.34],
+      baseY: -0.892,
+      zBack: -7.30,
+      xMin: 0.815,
+      xMax: 1.245,
     },
     // Measured PLY: wall_next z=-8.573; wreath_ring x=[0.988..1.410], y=[-0.088..0.406], z_front=-8.278;
     // wreath_hole center (1.204, 0.172); wreath_bow x=[1.114..1.305], y=[-0.293..-0.090], z_med=-8.425
@@ -396,17 +401,16 @@ vec3 atticApplyPlushPillow(
 
   // Tight depth gate: ignore background cushion / headboard splats behind pillow front face
   float zFrontMask = smoothstep(zBack, zBack + 0.09, pos.z);
-  // Crisp interior-peaking envelope: drops cleanly to 0 INSIDE the pillow perimeter seam!
-  float coreMask = smoothstep(1.0, 0.18, r2);
-  coreMask = coreMask * coreMask;
+  // Plush full-face envelope: drops cleanly to 0 at perimeter seam while keeping cushion face lively!
+  float coreMask = pow(smoothstep(1.0, 0.10, r2), 1.25);
 
   // Color affinity gate prevents bleeding across touching pillows of contrasting fabric!
   float redness = rgb.r - max(rgb.g, rgb.b);
-  float isBurgundy = smoothstep(0.045, 0.115, redness) * smoothstep(0.24, 0.10, rgb.g);
+  float isBurgundy = smoothstep(0.040, 0.105, redness) * smoothstep(0.25, 0.10, rgb.g);
   float colorMask = mix(1.0 - isBurgundy, isBurgundy, mode);
 
   float hFrac = clamp((pos.y - baseY) / max(0.08, rad.y * 1.9), 0.0, 1.0);
-  float wRock = coreMask * zFrontMask * colorMask * smoothstep(0.04, 0.34, hFrac);
+  float wRock = coreMask * zFrontMask * colorMask * smoothstep(0.02, 0.28, hFrac);
   float wPlush = coreMask * zFrontMask * colorMask;
   if (wRock <= 0.001 && wPlush <= 0.001) return pos;
 
@@ -419,8 +423,8 @@ vec3 atticApplyPlushPillow(
 
   // Tactile pat squish -> plush rebound in the center face of the pillow
   float centerBelly = max(0.0, 1.0 - dot(rel.xy, rel.xy));
-  rot.y += plush * 0.015 * wPlush * (0.35 + 0.65 * hFrac);
-  rot.z += plush * 0.020 * wPlush * centerBelly;
+  rot.y += plush * 0.022 * wPlush * (0.35 + 0.65 * hFrac);
+  rot.z += plush * 0.028 * wPlush * centerBelly;
   return pivot + rot;
 }
 
@@ -554,25 +558,6 @@ Gsplat applyAtticLivingDeform(
 // -----------------------------------------------------------------------------
 // Whisper-Soft Procedural Acoustic Cues (Web Audio API, respects SOUND mute!)
 // -----------------------------------------------------------------------------
-let atticAudioCtx: AudioContext | null = null;
-
-function getAtticAudioCtx(): AudioContext | null {
-  if (typeof window === 'undefined') return null;
-  try {
-    const AudioCtx =
-      window.AudioContext ||
-      (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
-    if (!AudioCtx) return null;
-    if (!atticAudioCtx) atticAudioCtx = new AudioCtx();
-    if (atticAudioCtx.state === 'suspended') {
-      atticAudioCtx.resume().catch(() => {});
-    }
-    return atticAudioCtx;
-  } catch {
-    return null;
-  }
-}
-
 export type AtticSoundKind =
   | 'pillow'
   | 'pillow-secret'
@@ -589,7 +574,12 @@ export type AtticSoundKind =
 
 export function playAtticAcousticCue(kind: AtticSoundKind, enabled = true, pitchMul = 1.0): void {
   if (!enabled) return;
-  const ctx = getAtticAudioCtx();
+  if (kind === 'book') {
+    playCozyInteractionSfx('book-place', true, pitchMul);
+    return;
+  }
+  recordCozySfxDebug(`attic:${kind}`);
+  const ctx = getCozyAudioContext();
   if (!ctx) return;
   try {
     const now = ctx.currentTime;
@@ -674,9 +664,6 @@ export function playAtticAcousticCue(kind: AtticSoundKind, enabled = true, pitch
         playTone(hz, i * 0.16, 0.015, 0.72, 'sine');
         playTone(hz * 2.0, i * 0.16, 0.004, 0.35, 'triangle');
       });
-    } else if (kind === 'book') {
-      playSoftNoise(0.0, 0.16, 1850, 0.022);
-      playSoftNoise(0.08, 0.12, 1300, 0.014);
     } else if (kind === 'window') {
       playTone(1760.0, 0.0, 0.009, 0.48, 'sine');
       playTone(2349.3, 0.08, 0.007, 0.45, 'sine');
@@ -857,15 +844,15 @@ export function createAtticLivingController(variant: AtticViewportVariant): Atti
     soundEnabled: boolean
   ) => {
     if (id === 'pillow-pine') {
-      impulseSpring(0, 0.56, reducedMotion);
+      impulseSpring(0, 0.74, reducedMotion);
       if (!reducedMotion) plushTimers[0] = 0.001;
       playAtticAcousticCue('pillow-secret', soundEnabled);
     } else if (id === 'pillow-burgundy-left') {
-      impulseSpring(1, 0.52, reducedMotion);
+      impulseSpring(1, 0.78, reducedMotion);
       if (!reducedMotion) plushTimers[1] = 0.001;
       playAtticAcousticCue('pillow', soundEnabled, 0.96);
     } else {
-      impulseSpring(2, 0.52, reducedMotion);
+      impulseSpring(2, 0.92, reducedMotion);
       if (!reducedMotion) plushTimers[2] = 0.001;
       playAtticAcousticCue('pillow', soundEnabled, 1.06);
     }

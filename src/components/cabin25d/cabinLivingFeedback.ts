@@ -1,6 +1,11 @@
 import * as THREE from 'three';
 import { dyno, type GsplatModifier } from '@sparkjsdev/spark';
 import type { StockingId } from './cabinInteractiveData';
+import {
+  getCozyAudioContext,
+  isCozyInteractionSoundEnabled,
+  recordCozySfxDebug,
+} from '../../utils/cozyInteractionAudio';
 
 export type SceneVariant = 'desktop' | 'mobile';
 
@@ -743,30 +748,13 @@ const BEAR_SPARKLE_FRAG = /* glsl */ `
 // -----------------------------------------------------------------------------
 // Whisper-Soft Synthesized Acoustic Cues (Web Audio API, zero external assets)
 // -----------------------------------------------------------------------------
-let sharedAudioCtx: AudioContext | null = null;
-
-function getAudioCtx(): AudioContext | null {
-  if (typeof window === 'undefined') return null;
-  try {
-    const AudioCtx =
-      window.AudioContext ||
-      (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
-    if (!AudioCtx) return null;
-    if (!sharedAudioCtx) sharedAudioCtx = new AudioCtx();
-    if (sharedAudioCtx.state === 'suspended') {
-      sharedAudioCtx.resume().catch(() => {});
-    }
-    return sharedAudioCtx;
-  } catch {
-    return null;
-  }
-}
-
 export function playCozyAcousticCue(
   kind: 'stocking' | 'teddy' | 'tree' | 'star' | 'fireplace' | 'window' | 'candle' | 'cocoa' | 'lamp',
   pitchMul = 1.0
 ): void {
-  const ctx = getAudioCtx();
+  if (!isCozyInteractionSoundEnabled()) return;
+  recordCozySfxDebug(`cabin:${kind}`);
+  const ctx = getCozyAudioContext();
   if (!ctx) return;
   try {
     const now = ctx.currentTime;

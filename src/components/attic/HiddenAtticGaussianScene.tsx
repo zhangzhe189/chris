@@ -1206,6 +1206,12 @@ export function HiddenAtticGaussianScene({
           );
         } else if (hit === 'pillow-burgundy-left' || hit === 'pillow-burgundy-right') {
           livingCtrl.triggerPillow(hit, prefersReducedMotion, sfxOn);
+          if (pos) triggerSparklesAtPos(pos, 6);
+          showWhisperToast(
+            hit === 'pillow-burgundy-right'
+              ? '右侧丝绒抱枕 · 轻轻拍松了床尾靠枕'
+              : '酒红丝绒抱枕 · 轻轻拍松了床头靠枕'
+          );
         } else if (hit === 'wall-wreath') {
           livingCtrl.triggerWreath(prefersReducedMotion, sfxOn);
           if (pos) triggerSparklesAtPos(pos, 10);

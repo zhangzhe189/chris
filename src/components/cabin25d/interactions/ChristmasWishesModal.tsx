@@ -1,7 +1,8 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Check, Edit3, Sparkles, Star, Trash2, X } from 'lucide-react';
 import type { ChristmasWish } from '../../../types';
 import { WISH_TAGS } from '../../../utils/wishStorage';
+import { playCozyInteractionSfx } from '../../../utils/cozyInteractionAudio';
 
 interface ChristmasWishesModalProps {
   wishes: ChristmasWish[];
@@ -65,11 +66,16 @@ export function ChristmasWishesModal({
   const [editDraft, setEditDraft] = useState('');
   const [editTag, setEditTag] = useState<string>(WISH_TAGS[0]);
 
+  useEffect(() => {
+    playCozyInteractionSfx('wish-open');
+  }, []);
+
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     const cleaned = draft.trim();
     if (!cleaned) return;
     onAddWish(cleaned, selectedTag, sealColor);
+    playCozyInteractionSfx('wish-seal');
     setDraft('');
     setJustSealed(true);
     window.setTimeout(() => setJustSealed(false), 1800);

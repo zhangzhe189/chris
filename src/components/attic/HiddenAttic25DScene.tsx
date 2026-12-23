@@ -98,7 +98,11 @@ export function HiddenAttic25DScene({
       onTriggerHiddenLetter?.();
     } else if (id === 'pillow-burgundy-left' || id === 'pillow-burgundy-right') {
       playAtticAcousticCue('pillow', soundEnabled, id === 'pillow-burgundy-left' ? 0.96 : 1.06);
-      showToast('丝绒抱枕 · 轻轻拍松了床头的靠枕');
+      showToast(
+        id === 'pillow-burgundy-right'
+          ? '右侧丝绒抱枕 · 轻轻拍松了床尾靠枕'
+          : '酒红丝绒抱枕 · 轻轻拍松了床头靠枕'
+      );
     } else if (id === 'wall-wreath') {
       playAtticAcousticCue('wreath', soundEnabled);
       showToast('圣诞花环 · 松枝在暖风中轻晃');

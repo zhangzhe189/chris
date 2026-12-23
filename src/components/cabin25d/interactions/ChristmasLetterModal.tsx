@@ -1,6 +1,7 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { X } from 'lucide-react';
 import { CHRISTMAS_LETTER_CONTENT } from '../cabinInteractiveData';
+import { playCozyInteractionSfx } from '../../../utils/cozyInteractionAudio';
 
 interface ChristmasLetterModalProps {
   onClose: () => void;
@@ -15,11 +16,20 @@ interface ChristmasLetterModalProps {
 export function ChristmasLetterModal({ onClose }: ChristmasLetterModalProps) {
   const letter = CHRISTMAS_LETTER_CONTENT;
   const [unfolded, setUnfolded] = useState(false);
+  const unfoldSoundPlayedRef = useRef(false);
 
   useEffect(() => {
+    playCozyInteractionSfx('letter-unseal');
     const timer = window.setTimeout(() => setUnfolded(true), 420);
     return () => window.clearTimeout(timer);
   }, []);
+
+  useEffect(() => {
+    if (unfolded && !unfoldSoundPlayedRef.current) {
+      unfoldSoundPlayedRef.current = true;
+      playCozyInteractionSfx('letter-unfold');
+    }
+  }, [unfolded]);
 
   return (
     <div

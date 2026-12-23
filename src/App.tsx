@@ -26,6 +26,7 @@ import {
   saveStoredPhoto,
 } from './utils/photoStorage';
 import { useAudioEngine } from './hooks/useAudioEngine';
+import { setCozyInteractionSoundEnabled } from './utils/cozyInteractionAudio';
 import { OutdoorStaticScene } from './components/scene/outdoorStatic/OutdoorStaticScene';
 import { HudOverlay } from './components/HudOverlay';
 import { HandTracker } from './components/HandTracker';
@@ -864,7 +865,11 @@ export function App() {
     return null;
   }, [cabinInteraction]);
   const cabinInteractionLocked = isVintageCabin && cabinInteraction !== null;
-  const outdoorSoundEnabled = isPlaying && !autoplayBlocked;
+  const interactiveSoundEnabled = isPlaying;
+
+  useEffect(() => {
+    setCozyInteractionSoundEnabled(interactiveSoundEnabled);
+  }, [interactiveSoundEnabled]);
 
   return (
     <div
@@ -1026,7 +1031,7 @@ export function App() {
                 showHotspots={showAtticHotspots}
                 activeTarget={activeAtticTarget}
                 interactionLocked={atticInteractionLocked}
-                soundEnabled={outdoorSoundEnabled}
+                soundEnabled={interactiveSoundEnabled}
                 onTriggerCoreTarget={handleTriggerAtticTarget}
                 onTriggerHiddenLetter={() => setAtticInteraction({ kind: 'hidden-letter' })}
                 onLoadProgress={setAtticLoadState}
@@ -1040,7 +1045,7 @@ export function App() {
                 showHotspots={showAtticHotspots}
                 activeTarget={activeAtticTarget}
                 interactionLocked={atticInteractionLocked}
-                soundEnabled={outdoorSoundEnabled}
+                soundEnabled={interactiveSoundEnabled}
                 onTriggerCoreTarget={handleTriggerAtticTarget}
                 onTriggerHiddenLetter={() => setAtticInteraction({ kind: 'hidden-letter' })}
                 onLoadProgress={setAtticLoadState}
@@ -1096,7 +1101,7 @@ export function App() {
               onSelectPhoto={setFocusedPhotoId}
               onTriggerSkyBurst={queueSnowBurst}
               onEnterCabin={() => handleSelectAppearance('vintage-noel')}
-              soundEnabled={outdoorSoundEnabled}
+              soundEnabled={interactiveSoundEnabled}
               isLite={isLite}
             />
           ) : outdoorEngine === 'v3-gaussian' || outdoorEngine === 'v2-gaussian' ? (
@@ -1116,7 +1121,7 @@ export function App() {
               onFallbackTo25D={() =>
                 setOutdoorEngine(outdoorEngine === 'v2-gaussian' ? 'v2-2.5d' : 'v3-2.5d')
               }
-              soundEnabled={outdoorSoundEnabled}
+              soundEnabled={interactiveSoundEnabled}
               benchMode={outdoorBenchMode}
               onBenchModeChange={setOutdoorBenchMode}
               isLite={isLite}
@@ -1135,7 +1140,7 @@ export function App() {
               focusedPhotoId={focusedPhotoId}
               onSelectPhoto={setFocusedPhotoId}
               onTriggerSkyBurst={queueSnowBurst}
-              soundEnabled={outdoorSoundEnabled}
+              soundEnabled={interactiveSoundEnabled}
               benchMode={outdoorBenchMode}
               onBenchModeChange={setOutdoorBenchMode}
               isLite={isLite}

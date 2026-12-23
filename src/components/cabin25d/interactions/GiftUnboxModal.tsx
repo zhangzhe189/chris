@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { Gift, Sparkles, X } from 'lucide-react';
 import type { GalleryPhoto } from '../../../types';
 import { CABIN_GIFTS, type GiftId } from '../cabinInteractiveData';
+import { playCozyInteractionSfx } from '../../../utils/cozyInteractionAudio';
 
 const GIFT_IDS: GiftId[] = ['gift-1', 'gift-2', 'gift-3', 'gift-4'];
 
@@ -33,6 +34,7 @@ export function GiftUnboxModal({
 
   useEffect(() => {
     setStage('sealed');
+    playCozyInteractionSfx('gift-unbox');
     const t1 = window.setTimeout(() => setStage('lifting'), 140);
     const t2 = window.setTimeout(() => {
       setStage('revealed');

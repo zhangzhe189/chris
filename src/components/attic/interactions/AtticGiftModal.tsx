@@ -5,6 +5,7 @@ import {
   ATTIC_PRIVATE_GIFTS,
   type AtticGiftId,
 } from '../atticInteractiveData';
+import { playCozyInteractionSfx } from '../../../utils/cozyInteractionAudio';
 
 interface AtticGiftModalProps {
   giftId: AtticGiftId;
@@ -38,6 +39,7 @@ export function AtticGiftModal({
   );
 
   useEffect(() => {
+    playCozyInteractionSfx('gift-unbox');
     if (reducedMotion) {
       setStage('revealed');
       onMarkOpened(giftId);

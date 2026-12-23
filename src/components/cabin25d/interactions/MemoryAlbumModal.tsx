@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import type { ChangeEvent } from 'react';
 import { ChevronLeft, ChevronRight, Plus, RotateCcw, Trash2, X } from 'lucide-react';
 import type { GalleryPhoto } from '../../../types';
+import { playCozyInteractionSfx } from '../../../utils/cozyInteractionAudio';
 
 interface MemoryAlbumModalProps {
   photos: GalleryPhoto[];
@@ -40,6 +41,10 @@ export function MemoryAlbumModal({
   const activePhoto = activeIndex >= 0 ? photos[activeIndex] : null;
 
   useEffect(() => {
+    playCozyInteractionSfx('photo-open');
+  }, []);
+
+  useEffect(() => {
     if (activePhotoId && !photos.some((p) => p.id === activePhotoId)) {
       setActivePhotoId(null);
     }
@@ -47,6 +52,7 @@ export function MemoryAlbumModal({
 
   const stepPhoto = (dir: -1 | 1) => {
     if (photos.length === 0) return;
+    playCozyInteractionSfx('photo-flip', undefined, dir > 0 ? 1.04 : 0.96);
     const base = activeIndex >= 0 ? activeIndex : 0;
     const nextIdx = (base + dir + photos.length) % photos.length;
     setActivePhotoId(photos[nextIdx].id);

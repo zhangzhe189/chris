@@ -1,5 +1,7 @@
+import { useEffect } from 'react';
 import { X } from 'lucide-react';
 import { CABIN_STOCKINGS, type StockingId } from '../cabinInteractiveData';
+import { playCozyInteractionSfx } from '../../../utils/cozyInteractionAudio';
 
 const STOCKING_IDS: StockingId[] = ['stocking-1', 'stocking-2', 'stocking-3'];
 
@@ -19,6 +21,11 @@ export function StockingCardModal({
   onClose,
 }: StockingCardModalProps) {
   const stocking = CABIN_STOCKINGS[stockingId];
+
+  useEffect(() => {
+    const pitch = stockingId === 'stocking-1' ? 1.06 : stockingId === 'stocking-3' ? 0.94 : 1.0;
+    playCozyInteractionSfx('stocking-card', undefined, pitch);
+  }, [stockingId]);
 
   return (
     <div

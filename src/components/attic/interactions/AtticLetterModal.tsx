@@ -1,10 +1,11 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { X } from 'lucide-react';
 import {
   ATTIC_HIDDEN_PILLOW_LETTER,
   ATTIC_PRIVATE_LETTER,
   type AtticPrivateLetterConfig,
 } from '../atticInteractiveData';
+import { playCozyInteractionSfx } from '../../../utils/cozyInteractionAudio';
 
 interface AtticLetterModalProps {
   variant?: 'desk' | 'hidden-pillow';
@@ -31,12 +32,23 @@ export function AtticLetterModal({ variant = 'desk', onClose }: AtticLetterModal
     typeof window !== 'undefined' &&
     window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
   );
+  const unfoldPlayedRef = useRef(false);
 
   useEffect(() => {
-    if (unfolded) return;
+    playCozyInteractionSfx('letter-unseal', undefined, isHidden ? 1.08 : 1.0);
+  }, [isHidden]);
+
+  useEffect(() => {
+    if (unfolded) {
+      if (!unfoldPlayedRef.current) {
+        unfoldPlayedRef.current = true;
+        playCozyInteractionSfx('letter-unfold', undefined, isHidden ? 1.06 : 1.0);
+      }
+      return;
+    }
     const timer = window.setTimeout(() => setUnfolded(true), 460);
     return () => window.clearTimeout(timer);
-  }, [unfolded]);
+  }, [unfolded, isHidden]);
 
   return (
     <div

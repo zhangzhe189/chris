@@ -14,6 +14,7 @@ import { CabinLivingDetailsCanvas } from './CabinLivingDetailsCanvas';
 import { CabinTreeLightsCanvas } from './CabinTreeLightsCanvas';
 import { CabinWindowCanvas } from './CabinWindowCanvas';
 import { CABIN_INTERACTIVE_ANCHORS } from './cabinInteractiveData';
+import { playCozyInteractionSfx } from '../../utils/cozyInteractionAudio';
 import type { Cabin25DHotspotDef, Cabin25DHotspotId } from './types';
 import type { CabinLoadState } from './VintageCabinPostcardLoader';
 
@@ -280,6 +281,7 @@ export function VintageCabin25DScene({
     (spot: Cabin25DHotspotDef) => {
       if (spot.id === 'window') {
         if (onExitToOutdoor) {
+          playCozyInteractionSfx('window-exit');
           onExitToOutdoor();
           return;
         }

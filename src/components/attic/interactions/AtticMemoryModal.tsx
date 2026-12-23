@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { ChevronLeft, ChevronRight, Image as ImageIcon, X } from 'lucide-react';
 import { ATTIC_PHOTO_MEMORIES, type AtticFrameId } from '../atticInteractiveData';
+import { playCozyInteractionSfx } from '../../../utils/cozyInteractionAudio';
 
 interface AtticMemoryModalProps {
   initialFrameId: AtticFrameId;
@@ -24,6 +25,10 @@ export function AtticMemoryModal({ initialFrameId, onClose }: AtticMemoryModalPr
   const [activeIndex, setActiveIndex] = useState(initialIndex);
 
   useEffect(() => {
+    playCozyInteractionSfx('photo-open');
+  }, []);
+
+  useEffect(() => {
     const idx = ATTIC_PHOTO_MEMORIES.findIndex((item) => item.frameId === initialFrameId);
     if (idx >= 0) setActiveIndex(idx);
   }, [initialFrameId]);
@@ -33,6 +38,7 @@ export function AtticMemoryModal({ initialFrameId, onClose }: AtticMemoryModalPr
 
   const step = (dir: -1 | 1) => {
     if (total === 0) return;
+    playCozyInteractionSfx('photo-flip', undefined, dir > 0 ? 1.04 : 0.96);
     setActiveIndex((prev) => (prev + dir + total) % total);
   };
 
