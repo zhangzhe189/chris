@@ -1,26 +1,66 @@
 /**
- * Hidden Christmas Attic — Asset Registry & Render Engine Selection
+ * Hidden Christmas Attic — Dual-Variant Asset Registry & Render Engine Selection
  *
  * Rendering strategy:
- * - Default: Apple SHARP 3DGS (`gaussian` -> `@sparkjsdev/spark` + Three.js)
- * - Fallback: Photorealistic 2.5D (`2.5d`) when `?atticEngine=2.5d`, `?lite=1`, or WebGL/SPZ load fails.
- *
- * NOTE on Mobile 9:16 Master:
- * Currently only the final 16:9 Desktop master (`attic_desktop_master.jpg`) has been provided.
- * Mobile uses the exact unstretched 16:9 Gaussian / 2.5D scene with pan/orbit & curated viewpoint framing
- * until a dedicated 9:16 vertical attic master is provided.
+ * - Default: Independent Apple SHARP 3DGS (`gaussian` -> `@sparkjsdev/spark` + Three.js)
+ *   - Desktop (16:9): `attic_desktop_sharp.spz`
+ *   - Mobile  (9:16): `attic_mobile_sharp.spz`
+ * - Fallback: Independent Photorealistic 2.5D (`2.5d`) when `?atticEngine=2.5d`, `?lite=1`, or WebGL/SPZ fails.
  */
 
 export type AtticEngineMode = 'gaussian' | '2.5d';
+export type AtticViewportVariant = 'desktop' | 'mobile';
 
-export const ATTIC_ASSETS = {
-  gaussianSpz: './scenes/attic/gaussian/attic_desktop_sharp.spz',
-  gaussianMeta: './scenes/attic/gaussian/attic_desktop_meta.json',
-  base25dFull: './scenes/attic/attic_desktop_base.webp',
-  base25dLite: './scenes/attic/attic_desktop_lite.webp',
-  windowMask: './scenes/attic/attic_window_mask.png',
-  loadingPostcard: './scenes/attic/loading/attic_postcard_desktop.jpg',
-} as const;
+export interface AtticVariantAssets {
+  variant: AtticViewportVariant;
+  artAspect: number;
+  gaussianSpz: string;
+  gaussianMeta: string;
+  base25dFull: string;
+  base25dLite: string;
+  windowMask: string;
+  windowRect: [number, number, number, number];
+  loadingPostcard: string;
+}
+
+export const ATTIC_VARIANT_ASSETS: Record<AtticViewportVariant, AtticVariantAssets> = {
+  desktop: {
+    variant: 'desktop',
+    artAspect: 2000 / 1125,
+    gaussianSpz: './scenes/attic/gaussian/attic_desktop_sharp.spz',
+    gaussianMeta: './scenes/attic/gaussian/attic_desktop_meta.json',
+    base25dFull: './scenes/attic/attic_desktop_base.webp',
+    base25dLite: './scenes/attic/attic_desktop_lite.webp',
+    windowMask: './scenes/attic/attic_window_mask.png',
+    windowRect: [0.415, 0.195, 0.588, 0.482],
+    loadingPostcard: './scenes/attic/loading/attic_postcard_desktop.jpg',
+  },
+  mobile: {
+    variant: 'mobile',
+    artAspect: 1125 / 2000,
+    gaussianSpz: './scenes/attic/gaussian/attic_mobile_sharp.spz',
+    gaussianMeta: './scenes/attic/gaussian/attic_mobile_meta.json',
+    base25dFull: './scenes/attic/attic_mobile_base.webp',
+    base25dLite: './scenes/attic/attic_mobile_lite.webp',
+    windowMask: './scenes/attic/attic_window_mask_mobile.png',
+    windowRect: [0.386, 0.412, 0.615, 0.562],
+    loadingPostcard: './scenes/attic/loading/attic_postcard_mobile.jpg',
+  },
+};
+
+/** @deprecated Back-compat alias pointing to desktop asset paths */
+export const ATTIC_ASSETS = ATTIC_VARIANT_ASSETS.desktop;
+
+export function detectAtticVariant(): AtticViewportVariant {
+  if (typeof window === 'undefined') return 'desktop';
+  const w = window.innerWidth;
+  const h = Math.max(1, window.innerHeight);
+  return w < 768 || w / h < 0.88 ? 'mobile' : 'desktop';
+}
+
+export function getAtticAssets(variant: AtticViewportVariant): AtticVariantAssets {
+  return ATTIC_VARIANT_ASSETS[variant];
+}
 
 export function detectAtticEngineMode(isLite: boolean): AtticEngineMode {
   if (typeof window === 'undefined') return isLite ? '2.5d' : 'gaussian';
@@ -32,12 +72,15 @@ export function detectAtticEngineMode(isLite: boolean): AtticEngineMode {
   return 'gaussian';
 }
 
-let atticPostcardPreloaded = false;
+let preloadedAtticVariant: AtticViewportVariant | null = null;
 
+/** Quietly warms ONLY the viewport-matching attic loading preview card */
 export function preloadAtticPostcard(): void {
-  if (typeof window === 'undefined' || atticPostcardPreloaded) return;
-  atticPostcardPreloaded = true;
+  if (typeof window === 'undefined') return;
+  const variant = detectAtticVariant();
+  if (preloadedAtticVariant === variant) return;
+  preloadedAtticVariant = variant;
   const img = new Image();
   img.decoding = 'async';
-  img.src = ATTIC_ASSETS.loadingPostcard;
+  img.src = ATTIC_VARIANT_ASSETS[variant].loadingPostcard;
 }

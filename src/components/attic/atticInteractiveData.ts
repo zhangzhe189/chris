@@ -41,9 +41,11 @@ export interface AtticAnchorDef {
   labelZh: string;
   labelEn: string;
   hintZh: string;
-  /** Fallback normalized [u0, v0, u1, v1] matching the untouched 16:9 attic master */
+  /** Desktop 16:9 normalized [u0, v0, u1, v1] matching the untouched 16:9 attic master */
   uvRect: [number, number, number, number];
-  /** Default 3D position (overridden live by SHARP `attic_desktop_meta.json` when loaded) */
+  /** Mobile 9:16 normalized [u0, v0, u1, v1] (null when object is not physically in the 9:16 frame) */
+  mobileUvRect: [number, number, number, number] | null;
+  /** Default 3D position (overridden live by SHARP meta JSON when loaded) */
   fallbackPos3: [number, number, number];
   /** Default 3D proxy collider dimensions [w, h, d] in meters */
   fallbackSize3: [number, number, number];
@@ -128,6 +130,7 @@ export const ATTIC_CORE_ANCHORS: AtticAnchorDef[] = [
     labelEn: 'Private Letter',
     hintZh: '展读这封留给你的私人圣诞信',
     uvRect: [0.082, 0.585, 0.218, 0.715],
+    mobileUvRect: [0.025, 0.600, 0.195, 0.665],
     fallbackPos3: [-1.1858, -0.2859, -2.6952],
     fallbackSize3: [0.4607, 0.2477, 0.55],
     focusPreset: 'desk',
@@ -141,6 +144,7 @@ export const ATTIC_CORE_ANCHORS: AtticAnchorDef[] = [
     labelEn: 'Gift No. 01',
     hintZh: '开启储物柜上层的圣诞礼物',
     uvRect: [0.802, 0.492, 0.866, 0.578],
+    mobileUvRect: [0.862, 0.584, 0.916, 0.606],
     fallbackPos3: [1.5071, -0.0888, -3.5897],
     fallbackSize3: [0.2888, 0.2183, 0.4495],
     focusPreset: 'memories',
@@ -154,6 +158,7 @@ export const ATTIC_CORE_ANCHORS: AtticAnchorDef[] = [
     labelEn: 'Gift No. 02',
     hintZh: '开启储物柜前排的圣诞礼物',
     uvRect: [0.785, 0.558, 0.840, 0.630],
+    mobileUvRect: [0.840, 0.598, 0.908, 0.630],
     fallbackPos3: [1.3516, -0.2287, -3.4408],
     fallbackSize3: [0.2379, 0.1752, 0.3903],
     focusPreset: 'memories',
@@ -167,6 +172,7 @@ export const ATTIC_CORE_ANCHORS: AtticAnchorDef[] = [
     labelEn: 'Gift No. 03',
     hintZh: '开启储物柜前地面的圣诞礼物',
     uvRect: [0.722, 0.854, 0.794, 0.966],
+    mobileUvRect: null,
     fallbackPos3: [1.0236, -0.915, -3.1562],
     fallbackSize3: [0.2857, 0.2499, 0.3751],
     focusPreset: 'memories',
@@ -180,6 +186,7 @@ export const ATTIC_CORE_ANCHORS: AtticAnchorDef[] = [
     labelEn: 'Portrait Frame',
     hintZh: '翻看珍藏的私人照片回忆',
     uvRect: [0.838, 0.540, 0.888, 0.646],
+    mobileUvRect: [0.906, 0.582, 0.968, 0.634],
     fallbackPos3: [1.4918, -0.215, -3.2695],
     fallbackSize3: [0.2055, 0.245, 0.5208],
     focusPreset: 'memories',
@@ -193,6 +200,7 @@ export const ATTIC_CORE_ANCHORS: AtticAnchorDef[] = [
     labelEn: 'Keepsake Frame',
     hintZh: '细赏珍藏的冬日照片与故事',
     uvRect: [0.902, 0.484, 0.966, 0.642],
+    mobileUvRect: [0.960, 0.554, 0.998, 0.625],
     fallbackPos3: [1.6224, -0.1325, -2.9739],
     fallbackSize3: [0.2392, 0.3322, 0.5316],
     focusPreset: 'memories',

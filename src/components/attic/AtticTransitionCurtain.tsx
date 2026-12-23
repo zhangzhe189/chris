@@ -1,6 +1,10 @@
 import { useEffect, useRef, useState } from 'react';
 import { RotateCcw } from 'lucide-react';
-import { ATTIC_ASSETS } from './atticAssets';
+import {
+  detectAtticVariant,
+  getAtticAssets,
+  type AtticViewportVariant,
+} from './atticAssets';
 import type { CabinLoadState } from '../cabin25d/VintageCabinPostcardLoader';
 
 export const INITIAL_ATTIC_LOAD_STATE: CabinLoadState = {
@@ -18,15 +22,16 @@ interface AtticTransitionCurtainProps {
 type CurtainPhase = 'loading' | 'developing' | 'done' | 'error';
 
 /**
- * Hidden Christmas Attic — Intimate Warm Developing Transition Curtain
- * Displays the untouched warm walnut attic frame while SPZ streams and GPU initializes,
- * then smoothly dissolves into the live 3D Gaussian attic underneath.
+ * Hidden Christmas Attic — Dual-Variant Intimate Developing Transition Curtain
+ * Shows the matching 16:9 desktop or 9:16 mobile attic preview card while SPZ streams,
+ * then dissolves smoothly into the live 3D Gaussian attic underneath.
  */
 export function AtticTransitionCurtain({
   loadState,
   onRetry,
   onRevealComplete,
 }: AtticTransitionCurtainProps) {
+  const [variant, setVariant] = useState<AtticViewportVariant>(() => detectAtticVariant());
   const [imageReady, setImageReady] = useState(false);
   const [phase, setPhase] = useState<CurtainPhase>('loading');
   const [reducedMotion, setReducedMotion] = useState(false);
@@ -34,6 +39,18 @@ export function AtticTransitionCurtain({
   const mountedAtRef = useRef<number>(typeof performance !== 'undefined' ? performance.now() : 0);
   const onRevealCompleteRef = useRef(onRevealComplete);
   onRevealCompleteRef.current = onRevealComplete;
+
+  useEffect(() => {
+    const onResize = () => {
+      const next = detectAtticVariant();
+      setVariant((prev) => {
+        if (prev !== next) setImageReady(false);
+        return next;
+      });
+    };
+    window.addEventListener('resize', onResize, { passive: true });
+    return () => window.removeEventListener('resize', onResize);
+  }, []);
 
   useEffect(() => {
     if (typeof window === 'undefined' || !window.matchMedia) return;
@@ -48,7 +65,7 @@ export function AtticTransitionCurtain({
     if (imageReady) return;
     const guard = window.setTimeout(() => setImageReady(true), 400);
     return () => window.clearTimeout(guard);
-  }, [imageReady]);
+  }, [imageReady, variant]);
 
   useEffect(() => {
     if (loadState.status === 'loading') {
@@ -88,6 +105,7 @@ export function AtticTransitionCurtain({
   const isDeveloping = phase === 'developing';
   const isError = phase === 'error';
   const pct = Math.max(0, Math.min(100, Math.round(loadState.progress * 100)));
+  const postcardSrc = getAtticAssets(variant).loadingPostcard;
 
   const transitionCss = reducedMotion
     ? 'opacity 320ms ease-out'
@@ -99,6 +117,7 @@ export function AtticTransitionCurtain({
       aria-live="polite"
       aria-label="正在进入秘密阁楼"
       data-attic-loader="true"
+      data-attic-loader-variant={variant}
       data-attic-loader-phase={phase}
       data-attic-loader-progress={pct}
       className={`fixed inset-0 z-50 flex flex-col items-center justify-center px-4 sm:px-8 select-none overflow-hidden ${
@@ -113,7 +132,9 @@ export function AtticTransitionCurtain({
       }}
     >
       <div
-        className="relative w-full max-w-[680px] rounded-[12px] overflow-hidden border shadow-[0_28px_88px_rgba(0,0,0,0.82)]"
+        className={`relative rounded-[12px] overflow-hidden border shadow-[0_28px_88px_rgba(0,0,0,0.82)] ${
+          variant === 'mobile' ? 'w-full max-w-[330px] max-h-[68dvh]' : 'w-full max-w-[680px]'
+        }`}
         style={{
           borderColor: 'rgba(216, 183, 123, 0.28)',
           opacity: isDeveloping ? 0 : imageReady ? 1 : 0.04,
@@ -124,14 +145,17 @@ export function AtticTransitionCurtain({
         }}
       >
         <img
-          src={ATTIC_ASSETS.loadingPostcard}
+          key={postcardSrc}
+          src={postcardSrc}
           alt="秘密圣诞阁楼预览"
           fetchPriority="high"
           decoding="sync"
           draggable={false}
           onLoad={() => setImageReady(true)}
           onError={() => setImageReady(true)}
-          className="block w-full aspect-video object-cover"
+          className={`block w-full object-cover ${
+            variant === 'mobile' ? 'aspect-[9/16] max-h-[68dvh]' : 'aspect-video'
+          }`}
           style={{
             filter: isError ? 'brightness(0.45) sepia(0.2)' : 'brightness(0.84) contrast(1.02)',
           }}
@@ -140,7 +164,7 @@ export function AtticTransitionCurtain({
           className="absolute inset-0 pointer-events-none"
           style={{
             background:
-              'linear-gradient(to top, rgba(14,8,5,0.72) 0%, rgba(14,8,5,0.12) 45%, rgba(14,8,5,0.34) 100%)',
+              'linear-gradient(to top, rgba(14,8,5,0.74) 0%, rgba(14,8,5,0.12) 45%, rgba(14,8,5,0.34) 100%)',
           }}
         />
         <div className="absolute inset-x-0 bottom-0 px-5 sm:px-7 pb-4 sm:pb-5 flex items-end justify-between gap-4">
@@ -148,7 +172,7 @@ export function AtticTransitionCurtain({
             <div className="font-cinzel text-[9px] tracking-[0.28em] uppercase text-[#D8B77B]/85">
               Secret Attic · Upstairs
             </div>
-            <div className="font-editorial italic text-[22px] sm:text-[26px] leading-tight text-[#F4EBDC]">
+            <div className="font-editorial italic text-[21px] sm:text-[26px] leading-tight text-[#F4EBDC]">
               Hidden Christmas Attic
             </div>
           </div>

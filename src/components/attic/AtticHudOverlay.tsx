@@ -54,9 +54,9 @@ export function AtticHudOverlay({
       }}
     >
       {/* Top Editorial Header */}
-      <header className="flex items-start justify-between gap-4">
+      <header className="flex items-start justify-between gap-3">
         <div
-          className="select-none max-w-[260px] sm:max-w-[340px]"
+          className="select-none min-w-0 max-w-[215px] sm:max-w-[340px]"
           style={{ textShadow: '0 2px 14px rgba(10, 5, 3, 0.82)' }}
         >
           <div className="flex items-center gap-2.5">
@@ -68,10 +68,10 @@ export function AtticHudOverlay({
               Upstairs
             </span>
           </div>
-          <h1 className="mt-1 font-editorial italic text-[28px] sm:text-[36px] leading-[1.04] font-normal text-[#F4EBDC]">
+          <h1 className="mt-1 font-editorial italic text-[26px] sm:text-[36px] leading-[1.04] font-normal text-[#F4EBDC]">
             Hidden Attic
           </h1>
-          <p className="mt-1.5 text-[11px] sm:text-[12px] tracking-[0.12em] text-[#F4EBDC]/72">
+          <p className="mt-1.5 text-[10.5px] sm:text-[12px] tracking-[0.1em] sm:tracking-[0.12em] text-[#F4EBDC]/72">
             一封私信、几份礼物，与留给你的冬夜回忆
           </p>
         </div>
@@ -79,14 +79,14 @@ export function AtticHudOverlay({
         {/* Top-Right Controls: Return Downstairs + Sound */}
         <nav
           aria-label="阁楼顶部导航"
-          className="pointer-events-auto flex flex-col sm:flex-row items-end sm:items-center gap-2 sm:gap-5 pt-0.5"
+          className="pointer-events-auto shrink-0 flex flex-col sm:flex-row items-end sm:items-center gap-2 sm:gap-5 pt-0.5"
           style={{ textShadow: '0 1px 10px rgba(8, 4, 2, 0.85)' }}
         >
           <button
             type="button"
             onClick={onReturnDownstairs}
             data-attic-return="true"
-            className="inline-flex items-center gap-1.5 min-h-[36px] sm:min-h-[32px] px-3 py-1.5 rounded-[2px] border backdrop-blur-md text-[11px] tracking-[0.14em] text-[#F4EBDC] hover:bg-white/[0.08] transition-colors cursor-pointer"
+            className="inline-flex items-center gap-1.5 shrink-0 whitespace-nowrap min-h-[36px] sm:min-h-[32px] px-3 py-1.5 rounded-[2px] border backdrop-blur-md text-[11px] tracking-[0.12em] sm:tracking-[0.14em] text-[#F4EBDC] hover:bg-white/[0.08] transition-colors cursor-pointer"
             style={{
               background: 'rgba(24, 14, 9, 0.66)',
               borderColor: 'rgba(216, 183, 123, 0.36)',

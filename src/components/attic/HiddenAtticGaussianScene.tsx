@@ -2,7 +2,11 @@ import { useEffect, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { SparkRenderer, SplatFileType, SplatMesh } from '@sparkjsdev/spark';
 import type { CabinLoadState } from '../cabin25d/VintageCabinPostcardLoader';
-import { ATTIC_ASSETS } from './atticAssets';
+import {
+  detectAtticVariant,
+  getAtticAssets,
+  type AtticViewportVariant,
+} from './atticAssets';
 import {
   ATTIC_CORE_ANCHORS,
   getAtticAnchorById,
@@ -87,7 +91,7 @@ interface AtticBulbMeta {
 interface AtticGaussianMeta {
   edition: string;
   model: string;
-  variant: 'desktop';
+  variant: AtticViewportVariant;
   inputSize: [number, number];
   focalLengthPx: number;
   fovYDeg: number;
@@ -116,7 +120,7 @@ interface AtticGaussianMeta {
   fairyBulbs3D?: AtticBulbMeta[];
 }
 
-const DEFAULT_ATTIC_META: AtticGaussianMeta = {
+const DEFAULT_ATTIC_META_DESKTOP: AtticGaussianMeta = {
   edition: 'hidden-attic-v1',
   model: 'apple/ml-sharp (sharp_2572gikvuh.pt)',
   variant: 'desktop',
@@ -125,7 +129,7 @@ const DEFAULT_ATTIC_META: AtticGaussianMeta = {
   fovYDeg: 38.94,
   numGaussians: 1020000,
   spzSizeMB: 13.43,
-  assetPath: ATTIC_ASSETS.gaussianSpz,
+  assetPath: getAtticAssets('desktop').gaussianSpz,
   zQuantilesMeters: {
     p02: 2.027,
     p10: 2.42,
@@ -134,6 +138,27 @@ const DEFAULT_ATTIC_META: AtticGaussianMeta = {
     p75: 4.149,
     p90: 5.432,
     p98: 8.141,
+  },
+};
+
+const DEFAULT_ATTIC_META_MOBILE: AtticGaussianMeta = {
+  edition: 'hidden-attic-v1',
+  model: 'apple/ml-sharp (sharp_2572gikvuh.pt)',
+  variant: 'mobile',
+  inputSize: [1125, 2000],
+  focalLengthPx: 1591.085,
+  fovYDeg: 64.299,
+  numGaussians: 880000,
+  spzSizeMB: 11.69,
+  assetPath: getAtticAssets('mobile').gaussianSpz,
+  zQuantilesMeters: {
+    p02: 2.395,
+    p10: 2.997,
+    p25: 3.541,
+    p50: 4.578,
+    p75: 6.069,
+    p90: 8.172,
+    p98: 8.755,
   },
 };
 
@@ -456,18 +481,22 @@ export function HiddenAtticGaussianScene({
     const scene = new THREE.Scene();
     scene.background = new THREE.Color(0x120a07);
 
-    let sceneMeta: AtticGaussianMeta = DEFAULT_ATTIC_META;
-    let artAspect = 2000 / 1125;
-    let sceneDepthZ0 = DEFAULT_ATTIC_META.zQuantilesMeters.p50;
+    const activeVariant: AtticViewportVariant = detectAtticVariant();
+    const variantAssets = getAtticAssets(activeVariant);
+    const defaultMeta =
+      activeVariant === 'mobile' ? DEFAULT_ATTIC_META_MOBILE : DEFAULT_ATTIC_META_DESKTOP;
 
-    const isPortraitNow = () => {
-      const w = Math.max(1, container.clientWidth || window.innerWidth);
-      const h = Math.max(1, container.clientHeight || window.innerHeight);
-      return w / h < 0.88;
-    };
+    let sceneMeta: AtticGaussianMeta = defaultMeta;
+    let artAspect = variantAssets.artAspect;
+    let sceneDepthZ0 = defaultMeta.zQuantilesMeters.p50;
 
     const camera = new THREE.PerspectiveCamera(
-      computeCoverFovDeg(sceneMeta.fovYDeg, initW / initH, isPortraitNow() ? 1.0 : 1.032, artAspect),
+      computeCoverFovDeg(
+        sceneMeta.fovYDeg,
+        initW / initH,
+        activeVariant === 'mobile' ? 1.0 : 1.032,
+        artAspect
+      ),
       initW / initH,
       0.08,
       80
@@ -511,7 +540,12 @@ export function HiddenAtticGaussianScene({
     const raycastTargets: THREE.Object3D[] = [];
     const occluderMeshes: THREE.Mesh[] = [];
 
-    for (const anchor of ATTIC_CORE_ANCHORS) {
+    // Only activate core anchors physically present in the active composition (e.g., no phantom floor gift on 9:16)
+    const activeCoreAnchors = ATTIC_CORE_ANCHORS.filter((a) =>
+      activeVariant === 'mobile' ? a.mobileUvRect !== null : true
+    );
+
+    for (const anchor of activeCoreAnchors) {
       const box = new THREE.Mesh(track(new THREE.BoxGeometry(1, 1, 1)), proxyMat);
       box.position.set(...anchor.fallbackPos3);
       box.scale.set(...anchor.fallbackSize3);
@@ -606,7 +640,9 @@ export function HiddenAtticGaussianScene({
 
     // Camera Rig State: Smooth preset + bounded user exploration + save/restore focus pose
     const getPresetPose = (preset: AtticViewPreset): AtticCameraPresetPose =>
-      (isPortraitNow() ? ATTIC_CAMERA_PRESETS_MOBILE : ATTIC_CAMERA_PRESETS_DESKTOP)[preset];
+      (activeVariant === 'mobile' ? ATTIC_CAMERA_PRESETS_MOBILE : ATTIC_CAMERA_PRESETS_DESKTOP)[
+        preset
+      ];
 
     const presetTarget: AtticCameraPresetPose = { ...getPresetPose(viewPresetRef.current) };
     const presetCur: AtticCameraPresetPose = { ...presetTarget };
@@ -640,7 +676,7 @@ export function HiddenAtticGaussianScene({
             free: { ...freeTarget },
           };
         }
-        const focusPose = getAtticFocusPoseForTarget(targetId, isPortraitNow());
+        const focusPose = getAtticFocusPoseForTarget(targetId, activeVariant);
         Object.assign(presetTarget, focusPose);
         freeTarget.yaw = 0;
         freeTarget.pitch = 0;
@@ -689,22 +725,25 @@ export function HiddenAtticGaussianScene({
       try {
         reportLoad('loading', 0.08, '正在读取阁楼空间标定信息', true);
         const [meta, winMaskTex] = await Promise.all([
-          fetch(ATTIC_ASSETS.gaussianMeta, { signal: loadAbort.signal })
-            .then((r) => (r.ok ? r.json() : DEFAULT_ATTIC_META))
-            .catch(() => DEFAULT_ATTIC_META) as Promise<AtticGaussianMeta>,
-          loadTex(ATTIC_ASSETS.windowMask).catch(() => null),
+          fetch(variantAssets.gaussianMeta, { signal: loadAbort.signal })
+            .then((r) => (r.ok ? r.json() : defaultMeta))
+            .catch(() => defaultMeta) as Promise<AtticGaussianMeta>,
+          loadTex(variantAssets.windowMask).catch(() => null),
         ]);
         if (disposed) return;
 
         sceneMeta = meta;
-        const [wPx, hPx] = meta.inputSize || DEFAULT_ATTIC_META.inputSize;
-        const fPx = meta.focalLengthPx || DEFAULT_ATTIC_META.focalLengthPx;
+        const [wPx, hPx] = meta.inputSize || defaultMeta.inputSize;
+        const fPx = meta.focalLengthPx || defaultMeta.focalLengthPx;
         artAspect = wPx / Math.max(1, hPx);
-        sceneDepthZ0 = Math.max(2.0, Math.min(6.0, meta.zQuantilesMeters?.p50 || 3.429));
+        sceneDepthZ0 = Math.max(
+          2.0,
+          Math.min(7.5, meta.zQuantilesMeters?.p50 || defaultMeta.zQuantilesMeters.p50)
+        );
 
         // Update 3D proxy colliders from exact Apple SHARP metric measurements
         if (meta.interactiveAnchors3D) {
-          for (const anchor of ATTIC_CORE_ANCHORS) {
+          for (const anchor of activeCoreAnchors) {
             const m = meta.interactiveAnchors3D[anchor.id];
             if (!m) continue;
             activePosMap.set(anchor.id, m.pos3);
@@ -712,17 +751,17 @@ export function HiddenAtticGaussianScene({
             if (box) {
               box.position.set(...m.pos3);
               box.scale.set(
-                Math.max(m.size3[0], 0.22),
-                Math.max(m.size3[1], 0.18),
-                Math.max(m.size3[2], 0.22)
+                Math.max(m.size3[0], activeVariant === 'mobile' ? 0.28 : 0.22),
+                Math.max(m.size3[1], activeVariant === 'mobile' ? 0.24 : 0.18),
+                Math.max(m.size3[2], 0.24)
               );
             }
             const aura = hoverAuraMap.get(anchor.id);
             if (aura) {
               aura.mesh.position.set(m.pos3[0], m.pos3[1], m.pos3[2] + 0.12);
               aura.mesh.scale.set(
-                Math.max(m.size3[0] * 1.75, 0.34),
-                Math.max(m.size3[1] * 1.75, 0.34),
+                Math.max(m.size3[0] * 1.75, 0.36),
+                Math.max(m.size3[1] * 1.75, 0.36),
                 1
               );
             }
@@ -734,10 +773,15 @@ export function HiddenAtticGaussianScene({
           for (const occKey of ['occ-desk-chair', 'occ-bed-bench', 'occ-credenza-front']) {
             const o = meta.structuralRegions3D[occKey];
             if (!o) continue;
-            // Slightly inset depth so items sitting ON top of the credenza remain cleanly pickable
             const occBox = new THREE.Mesh(track(new THREE.BoxGeometry(1, 1, 1)), proxyMat);
-            occBox.position.set(o.pos3[0], o.pos3[1], o.pos3[2] + 0.04);
-            occBox.scale.set(o.size3[0] * 0.92, o.size3[1] * 0.92, Math.min(o.size3[2], 0.36));
+            // Keep desk chair occluder cleanly below/right of the tabletop handwritten letter
+            if (occKey === 'occ-desk-chair') {
+              occBox.position.set(o.pos3[0] + o.size3[0] * 0.14, o.pos3[1] - o.size3[1] * 0.12, o.pos3[2] + 0.04);
+              occBox.scale.set(o.size3[0] * 0.72, o.size3[1] * 0.74, Math.min(o.size3[2], 0.32));
+            } else {
+              occBox.position.set(o.pos3[0], o.pos3[1], o.pos3[2] + 0.04);
+              occBox.scale.set(o.size3[0] * 0.90, o.size3[1] * 0.88, Math.min(o.size3[2], 0.34));
+            }
             occBox.userData = { occluder: true, occluderId: occKey };
             scene.add(occBox);
             occluderMeshes.push(occBox);
@@ -745,9 +789,11 @@ export function HiddenAtticGaussianScene({
           }
         }
 
-        // Stream Apple SHARP SPZ asset with real byte progress
-        const assetUrl = meta.assetPath || ATTIC_ASSETS.gaussianSpz;
-        const fallbackBytes = Math.round((meta.spzSizeMB ?? 13.43) * 1024 * 1024);
+        // Stream Apple SHARP SPZ asset with real byte progress (desktop 16:9 OR mobile 9:16 only!)
+        const assetUrl = meta.assetPath || variantAssets.gaussianSpz;
+        const fallbackBytes = Math.round(
+          (meta.spzSizeMB ?? defaultMeta.spzSizeMB ?? 12.5) * 1024 * 1024
+        );
         const spzBytes = await fetchBinaryWithProgress(
           assetUrl,
           loadAbort.signal,
@@ -955,11 +1001,11 @@ export function HiddenAtticGaussianScene({
       }
       if (best) return best.id;
 
-      // Mobile touch 44px+ ergonomics: if touch finger lands within 24px of a visible, unoccluded anchor center
+      // Mobile touch 44px+ ergonomics: if touch finger lands within 30px of a visible, unoccluded anchor center
       if (isTouch) {
         let nearestId: AtticCoreTargetId | null = null;
-        let nearestDistPx = 28;
-        for (const anchor of ATTIC_CORE_ANCHORS) {
+        let nearestDistPx = 30;
+        for (const anchor of activeCoreAnchors) {
           const p = activePosMap.get(anchor.id);
           if (!p) continue;
           projVec.set(p[0], p[1], p[2]).project(camera);
@@ -989,7 +1035,7 @@ export function HiddenAtticGaussianScene({
     let lastY = 0;
 
     const getLimits = () =>
-      isPortraitNow() ? ATTIC_SAFE_CAMERA_LIMITS.mobile : ATTIC_SAFE_CAMERA_LIMITS.desktop;
+      activeVariant === 'mobile' ? ATTIC_SAFE_CAMERA_LIMITS.mobile : ATTIC_SAFE_CAMERA_LIMITS.desktop;
 
     const onPointerDown = (e: PointerEvent) => {
       if (interactionLockedRef.current || e.pointerType === 'touch') return;
@@ -1227,6 +1273,7 @@ export function HiddenAtticGaussianScene({
     const debugHandle = {
       getStats: () => ({
         engine: 'gaussian',
+        variant: activeVariant,
         loaded: isLoaded,
         fps: Math.round(currentFps * 10) / 10,
         loadMs: (window as unknown as { __atticLoadMs?: number }).__atticLoadMs ?? null,
@@ -1234,7 +1281,7 @@ export function HiddenAtticGaussianScene({
         spzSizeMB: sceneMeta.spzSizeMB ?? null,
         cameraPos: camera.position.toArray().map((n) => +n.toFixed(3)),
         cameraFov: +camera.fov.toFixed(2),
-        isPortrait: isPortraitNow(),
+        isPortrait: activeVariant === 'mobile',
         hoveredTarget: hoveredCur,
         activeTarget: activeTargetRef.current,
         locked: interactionLockedRef.current,
@@ -1252,7 +1299,7 @@ export function HiddenAtticGaussianScene({
       getAnchorScreenPositions: () => {
         const rect = renderer.domElement.getBoundingClientRect();
         const out: Record<string, { x: number; y: number; visible: boolean }> = {};
-        for (const anchor of ATTIC_CORE_ANCHORS) {
+        for (const anchor of activeCoreAnchors) {
           const p = activePosMap.get(anchor.id);
           if (!p) continue;
           projVec.set(p[0], p[1], p[2]).project(camera);
@@ -1361,7 +1408,7 @@ export function HiddenAtticGaussianScene({
       }
 
       // Subtle warm hover aura updates
-      for (const anchor of ATTIC_CORE_ANCHORS) {
+      for (const anchor of activeCoreAnchors) {
         const aura = hoverAuraMap.get(anchor.id);
         if (!aura) continue;
         const active =
@@ -1402,16 +1449,26 @@ export function HiddenAtticGaussianScene({
       if (isLoaded && showHotspotsRef.current && now - lastPinUpdateAt > 65) {
         lastPinUpdateAt = now;
         const rect = renderer.domElement.getBoundingClientRect();
+        const padX = Math.min(62, rect.width * 0.16);
+        const padY = 54;
         const nextPins: ProjectedPin[] = [];
-        for (const anchor of ATTIC_CORE_ANCHORS) {
+        for (const anchor of activeCoreAnchors) {
           const p = activePosMap.get(anchor.id);
           if (!p) continue;
           projVec.set(p[0], p[1], p[2]).project(camera);
-          const visible = projVec.z >= -1 && projVec.z <= 1 && Math.abs(projVec.x) <= 0.98 && Math.abs(projVec.y) <= 0.96;
+          const rawX = (projVec.x * 0.5 + 0.5) * rect.width;
+          const rawY = (-projVec.y * 0.5 + 0.5) * rect.height;
+          const visible =
+            projVec.z >= -1 &&
+            projVec.z <= 1 &&
+            rawX >= -26 &&
+            rawX <= rect.width + 26 &&
+            rawY >= padY &&
+            rawY <= rect.height - padY;
           nextPins.push({
             id: anchor.id,
-            x: (projVec.x * 0.5 + 0.5) * rect.width,
-            y: (-projVec.y * 0.5 + 0.5) * rect.height,
+            x: Math.max(padX, Math.min(rect.width - padX, rawX)),
+            y: Math.max(padY, Math.min(rect.height - padY, rawY)),
             visible,
           });
         }
@@ -1466,6 +1523,7 @@ export function HiddenAtticGaussianScene({
     <div
       ref={containerRef}
       data-attic-scene="gaussian"
+      data-attic-variant={detectAtticVariant()}
       data-attic-ready={isReady}
       className="relative w-full h-full overflow-hidden select-none"
       style={{

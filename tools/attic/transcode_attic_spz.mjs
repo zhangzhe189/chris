@@ -7,19 +7,17 @@ const WORK =
 const OUT_DIR =
   'd:\\Users\\zhangzhe\\vsproj\\personal\\chrismastree\\chris\\public\\scenes\\attic\\gaussian';
 
-async function main() {
-  fs.mkdirSync(OUT_DIR, { recursive: true });
-
-  const optPly = path.join(WORK, 'attic_desktop_sharp_opt.ply');
-  const rawPly = path.join(WORK, 'attic_desktop_sharp.ply');
+async function transcodeVariant(variant) {
+  const optPly = path.join(WORK, `attic_${variant}_sharp_opt.ply`);
+  const rawPly = path.join(WORK, `attic_${variant}_sharp.ply`);
   const inPly = fs.existsSync(optPly) ? optPly : rawPly;
-  const inMeta = path.join(WORK, 'attic_desktop_meta.json');
-  const outSpz = path.join(OUT_DIR, 'attic_desktop_sharp.spz');
-  const outMeta = path.join(OUT_DIR, 'attic_desktop_meta.json');
+  const inMeta = path.join(WORK, `attic_${variant}_meta.json`);
+  const outSpz = path.join(OUT_DIR, `attic_${variant}_sharp.spz`);
+  const outMeta = path.join(OUT_DIR, `attic_${variant}_meta.json`);
 
   const plyBytes = new Uint8Array(fs.readFileSync(inPly));
   console.log(
-    `[SPZ-ATTIC] Loaded ${path.basename(inPly)}: ${(plyBytes.byteLength / 1048576).toFixed(2)} MB`
+    `[SPZ-ATTIC:${variant}] Loaded ${path.basename(inPly)}: ${(plyBytes.byteLength / 1048576).toFixed(2)} MB`
   );
 
   const t0 = performance.now();
@@ -33,14 +31,26 @@ async function main() {
   fs.writeFileSync(outSpz, Buffer.from(res.fileBytes));
 
   const spzMB = +(res.fileBytes.byteLength / 1048576).toFixed(2);
-  console.log(`[SPZ-ATTIC] Transcoded in ${ms} ms -> ${path.basename(outSpz)} (${spzMB} MB)`);
+  console.log(`[SPZ-ATTIC:${variant}] Transcoded in ${ms} ms -> ${path.basename(outSpz)} (${spzMB} MB)`);
 
   const meta = JSON.parse(fs.readFileSync(inMeta, 'utf8'));
   meta.spzSizeMB = spzMB;
   meta.transcodeSpzMs = ms;
-  meta.assetPath = './scenes/attic/gaussian/attic_desktop_sharp.spz';
+  meta.assetPath = `./scenes/attic/gaussian/attic_${variant}_sharp.spz`;
   fs.writeFileSync(outMeta, JSON.stringify(meta, null, 2));
-  console.log(`[SPZ-ATTIC] Wrote ${path.basename(outMeta)}`);
+  console.log(`[SPZ-ATTIC:${variant}] Wrote ${path.basename(outMeta)}`);
+}
+
+async function main() {
+  fs.mkdirSync(OUT_DIR, { recursive: true });
+  const target = (process.argv[2] || 'all').toLowerCase();
+  if (target === 'all' || target === 'desktop') {
+    await transcodeVariant('desktop');
+  }
+  if (target === 'all' || target === 'mobile') {
+    await transcodeVariant('mobile');
+  }
+  console.log('[SPZ-ATTIC] Done!');
 }
 
 main().catch((err) => {

@@ -1,6 +1,10 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { CabinLoadState } from '../cabin25d/VintageCabinPostcardLoader';
-import { ATTIC_ASSETS } from './atticAssets';
+import {
+  detectAtticVariant,
+  getAtticAssets,
+  type AtticViewportVariant,
+} from './atticAssets';
 import {
   ATTIC_CORE_ANCHORS,
   getAtticAnchorById,
@@ -21,16 +25,14 @@ interface HiddenAttic25DSceneProps {
 
 const PRESET_PAN_X: Record<AtticViewPreset, number> = {
   overview: 0,
-  desk: -0.92,
+  desk: -0.85,
   bed: 0,
-  memories: 0.94,
+  memories: 0.85,
 };
 
 /**
- * Hidden Christmas Attic — Photorealistic 2.5D Fallback Scene (`?atticEngine=2.5d` / `?lite=1`)
- *
- * Uses the exact same untouched 16:9 attic master, exact same interactive object IDs and
- * normalized UV anchors, subtle window-masked 2D snowfall, gentle mouse/touch pan, and zero stretching.
+ * Hidden Christmas Attic — Dual-Variant Photorealistic 2.5D Fallback (`?atticEngine=2.5d` / `?lite=1`)
+ * Uses native 16:9 desktop or independent 9:16 mobile master, matching window glass mask & shared IDs.
  */
 export function HiddenAttic25DScene({
   viewPreset,
@@ -52,7 +54,11 @@ export function HiddenAttic25DScene({
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const onLoadProgressRef = useRef(onLoadProgress);
   onLoadProgressRef.current = onLoadProgress;
-  const baseSrc = isLite ? ATTIC_ASSETS.base25dLite : ATTIC_ASSETS.base25dFull;
+
+  const variant: AtticViewportVariant =
+    viewport.w < 768 || viewport.w / Math.max(1, viewport.h) < 0.88 ? 'mobile' : 'desktop';
+  const assets = useMemo(() => getAtticAssets(variant), [variant]);
+  const baseSrc = isLite ? assets.base25dLite : assets.base25dFull;
 
   useEffect(() => {
     setPanX(PRESET_PAN_X[viewPreset]);
@@ -73,6 +79,7 @@ export function HiddenAttic25DScene({
   // Report true image load progress to AtticTransitionCurtain
   useEffect(() => {
     let cancelled = false;
+    setReady(false);
     onLoadProgressRef.current?.({
       status: 'loading',
       progress: 0.15,
@@ -105,8 +112,8 @@ export function HiddenAttic25DScene({
   }, [baseSrc]);
 
   const stage = useMemo(
-    () => computeAttic25DStage(viewport.w, viewport.h, panX),
-    [viewport.w, viewport.h, panX]
+    () => computeAttic25DStage(viewport.w, viewport.h, variant, panX),
+    [viewport.w, viewport.h, variant, panX]
   );
 
   // Subtle window-masked 2D snowfall strictly inside the 4 glass panes
@@ -127,7 +134,7 @@ export function HiddenAttic25DScene({
     maskImg.onload = () => {
       maskReady = true;
     };
-    maskImg.src = ATTIC_ASSETS.windowMask;
+    maskImg.src = assets.windowMask;
 
     const count = isLite ? 22 : 38;
     const flakes = Array.from({ length: count }, (_, i) => ({
@@ -171,16 +178,17 @@ export function HiddenAttic25DScene({
       disposed = true;
       window.cancelAnimationFrame(rafId);
     };
-  }, [isLite]);
+  }, [isLite, assets.windowMask]);
 
-  // Expose QA telemetry handle on window matching Gaussian scene schema
+  // Expose QA telemetry handle matching Gaussian scene schema
   useEffect(() => {
     const debugHandle = {
       getStats: () => ({
         engine: '2.5d',
+        variant: detectAtticVariant(),
         loaded: ready,
         isLite,
-        isPortrait: stage.isPortrait,
+        isPortrait: variant === 'mobile',
         activeTarget,
         locked: interactionLocked,
       }),
@@ -190,16 +198,16 @@ export function HiddenAttic25DScene({
     return () => {
       delete (window as unknown as { __atticDebug?: unknown }).__atticDebug;
     };
-  }, [ready, isLite, stage.isPortrait, activeTarget, interactionLocked, onTriggerCoreTarget]);
+  }, [ready, isLite, variant, activeTarget, interactionLocked, onTriggerCoreTarget]);
 
-  // Gentle drag-to-pan on touch/narrow viewports (with >8px drag guard)
   const dragRef = useRef({ active: false, startX: 0, startPan: 0, dragged: false });
-
   const hoveredDef = hoveredId ? getAtticAnchorById(hoveredId) : null;
+  const [wx0, wy0, wx1, wy1] = assets.windowRect;
 
   return (
     <div
       data-attic-scene="2.5d"
+      data-attic-variant={variant}
       data-attic-ready={ready}
       className="relative w-full h-full overflow-hidden select-none bg-[#120a07]"
       onPointerDown={(e) => {
@@ -211,7 +219,8 @@ export function HiddenAttic25DScene({
         const dx = e.clientX - dragRef.current.startX;
         if (Math.abs(dx) > 8) dragRef.current.dragged = true;
         if (dragRef.current.dragged && stage.width > viewport.w + 8) {
-          const next = dragRef.current.startPan - (dx / Math.max(120, stage.width - viewport.w)) * 1.8;
+          const next =
+            dragRef.current.startPan - (dx / Math.max(120, stage.width - viewport.w)) * 1.8;
           setPanX(Math.max(-1, Math.min(1, next)));
         }
       }}
@@ -222,7 +231,7 @@ export function HiddenAttic25DScene({
         dragRef.current.active = false;
       }}
     >
-      {/* Locked-Aspect 16:9 Stage (zero stretching!) */}
+      {/* Locked-Aspect Native 16:9 or 9:16 Stage (zero stretching!) */}
       <div
         className="absolute transition-[left] duration-500 ease-out"
         style={{
@@ -239,24 +248,26 @@ export function HiddenAttic25DScene({
           className="block w-full h-full object-cover"
         />
 
-        {/* Window-Pane-Masked 2D Snowfall strictly over the 4 glass panes */}
+        {/* Window-Pane-Masked 2D Snowfall strictly inside the 4 glass panes */}
         <canvas
           ref={canvasRef}
           aria-hidden="true"
           className="pointer-events-none absolute mix-blend-screen"
           style={{
-            left: '41.5%',
-            top: '19.5%',
-            width: '17.3%',
-            height: '28.7%',
+            left: `${wx0 * 100}%`,
+            top: `${wy0 * 100}%`,
+            width: `${(wx1 - wx0) * 100}%`,
+            height: `${(wy1 - wy0) * 100}%`,
             opacity: 0.72,
           }}
         />
 
-        {/* Interactive Anchors (100% shared IDs & UV boxes with Gaussian scene) */}
+        {/* Interactive Anchors matching current viewport composition */}
         {!interactionLocked &&
           ATTIC_CORE_ANCHORS.map((anchor) => {
-            const [u0, v0, u1, v1] = anchor.uvRect;
+            const rect = variant === 'mobile' ? anchor.mobileUvRect : anchor.uvRect;
+            if (!rect) return null;
+            const [u0, v0, u1, v1] = rect;
             const isHovered = hoveredId === anchor.id;
             return (
               <button
@@ -279,7 +290,6 @@ export function HiddenAttic25DScene({
                 }}
                 aria-label={`${anchor.labelZh}：${anchor.hintZh}`}
               >
-                {/* Warm Subtle Glow on Hover */}
                 <span
                   className="pointer-events-none absolute inset-0 rounded-full transition-opacity duration-300"
                   style={{

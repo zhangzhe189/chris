@@ -1,3 +1,4 @@
+import type { AtticViewportVariant } from './atticAssets';
 import type { AtticCoreTargetId, AtticViewPreset } from './atticInteractiveData';
 import { getAtticAnchorById } from './atticInteractiveData';
 
@@ -11,14 +12,12 @@ export interface AtticCameraPresetPose {
   /** Target look point offset [x, y] normalized to sceneDepthZ0 */
   lookXFrac: number;
   lookYFrac: number;
-  /** Tight cover overscan (1.035 keeps 100% of A-frame beams & rug framing with safe parallax margin) */
+  /** Tight cover overscan keeping beams, window & rug intact with safe parallax margin */
   overscan: number;
 }
 
 /**
- * Carefully bounded single-image SHARP camera presets for Hidden Christmas Attic.
- * Never exceeds the safe depth cone — prioritizes crisp beams, window, bed & furniture integrity
- * over wide synthetic orbiting.
+ * Bounded single-image SHARP camera presets for Desktop 16:9 Hidden Christmas Attic.
  */
 export const ATTIC_CAMERA_PRESETS_DESKTOP: Record<AtticViewPreset, AtticCameraPresetPose> = {
   overview: {
@@ -56,49 +55,48 @@ export const ATTIC_CAMERA_PRESETS_DESKTOP: Record<AtticViewPreset, AtticCameraPr
 };
 
 /**
- * Honest temporary mobile portrait framing presets for the 16:9 master:
- * Because no independent 9:16 mobile master exists yet, portrait viewports NEVER stretch
- * the image; instead they use unstretched cover framing + curated horizontal gaze presets
- * (`desk` left, `overview` center bed/window, `memories` right credenza) + smooth touch pan.
+ * Bounded single-image SHARP camera presets for the independent Mobile 9:16 reconstruction.
+ * Full vertical attic (ridge beam, upper/lower garlands, window, bed, desk, credenza & rug)
+ * sits naturally inside the default overview without any horizontal clipping or stretching!
  */
 export const ATTIC_CAMERA_PRESETS_MOBILE: Record<AtticViewPreset, AtticCameraPresetPose> = {
   overview: {
     truckXFrac: 0.0,
     truckYFrac: 0.0,
-    dollyFrac: -0.04,
+    dollyFrac: 0.0,
     lookXFrac: 0.0,
-    lookYFrac: -0.01,
+    lookYFrac: 0.0,
     overscan: 1.0,
   },
   desk: {
-    truckXFrac: -0.04,
-    truckYFrac: -0.015,
-    dollyFrac: 0.03,
-    lookXFrac: -0.34,
-    lookYFrac: -0.065,
-    overscan: 1.0,
+    truckXFrac: -0.015,
+    truckYFrac: -0.014,
+    dollyFrac: 0.055,
+    lookXFrac: -0.098,
+    lookYFrac: -0.04,
+    overscan: 1.02,
   },
   bed: {
     truckXFrac: 0.0,
-    truckYFrac: 0.01,
-    dollyFrac: 0.02,
+    truckYFrac: -0.01,
+    dollyFrac: 0.075,
     lookXFrac: 0.0,
-    lookYFrac: 0.02,
-    overscan: 1.0,
+    lookYFrac: -0.025,
+    overscan: 1.03,
   },
   memories: {
-    truckXFrac: 0.04,
-    truckYFrac: -0.02,
-    dollyFrac: 0.03,
-    lookXFrac: 0.36,
-    lookYFrac: -0.065,
-    overscan: 1.0,
+    truckXFrac: 0.016,
+    truckYFrac: -0.014,
+    dollyFrac: 0.055,
+    lookXFrac: 0.106,
+    lookYFrac: -0.038,
+    overscan: 1.02,
   },
 };
 
 /**
- * Tight safe exploration bounds derived from Apple SHARP single-image geometry limits.
- * Prevents furniture stretching, beam tearing, or exposed void edges.
+ * Tight safe exploration bounds matched to each independent SHARP depth cone.
+ * Prevents furniture stretching, beam tearing, or exposed void edges on both variants.
  */
 export const ATTIC_SAFE_CAMERA_LIMITS = {
   desktop: {
@@ -112,62 +110,60 @@ export const ATTIC_SAFE_CAMERA_LIMITS = {
     parallaxPitchRad: 0.014,
   },
   mobile: {
-    // Allow slightly wider horizontal gaze sweep on portrait viewports so left desk & right credenza
-    // remain reachable without stretching the 16:9 reconstruction
-    maxYawRad: 0.42,
-    maxPitchRad: 0.085,
-    maxTruckXFrac: 0.085,
+    maxYawRad: 0.14,
+    maxPitchRad: 0.082,
+    maxTruckXFrac: 0.062,
     maxTruckYFrac: 0.04,
-    minDollyFrac: -0.05,
-    maxDollyFrac: 0.15,
-    parallaxYawRad: 0.018,
-    parallaxPitchRad: 0.01,
+    minDollyFrac: -0.03,
+    maxDollyFrac: 0.18,
+    parallaxYawRad: 0.02,
+    parallaxPitchRad: 0.012,
   },
 } as const;
 
 export function getAtticFocusPoseForTarget(
   targetId: AtticCoreTargetId,
-  isPortrait: boolean
+  variant: AtticViewportVariant
 ): AtticCameraPresetPose {
   const anchor = getAtticAnchorById(targetId);
-  const presets = isPortrait ? ATTIC_CAMERA_PRESETS_MOBILE : ATTIC_CAMERA_PRESETS_DESKTOP;
+  const presets = variant === 'mobile' ? ATTIC_CAMERA_PRESETS_MOBILE : ATTIC_CAMERA_PRESETS_DESKTOP;
   const base = presets[anchor.focusPreset];
   const [lx, ly, dollyDelta] = anchor.focusLookOffset;
   return {
-    truckXFrac: base.truckXFrac * 0.85,
-    truckYFrac: base.truckYFrac * 0.85,
-    dollyFrac: Math.min(0.16, base.dollyFrac + Math.abs(dollyDelta) * 0.35),
-    lookXFrac: isPortrait ? base.lookXFrac * 0.65 + lx * 0.65 : lx,
-    lookYFrac: ly,
-    overscan: isPortrait ? 1.0 : 1.06,
+    truckXFrac: base.truckXFrac * 0.9,
+    truckYFrac: base.truckYFrac * 0.9,
+    dollyFrac: Math.min(0.16, base.dollyFrac + Math.abs(dollyDelta) * 0.3),
+    lookXFrac: variant === 'mobile' ? base.lookXFrac : lx,
+    lookYFrac: variant === 'mobile' ? base.lookYFrac : ly,
+    overscan: variant === 'mobile' ? 1.045 : 1.06,
   };
 }
 
-/** Computes locked-aspect cover stage geometry for 2.5D fallback (zero distortion) */
+/** Computes locked-aspect cover stage geometry for 2.5D fallback (zero distortion on both 16:9 & 9:16) */
 export interface Attic25DStageGeometry {
   width: number;
   height: number;
   left: number;
   top: number;
-  isPortrait: boolean;
+  variant: AtticViewportVariant;
 }
 
 export function computeAttic25DStage(
   vw: number,
   vh: number,
+  variant: AtticViewportVariant,
   panFracX: number
 ): Attic25DStageGeometry {
-  const artAspect = 16 / 9;
+  const artAspect = variant === 'mobile' ? 9 / 16 : 16 / 9;
   const viewAspect = vw / Math.max(1, vh);
-  const isPortrait = viewAspect < 0.88;
 
   let width: number;
   let height: number;
   if (viewAspect >= artAspect) {
-    width = vw * 1.04;
+    width = vw * 1.03;
     height = width / artAspect;
   } else {
-    height = vh * 1.04;
+    height = vh * 1.03;
     width = height * artAspect;
   }
 
@@ -176,5 +172,5 @@ export function computeAttic25DStage(
   const left = (vw - width) * 0.5 - clampedPan * maxShiftX;
   const top = (vh - height) * 0.5;
 
-  return { width, height, left, top, isPortrait };
+  return { width, height, left, top, variant };
 }
