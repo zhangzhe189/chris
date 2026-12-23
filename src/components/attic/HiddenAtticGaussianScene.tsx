@@ -463,9 +463,24 @@ export function HiddenAtticGaussianScene({
       return res;
     };
 
+    const activeVariant: AtticViewportVariant = detectAtticVariant();
+    const isMobileProfile = activeVariant === 'mobile';
+    // Detect real mobile/tablet hardware even when user requests the desktop site on a phone
+    const isMobileHardware =
+      isMobileProfile ||
+      (typeof navigator !== 'undefined' &&
+        (/Android|iPhone|iPad|iPod|Mobile|HarmonyOS|OpenHarmony/i.test(navigator.userAgent) ||
+          (navigator.platform === 'MacIntel' && (navigator.maxTouchPoints ?? 0) > 1))) ||
+      (typeof window !== 'undefined' &&
+        Boolean(window.matchMedia?.('(pointer: coarse)').matches));
+
     const getDpr = () => {
-      const cap = isLite ? 1.0 : Math.min(1.65, window.devicePixelRatio || 1);
-      return Math.max(1, cap);
+      const raw = Math.max(1, window.devicePixelRatio || 1);
+      if (isLite) return Math.min(1.15, raw);
+      if (isMobileHardware) {
+        return Math.min(isMobileProfile ? 1.25 : 1.2, raw);
+      }
+      return Math.min(1.5, raw);
     };
 
     let reportedProgress = 0;
@@ -489,7 +504,7 @@ export function HiddenAtticGaussianScene({
     try {
       renderer = new THREE.WebGLRenderer({
         antialias: false,
-        powerPreference: 'high-performance',
+        powerPreference: isMobileHardware ? 'default' : 'high-performance',
         alpha: false,
       });
     } catch (err) {
@@ -511,10 +526,18 @@ export function HiddenAtticGaussianScene({
     const scene = new THREE.Scene();
     scene.background = new THREE.Color(0x120a07);
 
-    const activeVariant: AtticViewportVariant = detectAtticVariant();
     const variantAssets = getAtticAssets(activeVariant);
     const defaultMeta =
       activeVariant === 'mobile' ? DEFAULT_ATTIC_META_MOBILE : DEFAULT_ATTIC_META_DESKTOP;
+
+    // Activity timestamp drives ProMotion-style adaptive frame pacing (60fps active -> 30fps calm -> 15/24fps modal)
+    let lastActivityAt = performance.now();
+    const markActive = (boostMs = 0) => {
+      const stamp = performance.now() + boostMs;
+      if (stamp > lastActivityAt) {
+        lastActivityAt = stamp;
+      }
+    };
 
     // Unified Living Feedback Controller (3 Bed Pillows + Wall Wreath + Lamp/Lantern Dimming + Music Box + Book + Window Flurry)
     const livingCtrl = createAtticLivingController(activeVariant);
@@ -549,13 +572,42 @@ export function HiddenAtticGaussianScene({
     camera.position.set(0, 0, 0);
     camera.lookAt(0, 0, -bedPivotZ);
 
+    // Match 1F Vintage Noel's lossless Spark overdraw culling & idle sort elimination
+    const sparkMaxStdDev = isMobileHardware ? Math.sqrt(5.6) : Math.sqrt(7.2);
+    const sparkMinAlpha = isMobileHardware ? 3 / 255 : 1 / 255;
+    const sparkMaxPixelRadius = isMobileHardware ? 192 : 384;
+    const sparkClipXY = isMobileHardware ? 1.15 : 1.3;
+    const sparkSortDistance = isMobileHardware ? 0.09 : 0.06;
+
     const spark = new SparkRenderer({
       renderer,
-      maxStdDev: Math.sqrt(8),
+      maxStdDev: sparkMaxStdDev,
+      minAlpha: sparkMinAlpha,
+      maxPixelRadius: sparkMaxPixelRadius,
+      clipXY: sparkClipXY,
       focalAdjustment: 1.0,
+      view: {
+        sortRadial: true,
+        // Idle bed-centered camera breath moves ~1.4-2.2cm; raising sortDistance past idle sway
+        // eliminates continuous background WASM depth re-sorting & GPU readbacks while preserving sharp orbit sorting!
+        sortDistance: sparkSortDistance,
+      },
     });
     spark.renderOrder = 2;
     scene.add(spark);
+
+    // Non-invasive sort counter for thermal/power verification
+    let sparkSortCount = 0;
+    const defaultViewAny = spark.defaultView as unknown as {
+      driveSort?: (...args: unknown[]) => unknown;
+    };
+    if (typeof defaultViewAny?.driveSort === 'function') {
+      const origDriveSort = defaultViewAny.driveSort.bind(defaultViewAny);
+      defaultViewAny.driveSort = (...args: unknown[]) => {
+        sparkSortCount += 1;
+        return origDriveSort(...args);
+      };
+    }
 
     let splatMesh: SplatMesh | null = null;
     let fairyMat: THREE.ShaderMaterial | null = null;
@@ -713,9 +765,12 @@ export function HiddenAtticGaussianScene({
     const giftSparklesPoints = new THREE.Points(spGeo, giftSparkleMat);
     giftSparklesPoints.renderOrder = 5;
     giftSparklesPoints.frustumCulled = false;
+    giftSparklesPoints.visible = false;
     scene.add(giftSparklesPoints);
 
     const triggerSparklesAtPos = (p: [number, number, number], count = SPARKLE_COUNT) => {
+      markActive(900);
+      giftSparklesPoints.visible = true;
       const n = Math.min(SPARKLE_COUNT, Math.max(4, count));
       for (let i = 0; i < n; i++) {
         const ang = (i / n) * Math.PI * 2 + Math.random() * 0.5;
@@ -785,6 +840,7 @@ export function HiddenAtticGaussianScene({
     };
 
     const applyPresetPose = (preset: AtticViewPreset) => {
+      markActive(900);
       savedBeforeFocus = null;
       copyPoseInto(presetTarget, getPresetPose(preset));
       freeTarget.yaw = 0;
@@ -795,6 +851,7 @@ export function HiddenAtticGaussianScene({
     };
 
     const focusOnTarget = (targetId: AtticCoreTargetId | 'pillow-pine' | null) => {
+      markActive(900);
       if (targetId) {
         if (!savedBeforeFocus) {
           savedBeforeFocus = {
@@ -1085,6 +1142,7 @@ export function HiddenAtticGaussianScene({
         }
 
         isLoaded = true;
+        markActive(800);
         setIsReady(true);
         const loadMs = Math.round(performance.now() - tStart);
         (window as unknown as { __atticLoadMs?: number }).__atticLoadMs = loadMs;
@@ -1188,6 +1246,7 @@ export function HiddenAtticGaussianScene({
 
     const handleSceneTargetClick = (hit: AtticCoreTargetId | AtticLivingTargetId) => {
       if (interactionLockedRef.current || disposed) return;
+      markActive(900);
       if (isAtticLivingTarget(hit)) {
         const sfxOn = soundEnabledRef.current;
         const pos = livingCtrl.profile.colliders[hit]?.pos3;
@@ -1271,12 +1330,14 @@ export function HiddenAtticGaussianScene({
     let downY = 0;
     let lastX = 0;
     let lastY = 0;
+    let lastHoverRaycastAt = 0;
 
     const getLimits = () =>
       activeVariant === 'mobile' ? ATTIC_SAFE_CAMERA_LIMITS.mobile : ATTIC_SAFE_CAMERA_LIMITS.desktop;
 
     const onPointerDown = (e: PointerEvent) => {
       if (interactionLockedRef.current || e.pointerType === 'touch') return;
+      markActive(600);
       isPointerDown = true;
       isDragging = true;
       pointerDragged = false;
@@ -1295,6 +1356,7 @@ export function HiddenAtticGaussianScene({
         setHoveredState(null);
         return;
       }
+      markActive(600);
       if (isPointerDown && Math.hypot(e.clientX - downX, e.clientY - downY) > 6) {
         pointerDragged = true;
       }
@@ -1332,11 +1394,16 @@ export function HiddenAtticGaussianScene({
 
       pointerTarget.nx = THREE.MathUtils.clamp((e.clientX / Math.max(1, window.innerWidth)) * 2 - 1, -1, 1);
       pointerTarget.ny = THREE.MathUtils.clamp((e.clientY / Math.max(1, window.innerHeight)) * 2 - 1, -1, 1);
-      setHoveredState(pickTargetAt(e.clientX, e.clientY, false));
+      const nowMs = performance.now();
+      if (nowMs - lastHoverRaycastAt >= 32) {
+        lastHoverRaycastAt = nowMs;
+        setHoveredState(pickTargetAt(e.clientX, e.clientY, false));
+      }
     };
 
     const onPointerUp = (e: PointerEvent) => {
       if (e.pointerType === 'touch') return;
+      markActive(400);
       const wasClick = isPointerDown && !pointerDragged && !interactionLockedRef.current;
       isDragging = false;
       isPointerDown = false;
@@ -1351,6 +1418,7 @@ export function HiddenAtticGaussianScene({
     const onWheel = (e: WheelEvent) => {
       if (interactionLockedRef.current) return;
       e.preventDefault();
+      markActive(600);
       const lim = getLimits();
       const step = -Math.sign(e.deltaY) * 0.04 * bedPivotZ;
       freeTarget.dolly = THREE.MathUtils.clamp(
@@ -1362,6 +1430,7 @@ export function HiddenAtticGaussianScene({
 
     const onDoubleClick = () => {
       if (interactionLockedRef.current) return;
+      markActive(800);
       applyPresetPose('overview');
     };
 
@@ -1384,6 +1453,7 @@ export function HiddenAtticGaussianScene({
 
     const onTouchStart = (e: TouchEvent) => {
       if (interactionLockedRef.current) return;
+      markActive(700);
       if (e.touches.length === 1) {
         const t = e.touches[0];
         touchStartX = t.clientX;
@@ -1404,6 +1474,7 @@ export function HiddenAtticGaussianScene({
 
     const onTouchMove = (e: TouchEvent) => {
       if (interactionLockedRef.current) return;
+      markActive(700);
       const lim = getLimits();
       if (e.touches.length === 1 && !touchPinching) {
         const t = e.touches[0];
@@ -1462,6 +1533,7 @@ export function HiddenAtticGaussianScene({
 
     const onResize = () => {
       if (!container || disposed) return;
+      markActive(500);
       const w = Math.max(1, container.clientWidth || window.innerWidth);
       const h = Math.max(1, container.clientHeight || window.innerHeight);
       const dpr = getDpr();
@@ -1507,14 +1579,33 @@ export function HiddenAtticGaussianScene({
     let fpsLast = performance.now();
     let currentFps = 60;
     let lastPinUpdateAt = 0;
+    let renderedFrames = 0;
+    let skippedFrames = 0;
+    let lastTargetFps = 60;
+    let livingActivePrev = false;
+    let anySparklePrev = false;
+    let anyAuraSettlingPrev = false;
 
-    // Expose deterministic QA & inspection interface cleanly on window
+    // Expose deterministic QA & thermal/power telemetry cleanly on window
     const debugHandle = {
       getStats: () => ({
         engine: 'gaussian',
         variant: activeVariant,
+        isMobileHardware,
+        dpr: +renderer.getPixelRatio().toFixed(2),
         loaded: isLoaded,
         fps: Math.round(currentFps * 10) / 10,
+        targetFps: lastTargetFps,
+        renderedFrames,
+        skippedFrames,
+        sortCount: sparkSortCount,
+        sparkConfig: {
+          maxStdDev: +sparkMaxStdDev.toFixed(3),
+          minAlpha: +sparkMinAlpha.toFixed(5),
+          maxPixelRadius: sparkMaxPixelRadius,
+          clipXY: sparkClipXY,
+          sortDistance: sparkSortDistance,
+        },
         loadMs: (window as unknown as { __atticLoadMs?: number }).__atticLoadMs ?? null,
         numGaussians: sceneMeta.numGaussians,
         spzSizeMB: sceneMeta.spzSizeMB ?? null,
@@ -1528,6 +1619,7 @@ export function HiddenAtticGaussianScene({
         living: livingCtrl.getDebugState(),
       }),
       setOrbit: (yawRad: number, pitchRad: number, dollyFrac = 0) => {
+        markActive(800);
         const lim = getLimits();
         freeTarget.yaw = THREE.MathUtils.clamp(yawRad, -lim.maxYawRad, lim.maxYawRad);
         freeTarget.pitch = THREE.MathUtils.clamp(pitchRad, -lim.maxPitchRad, lim.maxPitchRad);
@@ -1584,8 +1676,57 @@ export function HiddenAtticGaussianScene({
         return;
       }
 
-      const dt = Math.min(0.05, Math.max(0.001, (now - lastTime) / 1000));
+      const locked = interactionLockedRef.current;
+      const pxGoal = locked || prefersReducedMotion ? 0 : pointerTarget.nx;
+      const pyGoal = locked || prefersReducedMotion ? 0 : pointerTarget.ny;
+      const cameraSettling =
+        Math.abs(presetTarget.posFrac[0] - presetCur.posFrac[0]) > 0.001 ||
+        Math.abs(presetTarget.posFrac[1] - presetCur.posFrac[1]) > 0.001 ||
+        Math.abs(presetTarget.posFrac[2] - presetCur.posFrac[2]) > 0.001 ||
+        Math.abs(presetTarget.targetFrac[0] - presetCur.targetFrac[0]) > 0.001 ||
+        Math.abs(presetTarget.targetFrac[1] - presetCur.targetFrac[1]) > 0.001 ||
+        Math.abs(presetTarget.targetFrac[2] - presetCur.targetFrac[2]) > 0.001 ||
+        Math.abs(freeTarget.yaw - freeCur.yaw) > 0.0015 ||
+        Math.abs(freeTarget.pitch - freeCur.pitch) > 0.0015 ||
+        Math.abs(freeTarget.truckX - freeCur.truckX) > 0.002 ||
+        Math.abs(freeTarget.truckY - freeCur.truckY) > 0.002 ||
+        Math.abs(freeTarget.dolly - freeCur.dolly) > 0.002 ||
+        Math.abs(pxGoal - pointerCur.nx) > 0.008 ||
+        Math.abs(pyGoal - pointerCur.ny) > 0.008;
+
+      const recentlyActive =
+        now - lastActivityAt < 1400 ||
+        cameraSettling ||
+        livingActivePrev ||
+        anySparklePrev ||
+        anyAuraSettlingPrev;
+
+      // ProMotion-style adaptive frame pacing (mirrors 1F Vintage Noel + cools high-refresh 120Hz/144Hz screens!):
+      // - Active interaction / living animation: 60fps cap (prevents 120Hz/144Hz displays burning 2x GPU power)
+      // - Calm idle viewing: 30fps (slow fairy light breath & sparse window snow stay silky at ~50-75% lower GPU load)
+      // - Modal open & settled: 15fps on mobile / 24fps on desktop (blurred background stays softly alive while cooling)
+      const targetFps = !isLoaded
+        ? 30
+        : locked
+          ? cameraSettling
+            ? 45
+            : isMobileHardware
+              ? 15
+              : 24
+          : recentlyActive
+            ? 60
+            : 30;
+      lastTargetFps = targetFps;
+
+      const rawDtMs = now - lastTime;
+      if (targetFps > 0 && rawDtMs < 1000 / targetFps - 1.5) {
+        skippedFrames += 1;
+        return;
+      }
+
+      const dt = Math.min(0.08, Math.max(0.001, rawDtMs / 1000));
       lastTime = now;
+      renderedFrames += 1;
       if (!prefersReducedMotion) {
         elapsed += dt;
       }
@@ -1680,6 +1821,7 @@ export function HiddenAtticGaussianScene({
 
       // Update real-time GPU 3DGS living deformations (3 bed pillows + wall wreath + lamp/lantern dimming)
       const ls = livingCtrl.update(dt);
+      livingActivePrev = ls.splatDirty || ls.anyAnimating;
       if (isLoaded && splatMesh && ls.splatDirty) {
         splatMesh.updateVersion();
       }
@@ -1726,20 +1868,33 @@ export function HiddenAtticGaussianScene({
         );
       }
 
-      // Subtle warm/cool hover aura updates (core targets + 9 living props)
+      // Subtle warm/cool hover aura updates (aggressively culled via visible=false when idle!)
+      let anyAuraSettling = false;
       hoverAuraMap.forEach((aura, id) => {
         const active =
           !interactionLockedRef.current &&
           (hoveredCur === id || activeTargetRef.current === id);
         const goal = active ? (id === 'window-view' ? 0.14 : 0.32) : 0.0;
+        if (goal === 0 && aura.curOpacity <= 0.008) {
+          if (aura.mesh.visible) {
+            aura.curOpacity = 0;
+            aura.mat.uniforms.uOpacity.value = 0;
+            aura.mesh.visible = false;
+          }
+          return;
+        }
         aura.curOpacity += (goal - aura.curOpacity) * (1 - Math.exp(-dt * 9.0));
+        if (Math.abs(goal - aura.curOpacity) > 0.01) {
+          anyAuraSettling = true;
+        }
         aura.mesh.visible = aura.curOpacity > 0.008;
         if (aura.mesh.visible) {
           aura.mat.uniforms.uOpacity.value = aura.curOpacity;
         }
       });
+      anyAuraSettlingPrev = anyAuraSettling;
 
-      // Update gift-open rising golden sparkles if active
+      // Update gift-open rising golden sparkles if active (culled via visible=false when idle!)
       let anySparkle = false;
       for (let i = 0; i < SPARKLE_COUNT; i++) {
         if (spLife[i] <= 0) continue;
@@ -1755,6 +1910,8 @@ export function HiddenAtticGaussianScene({
           spAlpha[i] = Math.sin(frac * Math.PI) * 0.85;
         }
       }
+      anySparklePrev = anySparkle;
+      giftSparklesPoints.visible = anySparkle;
       if (anySparkle && giftSparklePosAttr && giftSparkleAlphaAttr) {
         giftSparklePosAttr.needsUpdate = true;
         giftSparkleAlphaAttr.needsUpdate = true;
