@@ -42,8 +42,14 @@ function buildDecklePoints(samples = 84): Array<{ x: number; y: number }> {
 }
 
 /**
- * Festive Vintage Christmas Wrapping Paper Surface (shared cleanly by upper & lower halves
- * so the repeating botanical Christmas pattern aligns seamlessly across the center seam!).
+ * Festive Vintage Christmas Wrapping Paper Surface (`320×320` staggered heirloom tile).
+ * Rich crimson-burgundy tartan paper adorned with 10+ illustrated holiday motifs:
+ * snow-dusted pine trees, prancing gold reindeer, striped candy canes, jingle bells,
+ * cozy stockings, wrapped mini parcels, gingerbread cookies, holly berries, ornate
+ * baubles, snowflakes & gold stars.
+ *
+ * Rendered inside a full-`100vh` sheet inside both upper (`top: 0`) and lower (`bottom: 0`)
+ * halves so every plaid stripe and Christmas illustration aligns seamlessly across the tear!
  */
 function FestiveChristmasWrappingPattern({ patternId }: { patternId: string }) {
   return (
@@ -54,116 +60,349 @@ function FestiveChristmasWrappingPattern({ patternId }: { patternId: string }) {
       <defs>
         <pattern
           id={patternId}
-          width="168"
-          height="168"
+          width="320"
+          height="320"
           patternUnits="userSpaceOnUse"
         >
-          {/* Subtle vintage woven tartan hairline plaid */}
+          {/* Heritage Scottish Christmas tartan weave (subtle emerald bands + champagne hairline) */}
           <path
-            d="M0 42 H168 M0 126 H168 M42 0 V168 M126 0 V168"
-            stroke="rgba(232, 198, 134, 0.085)"
+            d="M0 80 H320 M0 240 H320 M80 0 V320 M240 0 V320"
+            stroke="rgba(22, 62, 42, 0.24)"
+            strokeWidth="8"
+          />
+          <path
+            d="M0 80 H320 M0 240 H320 M80 0 V320 M240 0 V320"
+            stroke="rgba(236, 204, 142, 0.14)"
             strokeWidth="1"
-          />
-          <path
-            d="M0 84 H168 M84 0 V168"
-            stroke="rgba(26, 68, 46, 0.24)"
-            strokeWidth="5"
-          />
-          <path
-            d="M0 84 H168 M84 0 V168"
-            stroke="rgba(232, 198, 134, 0.14)"
-            strokeWidth="0.9"
             strokeDasharray="3 4"
           />
+          <path
+            d="M0 160 H320 M160 0 V320"
+            stroke="rgba(236, 204, 142, 0.08)"
+            strokeWidth="1"
+          />
 
-          {/* Illustrated Layered Christmas Pine Tree (top-left tile quadrant) */}
-          <g transform="translate(42, 42)">
+          {/* 1. Snow-Dusted Decorated Christmas Tree (top-left) */}
+          <g transform="translate(44, 46)">
             <path
-              d="M0 -20 L8 -9 L4 -9 L12 2 L6 2 L15 13 L-15 13 L-6 2 L-12 2 L-4 -9 L-8 -9 Z"
-              fill="#1c4731"
-              stroke="#dfbe7e"
+              d="M0 -23 L9 -10 L4.5 -10 L13.5 2 L7 2 L17.5 14 L-17.5 14 L-7 2 L-13.5 2 L-4.5 -10 L-9 -10 Z"
+              fill="#19442e"
+              stroke="#e3c384"
               strokeWidth="1.05"
               strokeLinejoin="round"
             />
-            <rect x="-2.4" y="13" width="4.8" height="5.5" rx="0.8" fill="#8f6339" />
-            {/* Tiny golden tree star & ornaments */}
+            {/* Soft snow caps on pine boughs */}
             <path
-              d="M0 -25 L1.3 -21.6 L4.6 -20.5 L1.3 -19.4 L0 -16 L-1.3 -19.4 L-4.6 -20.5 L-1.3 -21.6 Z"
-              fill="#f3d699"
+              d="M-6 -10 Q0 -7 6 -10 M-10 2 Q0 5.5 10 2 M-13 13.5 Q0 10.5 13 13.5"
+              fill="none"
+              stroke="#f4ebda"
+              strokeWidth="1.25"
+              strokeLinecap="round"
+              opacity="0.72"
             />
-            <circle cx="-3.5" cy="-2" r="1.4" fill="#f3d699" />
-            <circle cx="4.5" cy="5.5" r="1.4" fill="#d9464f" />
-            <circle cx="-5.5" cy="8.5" r="1.3" fill="#f3d699" />
+            <rect x="-2.6" y="14" width="5.2" height="6" rx="0.9" fill="#9a6b3f" />
+            <path
+              d="M0 -29 L1.5 -25.2 L5.2 -24 L1.5 -22.8 L0 -19 L-1.5 -22.8 L-5.2 -24 L-1.5 -25.2 Z"
+              fill="#f6dca0"
+            />
+            <circle cx="-4.2" cy="-2.5" r="1.6" fill="#f5da9e" />
+            <circle cx="5.2" cy="5.5" r="1.7" fill="#d9444e" />
+            <circle cx="-6.2" cy="9" r="1.5" fill="#f5da9e" />
+            <circle cx="1.2" cy="10.2" r="1.5" fill="#d9444e" />
           </g>
 
-          {/* Delicate Champagne-Gold 6-Arm Snowflake (top-right tile quadrant) */}
-          <g transform="translate(126, 42)" stroke="#e6c88a" strokeWidth="1.1" strokeLinecap="round">
-            <line x1="0" y1="-15" x2="0" y2="15" />
-            <line x1="-13" y1="-7.5" x2="13" y2="7.5" />
-            <line x1="-13" y1="7.5" x2="13" y2="-7.5" />
-            <path d="M-3 -11 L0 -8 L3 -11 M-3 11 L0 8 L3 11" fill="none" />
-            <path d="M-9 -2 L-6 -4 L-7.5 -7 M9 2 L6 4 L7.5 7" fill="none" />
-            <path d="M-9 2 L-6 4 L-7.5 7 M9 -2 L6 -4 L7.5 -7" fill="none" />
-            <circle cx="0" cy="0" r="2.2" fill="#5e1722" stroke="#f3d699" strokeWidth="1" />
+          {/* 2. Prancing Champagne-Gold Christmas Reindeer (top-center) */}
+          <g transform="translate(154, 44) rotate(-5)">
+            {/* Graceful body & legs */}
+            <path
+              d="M-15 4 C-12 -1, -5 -3, 3 -3 C7 -3, 10 -7, 12 -11 C13.5 -13, 16.5 -12.5, 18.5 -10.5 C17.5 -8.5, 15.5 -7.5, 13.5 -7.5 C12.5 -3.5, 10.5 1, 7.5 3.5 L12.5 12.5 L10 13.2 L4.8 5.2 L-5.5 5.8 L-10.5 13.5 L-13 12.8 L-9 4.6 L-16.5 9.5 L-18 7.5 Z"
+              fill="#d9b46e"
+              stroke="#f6e0b0"
+              strokeWidth="0.75"
+              strokeLinejoin="round"
+            />
+            {/* Branching antlers */}
+            <path
+              d="M12 -11.5 L10 -18 M10.8 -15 L7.5 -16.5 M11 -16.5 L13.5 -19 M13.5 -11.5 L15.5 -17.5 M14.8 -15.2 L18 -16.2"
+              fill="none"
+              stroke="#f3d89c"
+              strokeWidth="1.05"
+              strokeLinecap="round"
+            />
+            {/* Festive crimson collar & tiny gold bell */}
+            <path d="M9.2 -6.2 L13.2 -5.2" stroke="#c92e3b" strokeWidth="2.1" strokeLinecap="round" />
+            <circle cx="12.2" cy="-3.5" r="1.5" fill="#f7e2b2" />
+            <circle cx="18.3" cy="-10.3" r="1.2" fill="#e14650" />
           </g>
 
-          {/* Festive Holly Leaves & Crimson/Gold Berries (bottom-left tile quadrant) */}
-          <g transform="translate(42, 126)">
+          {/* 3. Red & Cream Striped Candy Cane with Forest-Green Bow (top-right) */}
+          <g transform="translate(264, 46) rotate(14)">
             <path
-              d="M0 0 C-7 -10, -18 -9, -19 -1 C-13 3, -7 7, 0 0 Z"
-              fill="#1f4f36"
-              stroke="#d9b778"
-              strokeWidth="0.95"
+              d="M-4 17 L-4 -9 C-4 -17, 7 -17, 7 -9 C7 -6.5, 5.5 -5, 4 -5"
+              fill="none"
+              stroke="#f4e9d6"
+              strokeWidth="6.2"
+              strokeLinecap="round"
             />
             <path
-              d="M0 0 C7 -10, 18 -9, 19 -1 C13 3, 7 7, 0 0 Z"
-              fill="#1f4f36"
-              stroke="#d9b778"
-              strokeWidth="0.95"
+              d="M-4 17 L-4 -9 C-4 -17, 7 -17, 7 -9 C7 -6.5, 5.5 -5, 4 -5"
+              fill="none"
+              stroke="#b82433"
+              strokeWidth="6.2"
+              strokeLinecap="butt"
+              strokeDasharray="4 4.5"
             />
             <path
-              d="M0 1 C-4 9, -2 17, 0 18 C2 17, 4 9, 0 1 Z"
-              fill="#173e2a"
-              stroke="#d9b778"
+              d="M-4 17 L-4 -9 C-4 -17, 7 -17, 7 -9 C7 -6.5, 5.5 -5, 4 -5"
+              fill="none"
+              stroke="rgba(240, 212, 152, 0.55)"
+              strokeWidth="0.7"
+              strokeLinecap="round"
+            />
+            {/* Little emerald ribbon bow */}
+            <path
+              d="M-4 -2 L-11 -6 L-10 1 Z M-4 -2 L3 -6 L2 1 Z"
+              fill="#1f5338"
+              stroke="#e5c586"
+              strokeWidth="0.75"
+            />
+            <circle cx="-4" cy="-2" r="1.8" fill="#e9ca8c" />
+          </g>
+
+          {/* 4. Cozy Knitted Christmas Stocking (mid-left) */}
+          <g transform="translate(114, 126) rotate(-10)">
+            <path
+              d="M-6 -14 L6 -14 L6 3 C6 11, 1 15, -7 15 C-13 15, -16 11, -14 6.5 C-12.5 3.5, -9 3, -6 3 Z"
+              fill="#8a1f30"
+              stroke="#e6c88a"
+              strokeWidth="1.05"
+              strokeLinejoin="round"
+            />
+            {/* Fluffy cream cuff */}
+            <rect
+              x="-8"
+              y="-17.5"
+              width="16"
+              height="6"
+              rx="2.6"
+              fill="#f3e6cf"
+              stroke="#dfb974"
+              strokeWidth="0.9"
+            />
+            {/* Forest-green cuff stripe & knit band */}
+            <line x1="-5.5" y1="-5" x2="5.5" y2="-5" stroke="#22573c" strokeWidth="2.4" />
+            <line
+              x1="-5.5"
+              y1="-5"
+              x2="5.5"
+              y2="-5"
+              stroke="#f2d598"
+              strokeWidth="0.9"
+              strokeDasharray="2 2"
+            />
+            {/* Tiny golden toe/heel accent */}
+            <path d="M-12.5 9.5 Q-9 6 -7.5 14" fill="none" stroke="#f1d59a" strokeWidth="1" opacity="0.7" />
+          </g>
+
+          {/* 5. Intricate 8-Arm Champagne-Gold Snowflake (mid-center-left) */}
+          <g transform="translate(32, 134)" stroke="#ebd094" strokeWidth="1.15" strokeLinecap="round">
+            <line x1="0" y1="-17" x2="0" y2="17" />
+            <line x1="-17" y1="0" x2="17" y2="0" />
+            <line x1="-12" y1="-12" x2="12" y2="12" />
+            <line x1="-12" y1="12" x2="12" y2="-12" />
+            <path d="M-3.5 -12.5 L0 -9 L3.5 -12.5 M-3.5 12.5 L0 9 L3.5 12.5" fill="none" />
+            <path d="M-12.5 -3.5 L-9 0 L-12.5 3.5 M12.5 -3.5 L9 0 L12.5 3.5" fill="none" />
+            <circle cx="0" cy="0" r="2.8" fill="#581421" stroke="#f5dc9e" strokeWidth="1" />
+          </g>
+
+          {/* 6. Twin Golden Christmas Jingle Bells with Holly & Bow (center) */}
+          <g transform="translate(206, 126) rotate(5)">
+            {/* Left golden bell */}
+            <g transform="translate(-7, 2) rotate(-16)">
+              <path
+                d="M0 -9 C-5 -9, -7.5 -4, -9 5 L9 5 C7.5 -4, 5 -9, 0 -9 Z"
+                fill="#d8b26a"
+                stroke="#f6e0ae"
+                strokeWidth="0.95"
+                strokeLinejoin="round"
+              />
+              <circle cx="0" cy="6.5" r="2.1" fill="#f3d696" />
+            </g>
+            {/* Right golden bell */}
+            <g transform="translate(7, 3) rotate(18)">
+              <path
+                d="M0 -9 C-5 -9, -7.5 -4, -9 5 L9 5 C7.5 -4, 5 -9, 0 -9 Z"
+                fill="#c9a057"
+                stroke="#f6e0ae"
+                strokeWidth="0.95"
+                strokeLinejoin="round"
+              />
+              <circle cx="0" cy="6.5" r="2.1" fill="#f3d696" />
+            </g>
+            {/* Emerald holly leaves & crimson bow at top */}
+            <path
+              d="M0 -7 C-6 -14, -14 -12, -14 -6 C-9 -4, -5 -3, 0 -7 Z M0 -7 C6 -14, 14 -12, 14 -6 C9 -4, 5 -3, 0 -7 Z"
+              fill="#1d4d34"
+              stroke="#dfbe7e"
               strokeWidth="0.85"
             />
-            <circle cx="0" cy="-1.5" r="3" fill="#c9313d" stroke="#f4d89d" strokeWidth="0.7" />
-            <circle cx="-3.6" cy="2.6" r="2.6" fill="#d9464f" stroke="#f4d89d" strokeWidth="0.65" />
-            <circle cx="3.6" cy="2.6" r="2.6" fill="#b82430" stroke="#f4d89d" strokeWidth="0.65" />
+            <circle cx="0" cy="-7" r="2.7" fill="#cc303d" stroke="#f4d89d" strokeWidth="0.7" />
           </g>
 
-          {/* Hanging Vintage Christmas Bauble Ornament (bottom-right tile quadrant) */}
-          <g transform="translate(126, 126)">
-            <line x1="0" y1="-19" x2="0" y2="-11" stroke="#e4c486" strokeWidth="1" />
-            <rect x="-3.2" y="-12" width="6.4" height="3.2" rx="0.8" fill="#d8b46f" />
+          {/* 7. Wrapped Forest-Green Christmas Gift Parcel (mid-right) */}
+          <g transform="translate(292, 134) rotate(-8)">
+            <rect
+              x="-12"
+              y="-9"
+              width="24"
+              height="20"
+              rx="1.8"
+              fill="#1b4931"
+              stroke="#e5c586"
+              strokeWidth="1.05"
+            />
+            <rect x="-2.4" y="-9" width="4.8" height="20" fill="#d9b46e" />
+            <rect x="-12" y="-1.8" width="24" height="4.4" fill="#d9b46e" />
+            {/* Ribbon bow loops */}
+            <path
+              d="M0 -9 C-5 -16, -11 -13, -7 -9 Z M0 -9 C5 -16, 11 -13, 7 -9 Z"
+              fill="#b82736"
+              stroke="#f3d89c"
+              strokeWidth="0.8"
+            />
+            <circle cx="0" cy="-9" r="2" fill="#f3d89c" />
+          </g>
+
+          {/* 8. Lush Holly Leaves & Trio of Crimson Berries (lower-left) */}
+          <g transform="translate(48, 212) rotate(-6)">
+            <path
+              d="M0 0 C-7 -11, -20 -10, -21 -1 C-14 4, -7 7, 0 0 Z"
+              fill="#1e4e35"
+              stroke="#e0bf7f"
+              strokeWidth="0.95"
+            />
+            <path
+              d="M0 0 C7 -11, 20 -10, 21 -1 C14 4, 7 7, 0 0 Z"
+              fill="#1e4e35"
+              stroke="#e0bf7f"
+              strokeWidth="0.95"
+            />
+            <path
+              d="M0 1 C-4.5 10, -2.5 18, 0 20 C2.5 18, 4.5 10, 0 1 Z"
+              fill="#163c28"
+              stroke="#e0bf7f"
+              strokeWidth="0.9"
+            />
+            <circle cx="0" cy="-1.5" r="3.2" fill="#cc303d" stroke="#f4d89d" strokeWidth="0.7" />
+            <circle cx="-3.9" cy="2.8" r="2.7" fill="#df4852" stroke="#f4d89d" strokeWidth="0.65" />
+            <circle cx="3.9" cy="2.8" r="2.7" fill="#b82430" stroke="#f4d89d" strokeWidth="0.65" />
+          </g>
+
+          {/* 9. Warm Gingerbread Man Cookie (lower-center-left) */}
+          <g transform="translate(148, 214) rotate(8)">
+            <circle cx="0" cy="-11" r="6" fill="#a86d3c" stroke="#f0d295" strokeWidth="0.95" />
+            <path
+              d="M-13 -3 L13 -3 C14.5 -3, 14.5 1.5, 12 1.8 L5.5 2 L8.5 13 C9 15, 5.5 16.5, 4 14.5 L0 7.8 L-4 14.5 C-5.5 16.5, -9 15, -8.5 13 L-5.5 2 L-12 1.8 C-14.5 1.5, -14.5 -3, -13 -3 Z"
+              fill="#a86d3c"
+              stroke="#f0d295"
+              strokeWidth="0.95"
+              strokeLinejoin="round"
+            />
+            {/* Cream icing smile & festive buttons */}
+            <circle cx="-2" cy="-12" r="0.9" fill="#f7ecda" />
+            <circle cx="2" cy="-12" r="0.9" fill="#f7ecda" />
+            <path d="M-2.2 -9.2 Q0 -7.5 2.2 -9.2" fill="none" stroke="#f7ecda" strokeWidth="0.9" strokeLinecap="round" />
+            <circle cx="0" cy="0.2" r="1.4" fill="#d33744" />
+            <circle cx="0" cy="4.2" r="1.4" fill="#21563b" />
+          </g>
+
+          {/* 10. Hanging Vintage Finial Christmas Bauble Ornament (lower-right) */}
+          <g transform="translate(246, 212)">
+            <line x1="0" y1="-21" x2="0" y2="-12" stroke="#e8ca8c" strokeWidth="1" />
+            <rect x="-3.4" y="-13" width="6.8" height="3.6" rx="0.9" fill="#ddb973" />
             <circle
               cx="0"
               cy="2"
-              r="11.5"
-              fill="#7c1d2b"
-              stroke="#e6c788"
-              strokeWidth="1.1"
+              r="12.5"
+              fill="#7c1a2a"
+              stroke="#ebd094"
+              strokeWidth="1.15"
             />
             <path
-              d="M-10.5 0 Q0 6 10.5 0 M-9.5 6 Q0 11 9.5 6"
+              d="M-11.5 -1 Q0 5.5 11.5 -1 M-10.5 5.5 Q0 11 10.5 5.5"
               fill="none"
-              stroke="#f2d598"
-              strokeWidth="0.9"
+              stroke="#f4d89b"
+              strokeWidth="0.95"
+              opacity="0.88"
+            />
+            <path
+              d="M0 -5 L1.4 -1.4 L5 0 L1.4 1.4 L0 5 L-1.4 1.4 L-5 0 L-1.4 -1.4 Z"
+              fill="#f5dc9f"
               opacity="0.85"
             />
-            <circle cx="-3.5" cy="-2" r="2" fill="rgba(255,244,218,0.28)" />
+            <circle cx="-4" cy="-3" r="2.1" fill="rgba(255,244,218,0.28)" />
           </g>
 
-          {/* Scattered tiny gold stars & snow dots */}
-          <circle cx="84" cy="20" r="1.4" fill="#f3d89c" opacity="0.78" />
-          <circle cx="84" cy="148" r="1.4" fill="#f3d89c" opacity="0.78" />
-          <circle cx="20" cy="84" r="1.4" fill="#f3d89c" opacity="0.78" />
-          <circle cx="148" cy="84" r="1.4" fill="#f3d89c" opacity="0.78" />
-          <path
-            d="M84 78 L85.4 82.6 L90 84 L85.4 85.4 L84 90 L82.6 85.4 L78 84 L82.6 82.6 Z"
-            fill="#f4daa0"
-            opacity="0.82"
-          />
+          {/* 11. Secondary Snow-Dusted Pine & Crystalline Snowflake Row (bottom staggered band) */}
+          <g transform="translate(96, 286)">
+            <path
+              d="M0 -17 L7 -7 L3.5 -7 L10.5 2.5 L5 2.5 L13.5 12 L-13.5 12 L-5 2.5 L-10.5 2.5 L-3.5 -7 L-7 -7 Z"
+              fill="#19442e"
+              stroke="#e1c181"
+              strokeWidth="0.95"
+              strokeLinejoin="round"
+            />
+            <rect x="-2" y="12" width="4" height="4.8" rx="0.7" fill="#9a6b3f" />
+            <circle cx="0" cy="-20" r="1.8" fill="#f5dc9f" />
+            <circle cx="-3" cy="4" r="1.4" fill="#d9444e" />
+            <circle cx="4" cy="8" r="1.4" fill="#f5dc9f" />
+          </g>
+
+          <g transform="translate(206, 288)" stroke="#ebd094" strokeWidth="1.05" strokeLinecap="round">
+            <line x1="0" y1="-13" x2="0" y2="13" />
+            <line x1="-11.2" y1="-6.5" x2="11.2" y2="6.5" />
+            <line x1="-11.2" y1="6.5" x2="11.2" y2="-6.5" />
+            <path d="M-2.6 -9.5 L0 -7 L2.6 -9.5 M-2.6 9.5 L0 7 L2.6 9.5" fill="none" />
+            <circle cx="0" cy="0" r="2" fill="#581421" stroke="#f5dc9f" strokeWidth="0.9" />
+          </g>
+
+          <g transform="translate(298, 286) rotate(-14)">
+            <path
+              d="M-3 12 L-3 -6 C-3 -12, 5.5 -12, 5.5 -6 C5.5 -4.2, 4.3 -3.2, 3 -3.2"
+              fill="none"
+              stroke="#f4e9d6"
+              strokeWidth="4.8"
+              strokeLinecap="round"
+            />
+            <path
+              d="M-3 12 L-3 -6 C-3 -12, 5.5 -12, 5.5 -6 C5.5 -4.2, 4.3 -3.2, 3 -3.2"
+              fill="none"
+              stroke="#b82433"
+              strokeWidth="4.8"
+              strokeDasharray="3.2 3.6"
+            />
+          </g>
+
+          {/* Organic twinkling champagne-gold 4-point stars & fine snowfall speckles */}
+          <g fill="#f5dc9f" opacity="0.82">
+            <path d="M100 22 L101.3 26.2 L105.5 27.5 L101.3 28.8 L100 33 L98.7 28.8 L94.5 27.5 L98.7 26.2 Z" />
+            <path d="M214 66 L215.1 69.4 L218.5 70.5 L215.1 71.6 L214 75 L212.9 71.6 L209.5 70.5 L212.9 69.4 Z" />
+            <path d="M164 166 L165.4 170.6 L170 172 L165.4 173.4 L164 178 L162.6 173.4 L158 172 L162.6 170.6 Z" />
+            <path d="M26 276 L27.2 279.8 L31 281 L27.2 282.2 L26 286 L24.8 282.2 L21 281 L24.8 279.8 Z" />
+            <path d="M294 188 L295.1 191.4 L298.5 192.5 L295.1 193.6 L294 197 L292.9 193.6 L289.5 192.5 L292.9 191.4 Z" />
+          </g>
+          <g fill="#f4e6c4" opacity="0.58">
+            <circle cx="80" cy="80" r="1.7" />
+            <circle cx="240" cy="80" r="1.7" />
+            <circle cx="80" cy="240" r="1.7" />
+            <circle cx="240" cy="240" r="1.7" />
+            <circle cx="16" cy="18" r="1.3" />
+            <circle cx="198" cy="18" r="1.2" />
+            <circle cx="70" cy="166" r="1.3" />
+            <circle cx="258" cy="166" r="1.4" />
+            <circle cx="152" cy="288" r="1.4" />
+            <circle cx="308" cy="88" r="1.2" />
+          </g>
         </pattern>
       </defs>
       <rect width="100%" height="100%" fill={`url(#${patternId})`} />
@@ -497,8 +736,8 @@ export function AtticTransitionCurtain({
 
       {/* =====================================================================
           UPPER TORN CHRISTMAS WRAPPING PAPER HALF (glides UPWARD on open!)
-          Leaves a crisp 22px center tear-strip channel (`calc(50% - 11px)` each)
-          sealed on the right by the intact tear strip and gleaming open on the left!
+          Full-height (`100vh`) inner wrapping sheet anchored at `top: 0` guarantees
+          100% seamless pattern continuity right across the center tear seam!
          ===================================================================== */}
       <div
         ref={topHalfRef}
@@ -506,30 +745,61 @@ export function AtticTransitionCurtain({
         className="absolute inset-x-0 top-0 will-change-transform"
         style={{ height: 'calc(50% - 11px)' }}
       >
-        <div
-          className="relative w-full h-full overflow-hidden"
-          style={wrappingPaperSurfaceStyle}
-        >
-          <FestiveChristmasWrappingPattern patternId="attic-xmas-wrap-top" />
+        <div className="relative w-full h-full overflow-hidden">
+          <div
+            className="pointer-events-none absolute inset-x-0 top-0 h-[100vh]"
+            style={wrappingPaperSurfaceStyle}
+          >
+            <FestiveChristmasWrappingPattern patternId="attic-xmas-wrap-top" />
+          </div>
 
           {/* Vertical Vintage Forest-Green & Gold-Trimmed Center Satin Ribbon */}
           <div
             aria-hidden="true"
-            className="pointer-events-none absolute top-0 bottom-0 left-1/2 -translate-x-1/2 w-[36px] sm:w-[44px] shadow-[0_0_24px_rgba(0,0,0,0.42)]"
+            className="pointer-events-none absolute top-0 bottom-0 left-1/2 -translate-x-1/2 w-[34px] sm:w-[42px] shadow-[0_0_24px_rgba(0,0,0,0.42)]"
             style={{
               background:
-                'linear-gradient(90deg, #133122 0%, #1f4f37 28%, #286446 50%, #1d4933 74%, #102a1d 100%)',
-              borderLeft: '1.5px solid rgba(235, 204, 138, 0.62)',
-              borderRight: '1.5px solid rgba(235, 204, 138, 0.62)',
+                'linear-gradient(90deg, #102a1d 0%, #1c4a33 26%, #286647 50%, #1b4630 74%, #0e2519 100%)',
+              borderLeft: '1.5px solid rgba(235, 204, 138, 0.65)',
+              borderRight: '1.5px solid rgba(235, 204, 138, 0.65)',
             }}
-          />
+          >
+            <div className="absolute inset-y-0 left-[4px] w-px bg-[#f3d9a0]/26" />
+            <div className="absolute inset-y-0 right-[4px] w-px bg-[#f3d9a0]/26" />
+          </div>
 
-          {/* Vintage Editorial Gift Header Stamp Resting on Upper Half */}
+          {/* Vintage Editorial Gift Tag Resting on Upper Half with Holly Crest */}
           <div className="pointer-events-none absolute inset-x-0 bottom-10 sm:bottom-12 flex flex-col items-center text-center px-6">
             <div
-              className="vintage-paper-surface px-5 sm:px-7 py-2.5 sm:py-3 rounded-[3px] border shadow-[0_14px_38px_rgba(0,0,0,0.46)]"
-              style={{ borderColor: 'rgba(208, 174, 110, 0.68)' }}
+              className="relative vintage-paper-surface px-5 sm:px-7 py-2.5 sm:py-3 rounded-[3px] border shadow-[0_14px_38px_rgba(0,0,0,0.48)]"
+              style={{ borderColor: 'rgba(208, 174, 110, 0.76)' }}
             >
+              {/* Delicate miniature holly crest perched at top center of gift card */}
+              <svg
+                aria-hidden="true"
+                viewBox="0 0 44 20"
+                className="absolute -top-[10px] left-1/2 -translate-x-1/2 w-[40px] h-[18px] drop-shadow-[0_2px_4px_rgba(0,0,0,0.35)]"
+              >
+                <path
+                  d="M22 10 C15 3, 6 4, 5 11 C11 14, 16 15, 22 10 Z"
+                  fill="#1f5338"
+                  stroke="#e3c384"
+                  strokeWidth="0.9"
+                />
+                <path
+                  d="M22 10 C29 3, 38 4, 39 11 C33 14, 28 15, 22 10 Z"
+                  fill="#1f5338"
+                  stroke="#e3c384"
+                  strokeWidth="0.9"
+                />
+                <circle cx="22" cy="9" r="2.7" fill="#c92e3b" stroke="#f5dc9f" strokeWidth="0.6" />
+                <circle cx="18.8" cy="11.8" r="2.2" fill="#de4550" stroke="#f5dc9f" strokeWidth="0.55" />
+                <circle cx="25.2" cy="11.8" r="2.2" fill="#b4222f" stroke="#f5dc9f" strokeWidth="0.55" />
+              </svg>
+              <div
+                className="pointer-events-none absolute inset-[3px] rounded-[2px] border"
+                style={{ borderColor: 'rgba(182, 144, 82, 0.28)' }}
+              />
               <div className="font-cinzel text-[8.5px] sm:text-[9.5px] tracking-[0.28em] uppercase text-[#7d2431]">
                 Merry Christmas · For You
               </div>
@@ -566,6 +836,7 @@ export function AtticTransitionCurtain({
 
       {/* =====================================================================
           LOWER TORN CHRISTMAS WRAPPING PAPER HALF (glides DOWNWARD on open!)
+          Inner `100vh` sheet anchored at `bottom: 0` continues the exact same pattern!
          ===================================================================== */}
       <div
         ref={bottomHalfRef}
@@ -573,23 +844,28 @@ export function AtticTransitionCurtain({
         className="absolute inset-x-0 bottom-0 will-change-transform"
         style={{ height: 'calc(50% - 11px)' }}
       >
-        <div
-          className="relative w-full h-full overflow-hidden"
-          style={wrappingPaperSurfaceStyle}
-        >
-          <FestiveChristmasWrappingPattern patternId="attic-xmas-wrap-bottom" />
+        <div className="relative w-full h-full overflow-hidden">
+          <div
+            className="pointer-events-none absolute inset-x-0 bottom-0 h-[100vh]"
+            style={wrappingPaperSurfaceStyle}
+          >
+            <FestiveChristmasWrappingPattern patternId="attic-xmas-wrap-bottom" />
+          </div>
 
           {/* Matching Vertical Forest-Green & Gold-Trimmed Satin Ribbon */}
           <div
             aria-hidden="true"
-            className="pointer-events-none absolute top-0 bottom-0 left-1/2 -translate-x-1/2 w-[36px] sm:w-[44px] shadow-[0_0_24px_rgba(0,0,0,0.42)]"
+            className="pointer-events-none absolute top-0 bottom-0 left-1/2 -translate-x-1/2 w-[34px] sm:w-[42px] shadow-[0_0_24px_rgba(0,0,0,0.42)]"
             style={{
               background:
-                'linear-gradient(90deg, #133122 0%, #1f4f37 28%, #286446 50%, #1d4933 74%, #102a1d 100%)',
-              borderLeft: '1.5px solid rgba(235, 204, 138, 0.62)',
-              borderRight: '1.5px solid rgba(235, 204, 138, 0.62)',
+                'linear-gradient(90deg, #102a1d 0%, #1c4a33 26%, #286647 50%, #1b4630 74%, #0e2519 100%)',
+              borderLeft: '1.5px solid rgba(235, 204, 138, 0.65)',
+              borderRight: '1.5px solid rgba(235, 204, 138, 0.65)',
             }}
-          />
+          >
+            <div className="absolute inset-y-0 left-[4px] w-px bg-[#f3d9a0]/26" />
+            <div className="absolute inset-y-0 right-[4px] w-px bg-[#f3d9a0]/26" />
+          </div>
 
           {/* Quiet Status Label / Error Retry Nestled Below Center Tear Seam */}
           <div
@@ -664,10 +940,11 @@ export function AtticTransitionCurtain({
       </div>
 
       {/* =====================================================================
-          CENTER HORIZONTAL TEAR-STRIP PROGRESS MECHANISM (`y = 50%`)
+          CENTER HORIZONTAL CROSS-RIBBON TEAR-STRIP PROGRESS MECHANISM (`y = 50%`)
           - Left [0 -> tear%]: Warm golden attic light gleaming out through the freshly torn crack
-          - Right [tear% -> 100%]: Intact festive gold-perforated Christmas tear strip waiting to tear
-          - Active Tip [tear%]: Tactile curled pull-tab + ribbon curl moving across as progress!
+          - Right [tear% -> 100%]: Matching forest-green & champagne-gold satin Christmas rip-ribbon
+            (forms a cohesive cross-ribboned holiday gift box with the vertical emerald ribbon!)
+          - Active Tip [tear%]: Curled champagne-satin peeled ribbon tail + embossed emerald/gold seal!
          ===================================================================== */}
       {/* Warm Light Spilling Through Already-Torn Left Crack */}
       <div
@@ -683,40 +960,60 @@ export function AtticTransitionCurtain({
         }}
       />
 
-      {/* Untorn Right Side: Intact Christmas Perforated Tear Strip Sealing the 22px Center Channel */}
+      {/* Untorn Right Side: Matching Emerald-Green & Gold Satin Christmas Cross-Ribbon Rip-Strip */}
       <div
         ref={untornSealRef}
         aria-hidden="true"
         data-attic-tear-strip="true"
-        className="pointer-events-none absolute right-0 top-1/2 -translate-y-1/2 h-[34px] z-20 flex flex-col justify-between overflow-hidden"
+        className="pointer-events-none absolute right-0 top-1/2 -translate-y-1/2 h-[32px] z-20 flex flex-col justify-between overflow-hidden"
         style={{
           left: '0%',
           background:
-            'linear-gradient(180deg, #4b121b 0%, #6d1c29 22%, #7d2231 50%, #681a26 78%, #471019 100%)',
-          boxShadow: '0 4px 18px rgba(0, 0, 0, 0.48)',
+            'linear-gradient(180deg, #0e261a 0%, #1b4831 24%, #276445 50%, #19432d 76%, #0d2318 100%)',
+          borderTop: '1.5px solid rgba(235, 204, 138, 0.72)',
+          borderBottom: '1.5px solid rgba(235, 204, 138, 0.72)',
+          boxShadow: '0 6px 18px rgba(0, 0, 0, 0.42), inset 0 1px 0 rgba(255, 240, 205, 0.16)',
         }}
       >
-        {/* Top gold perforation line */}
+        {/* Top subtle gold perforation stitch line */}
         <div
-          className="w-full h-[2px]"
+          className="w-full h-[2px] mt-[2px]"
           style={{
             backgroundImage:
-              'repeating-linear-gradient(90deg, rgba(242,216,158,0.82) 0px, rgba(242,216,158,0.82) 7px, transparent 7px, transparent 13px)',
+              'repeating-linear-gradient(90deg, rgba(244,218,162,0.58) 0px, rgba(244,218,162,0.58) 6px, transparent 6px, transparent 11px)',
           }}
         />
-        {/* Fine festive holly-gold weave inside tear strip */}
-        <div className="w-full h-px bg-[#f4daa2]/22" />
-        {/* Bottom gold perforation line */}
+        {/* Delicate woven champagne-gold festive diamond/star embroidery along ribbon center */}
+        <svg
+          aria-hidden="true"
+          className="w-full h-[14px] opacity-80"
+          preserveAspectRatio="none"
+        >
+          <defs>
+            <pattern id="attic-ribbon-embroidery" width="44" height="14" patternUnits="userSpaceOnUse">
+              <line x1="0" y1="7" x2="14" y2="7" stroke="rgba(242,216,158,0.28)" strokeWidth="0.8" />
+              <path
+                d="M22 2.5 L23.4 5.7 L26.5 7 L23.4 8.3 L22 11.5 L20.6 8.3 L17.5 7 L20.6 5.7 Z"
+                fill="#efd294"
+              />
+              <circle cx="10" cy="7" r="1.1" fill="#e6c480" opacity="0.72" />
+              <circle cx="34" cy="7" r="1.1" fill="#e6c480" opacity="0.72" />
+              <line x1="30" y1="7" x2="44" y2="7" stroke="rgba(242,216,158,0.28)" strokeWidth="0.8" />
+            </pattern>
+          </defs>
+          <rect width="100%" height="100%" fill="url(#attic-ribbon-embroidery)" />
+        </svg>
+        {/* Bottom subtle gold perforation stitch line */}
         <div
-          className="w-full h-[2px]"
+          className="w-full h-[2px] mb-[2px]"
           style={{
             backgroundImage:
-              'repeating-linear-gradient(90deg, rgba(242,216,158,0.82) 0px, rgba(242,216,158,0.82) 7px, transparent 7px, transparent 13px)',
+              'repeating-linear-gradient(90deg, rgba(244,218,162,0.58) 0px, rgba(244,218,162,0.58) 6px, transparent 6px, transparent 11px)',
           }}
         />
       </div>
 
-      {/* Active Moving Tear Pull-Tab & Curled Back Strip Tail (dead-center on y = 50% at exact `pct%`!) */}
+      {/* Active Moving Tear Pull-Tab & Curled Back Satin Ribbon Tail (dead-center on y = 50% at exact `pct%`!) */}
       <div
         ref={pullTabRef}
         aria-hidden="true"
@@ -724,28 +1021,32 @@ export function AtticTransitionCurtain({
         className="pointer-events-none absolute top-1/2 z-30 flex items-center"
         style={{
           left: '0%',
-          transform: 'translate(-88%, -50%)',
+          transform: 'translate(-84%, -50%)',
         }}
       >
-        {/* Curled-back cream reverse-side tail of the tearing ribbon strip */}
+        {/* Curled-back champagne-gold reverse satin tail of the peeled forest-green rip-ribbon */}
         <div
-          className="w-[54px] sm:w-[74px] h-[28px] rounded-l-full shadow-[0_6px_18px_rgba(0,0,0,0.52)] border-y border-l"
+          className="relative w-[56px] sm:w-[76px] h-[28px] rounded-l-full shadow-[0_6px_18px_rgba(0,0,0,0.5)] border-y border-l overflow-hidden"
           style={{
             background:
-              'linear-gradient(90deg, rgba(206, 184, 146, 0.35) 0%, #e7d6b6 36%, #f8f0df 72%, #d9c39b 100%)',
-            borderColor: 'rgba(232, 198, 134, 0.65)',
-          }}
-        />
-        {/* Embossed Burgundy & Gold Pull-Tab Handle right at the tearing edge */}
-        <div
-          className="-ml-2.5 w-[34px] h-[34px] rounded-full border-2 flex items-center justify-center shadow-[0_6px_22px_rgba(0,0,0,0.62)]"
-          style={{
-            background:
-              'radial-gradient(circle at 35% 32%, #a63242 0%, #6c1a27 70%, #440e17 100%)',
-            borderColor: '#ecd092',
+              'linear-gradient(90deg, rgba(210, 184, 134, 0.18) 0%, #dfc798 34%, #f7ecd4 68%, #d2b378 92%, #9a7a42 100%)',
+            borderColor: 'rgba(235, 204, 138, 0.72)',
           }}
         >
-          <span className="font-cinzel text-[13px] text-[#f7e3b9] leading-none">✦</span>
+          {/* Subtle inner satin fold crease line */}
+          <div className="absolute inset-x-0 top-[4px] h-px bg-[#fff8e8]/55" />
+          <div className="absolute inset-x-0 bottom-[4px] h-px bg-[#7a5a2b]/28" />
+        </div>
+        {/* Embossed Emerald & Antique-Gold Circular Pull Seal sitting cleanly above the curled satin tail */}
+        <div
+          className="relative z-10 -ml-3 w-[34px] h-[34px] rounded-full border-2 flex items-center justify-center shadow-[0_6px_22px_rgba(0,0,0,0.62)]"
+          style={{
+            background:
+              'radial-gradient(circle at 34% 30%, #2d7350 0%, #194730 68%, #0e281b 100%)',
+            borderColor: '#efd294',
+          }}
+        >
+          <span className="font-cinzel text-[13px] text-[#f9e7be] leading-none">✦</span>
         </div>
       </div>
     </div>
