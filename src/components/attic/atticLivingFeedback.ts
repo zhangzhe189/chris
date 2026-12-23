@@ -2,9 +2,9 @@ import * as THREE from 'three';
 import { dyno, type GsplatModifier } from '@sparkjsdev/spark';
 import type { AtticViewportVariant } from './atticAssets';
 import {
-  getCozyAudioContext,
   playCozyInteractionSfx,
   recordCozySfxDebug,
+  runWithCozyAudio,
 } from '../../utils/cozyInteractionAudio';
 
 export type AtticLivingTargetId =
@@ -578,33 +578,42 @@ export function playAtticAcousticCue(kind: AtticSoundKind, enabled = true, pitch
     playCozyInteractionSfx('book-place', true, pitchMul);
     return;
   }
-  recordCozySfxDebug(`attic:${kind}`);
-  const ctx = getCozyAudioContext();
-  if (!ctx) return;
-  try {
-    const now = ctx.currentTime;
+  runWithCozyAudio((ctx, dest) => {
+    recordCozySfxDebug(`attic:${kind}`, ctx.state);
+    const now = ctx.currentTime + 0.008;
     const playTone = (
       freq: number,
       offset: number,
       peak: number,
       decay: number,
-      type: OscillatorType = 'sine'
+      type: OscillatorType = 'sine',
+      freqEnd?: number
     ) => {
       const t0 = now + offset;
       const osc = ctx.createOscillator();
       const gain = ctx.createGain();
       osc.type = type;
       osc.frequency.setValueAtTime(freq, t0);
+      if (freqEnd !== undefined) {
+        osc.frequency.exponentialRampToValueAtTime(Math.max(24, freqEnd), t0 + decay);
+      }
       gain.gain.setValueAtTime(0.0001, t0);
       gain.gain.exponentialRampToValueAtTime(peak, t0 + 0.01);
       gain.gain.exponentialRampToValueAtTime(0.0001, t0 + decay);
       osc.connect(gain);
-      gain.connect(ctx.destination);
+      gain.connect(dest);
       osc.start(t0);
-      osc.stop(t0 + decay + 0.02);
+      osc.stop(t0 + decay + 0.03);
     };
 
-    const playSoftNoise = (offset: number, duration: number, freqHz: number, peak: number) => {
+    const playSoftNoise = (
+      offset: number,
+      duration: number,
+      freqHz: number,
+      peak: number,
+      q = 1.0,
+      filterType: BiquadFilterType = 'bandpass'
+    ) => {
       const sampleRate = ctx.sampleRate;
       const len = Math.max(1, Math.floor(sampleRate * duration));
       const buf = ctx.createBuffer(1, len, sampleRate);
@@ -615,66 +624,71 @@ export function playAtticAcousticCue(kind: AtticSoundKind, enabled = true, pitch
       const src = ctx.createBufferSource();
       src.buffer = buf;
       const filter = ctx.createBiquadFilter();
-      filter.type = 'bandpass';
+      filter.type = filterType;
       filter.frequency.value = freqHz;
-      filter.Q.value = 1.2;
+      filter.Q.value = q;
       const gain = ctx.createGain();
       gain.gain.setValueAtTime(peak, now + offset);
       src.connect(filter);
       filter.connect(gain);
-      gain.connect(ctx.destination);
+      gain.connect(dest);
       src.start(now + offset);
     };
 
     if (kind === 'pillow') {
-      playSoftNoise(0.0, 0.14, 520 * pitchMul, 0.032);
-      playTone(210 * pitchMul, 0.0, 0.012, 0.14, 'sine');
+      // Soft plush velvet pat (warm low fabric thump + subtle cotton rustle)
+      playSoftNoise(0.0, 0.16, 480 * pitchMul, 0.42, 0.85, 'lowpass');
+      playSoftNoise(0.01, 0.14, 1150 * pitchMul, 0.24, 1.0);
+      playTone(185 * pitchMul, 0.0, 0.20, 0.14, 'sine', 88 * pitchMul);
     } else if (kind === 'pillow-secret') {
-      playSoftNoise(0.0, 0.14, 540, 0.03);
-      playTone(1046.5, 0.09, 0.014, 0.42, 'sine');
-      playTone(1567.98, 0.21, 0.013, 0.54, 'triangle');
+      // Plush pat followed by warm secret-discovery celesta sparkle
+      playSoftNoise(0.0, 0.15, 500, 0.36, 0.85, 'lowpass');
+      playTone(185, 0.0, 0.16, 0.13, 'sine', 92);
+      playTone(1046.5, 0.08, 0.14, 0.46, 'sine');
+      playTone(1567.98, 0.19, 0.13, 0.58, 'triangle');
     } else if (kind === 'wreath') {
-      playSoftNoise(0.0, 0.18, 1600, 0.018);
-      playTone(2637.0, 0.02, 0.011, 0.34, 'sine');
-      playTone(3520.0, 0.11, 0.008, 0.28, 'sine');
+      playSoftNoise(0.0, 0.20, 1750, 0.28, 1.0);
+      playTone(2637.0, 0.02, 0.10, 0.38, 'sine');
+      playTone(3520.0, 0.11, 0.075, 0.32, 'sine');
     } else if (kind === 'lamp') {
-      playTone(1180 * pitchMul, 0.0, 0.017, 0.045, 'triangle');
-      playTone(540 * pitchMul, 0.018, 0.013, 0.055, 'sine');
+      // Crisp antique brass pull-chain switch click
+      playTone(1240 * pitchMul, 0.0, 0.18, 0.052, 'triangle', 680 * pitchMul);
+      playTone(540 * pitchMul, 0.02, 0.15, 0.065, 'sine', 280 * pitchMul);
     } else if (kind === 'lantern') {
-      playTone(920 * pitchMul, 0.0, 0.010, 0.26, 'sine');
-      playTone(1380 * pitchMul, 0.04, 0.007, 0.24, 'sine');
+      playTone(920 * pitchMul, 0.0, 0.12, 0.30, 'sine');
+      playTone(1380 * pitchMul, 0.045, 0.09, 0.28, 'sine');
     } else if (kind === 'candle-off') {
       // Soft gentle exhale breath extinguishing a tiny flame
-      playSoftNoise(0.0, 0.24, 920 * pitchMul, 0.024);
-      playTone(620 * pitchMul, 0.02, 0.006, 0.22, 'sine');
+      playSoftNoise(0.0, 0.28, 960 * pitchMul, 0.36, 0.9);
+      playTone(560 * pitchMul, 0.02, 0.065, 0.25, 'sine', 340 * pitchMul);
     } else if (kind === 'candle-on') {
       // Warm soft match spark + tender glow bloom chime
-      playSoftNoise(0.0, 0.08, 2200, 0.015);
-      playTone(880 * pitchMul, 0.03, 0.011, 0.34, 'sine');
-      playTone(1318.5 * pitchMul, 0.09, 0.009, 0.40, 'triangle');
+      playSoftNoise(0.0, 0.10, 2350, 0.26, 1.1);
+      playTone(880 * pitchMul, 0.03, 0.12, 0.38, 'sine');
+      playTone(1318.5 * pitchMul, 0.09, 0.10, 0.44, 'triangle');
     } else if (kind === 'fairy-lights') {
       // Delicate shimmering 3-note fairy bulb glissando
       const notes = [1567.98, 1975.53, 2637.02];
       notes.forEach((hz, i) => {
-        playTone(hz * pitchMul, i * 0.075, 0.011, 0.42, 'sine');
+        playTone(hz * pitchMul, i * 0.075, 0.11, 0.46, 'sine');
       });
     } else if (kind === 'music-box') {
       const melody = [1318.51, 1567.98, 1975.53, 2093.0, 1567.98];
       melody.forEach((hz, i) => {
-        playTone(hz, i * 0.16, 0.015, 0.72, 'sine');
-        playTone(hz * 2.0, i * 0.16, 0.004, 0.35, 'triangle');
+        playTone(hz, i * 0.16, 0.14, 0.78, 'sine');
+        playTone(hz * 2.0, i * 0.16, 0.042, 0.38, 'triangle');
       });
     } else if (kind === 'window') {
-      playTone(1760.0, 0.0, 0.009, 0.48, 'sine');
-      playTone(2349.3, 0.08, 0.007, 0.45, 'sine');
+      playTone(1760.0, 0.0, 0.10, 0.52, 'sine');
+      playTone(2349.3, 0.08, 0.08, 0.48, 'sine');
     } else if (kind === 'door') {
-      playTone(293.66, 0.0, 0.016, 0.14, 'triangle');
-      playTone(659.25, 0.05, 0.012, 0.45, 'sine');
-      playTone(987.77, 0.12, 0.011, 0.52, 'sine');
+      // Cozy wooden cabin latch + warm welcome chime
+      playTone(260, 0.0, 0.20, 0.14, 'triangle', 130);
+      playSoftNoise(0.0, 0.09, 440, 0.28, 0.9, 'lowpass');
+      playTone(659.25, 0.05, 0.12, 0.48, 'sine');
+      playTone(987.77, 0.12, 0.11, 0.56, 'sine');
     }
-  } catch {
-    // Ignore blocked audio context
-  }
+  });
 }
 
 export interface AtticLivingFrameState {

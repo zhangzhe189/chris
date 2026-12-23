@@ -2,9 +2,9 @@ import * as THREE from 'three';
 import { dyno, type GsplatModifier } from '@sparkjsdev/spark';
 import type { StockingId } from './cabinInteractiveData';
 import {
-  getCozyAudioContext,
   isCozyInteractionSoundEnabled,
   recordCozySfxDebug,
+  runWithCozyAudio,
 } from '../../utils/cozyInteractionAudio';
 
 export type SceneVariant = 'desktop' | 'mobile';
@@ -753,11 +753,9 @@ export function playCozyAcousticCue(
   pitchMul = 1.0
 ): void {
   if (!isCozyInteractionSoundEnabled()) return;
-  recordCozySfxDebug(`cabin:${kind}`);
-  const ctx = getCozyAudioContext();
-  if (!ctx) return;
-  try {
-    const now = ctx.currentTime;
+  runWithCozyAudio((ctx, dest) => {
+    recordCozySfxDebug(`cabin:${kind}`, ctx.state);
+    const now = ctx.currentTime + 0.008;
     const playTone = (
       freq: number,
       startOffset: number,
@@ -774,54 +772,52 @@ export function playCozyAcousticCue(
       g.gain.exponentialRampToValueAtTime(gainPeak, t0 + 0.009);
       g.gain.exponentialRampToValueAtTime(0.0001, t0 + decay);
       osc.connect(g);
-      g.connect(ctx.destination);
+      g.connect(dest);
       osc.start(t0);
-      osc.stop(t0 + decay + 0.02);
+      osc.stop(t0 + decay + 0.03);
     };
 
     if (kind === 'stocking') {
       // Delicate antique brass sleigh-bell shimmer + softer reversal tinkle
       for (const [off, pk, det] of [
-        [0.0, 0.022, 1.0],
-        [0.19, 0.01, 1.014],
+        [0.0, 0.15, 1.0],
+        [0.19, 0.08, 1.014],
       ] as const) {
-        playTone(2793.8 * pitchMul * det, off, pk, 0.34);
-        playTone(4186.0 * pitchMul * det, off, pk * 0.52, 0.24);
-        playTone(5640.0 * pitchMul * det, off, pk * 0.26, 0.16);
+        playTone(2793.8 * pitchMul * det, off, pk, 0.36);
+        playTone(4186.0 * pitchMul * det, off, pk * 0.52, 0.26);
+        playTone(5640.0 * pitchMul * det, off, pk * 0.26, 0.18);
       }
     } else if (kind === 'teddy') {
       // Warm gentle music-box / celesta two-note greeting
-      playTone(1046.5, 0.0, 0.016, 0.36, 'triangle');
-      playTone(1318.5, 0.11, 0.014, 0.44, 'sine');
+      playTone(1046.5, 0.0, 0.14, 0.38, 'triangle');
+      playTone(1318.5, 0.11, 0.13, 0.46, 'sine');
     } else if (kind === 'tree') {
       // Soft crystalline warm ornament chime
-      playTone(880.0 * pitchMul, 0.0, 0.013, 0.45);
-      playTone(1318.5 * pitchMul, 0.05, 0.011, 0.52);
+      playTone(880.0 * pitchMul, 0.0, 0.13, 0.48);
+      playTone(1318.5 * pitchMul, 0.05, 0.11, 0.54);
     } else if (kind === 'star') {
       // Ceremonial gentle ascending harp arpeggio synced with top-to-bottom illumination
       const notes = [1046.5, 1318.5, 1567.98, 1975.53];
-      notes.forEach((n, idx) => playTone(n, idx * 0.11, 0.015, 0.65));
+      notes.forEach((n, idx) => playTone(n, idx * 0.11, 0.13, 0.68));
     } else if (kind === 'window') {
       // Soft icy glass wind-chime whisper
-      playTone(1760.0, 0.0, 0.01, 0.55);
-      playTone(2349.3, 0.08, 0.008, 0.5);
+      playTone(1760.0, 0.0, 0.10, 0.56);
+      playTone(2349.3, 0.08, 0.085, 0.52);
     } else if (kind === 'fireplace') {
       // Cozy low warm whoosh / ember crackle pulse
-      playTone(165.0, 0.0, 0.018, 0.32, 'triangle');
-      playTone(246.9, 0.04, 0.01, 0.24, 'sine');
+      playTone(165.0, 0.0, 0.18, 0.34, 'triangle');
+      playTone(246.9, 0.04, 0.11, 0.26, 'sine');
     } else if (kind === 'candle') {
-      playTone(1480.0 * pitchMul, 0.0, 0.008, 0.26);
+      playTone(1480.0 * pitchMul, 0.0, 0.095, 0.28);
     } else if (kind === 'cocoa') {
-      playTone(659.25, 0.0, 0.01, 0.34, 'sine');
-      playTone(987.77, 0.07, 0.007, 0.32, 'sine');
+      playTone(659.25, 0.0, 0.11, 0.36, 'sine');
+      playTone(987.77, 0.07, 0.085, 0.34, 'sine');
     } else if (kind === 'lamp') {
       // Tactile antique brass pull-chain / toggle click
-      playTone(1180.0 * pitchMul, 0.0, 0.018, 0.045, 'triangle');
-      playTone(540.0 * pitchMul, 0.018, 0.014, 0.055, 'sine');
+      playTone(1180.0 * pitchMul, 0.0, 0.16, 0.052, 'triangle');
+      playTone(540.0 * pitchMul, 0.018, 0.13, 0.062, 'sine');
     }
-  } catch {
-    // Gracefully skip audio cue if blocked
-  }
+  });
 }
 
 // Smooth bell-shaped temporary boost curve: easeIn -> warmHold -> easeOut -> 0
