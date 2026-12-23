@@ -66,6 +66,7 @@ export function HiddenAttic25DScene({
   const [sillCandleOn, setSillCandleOn] = useState(true);
   const [nookCandleOn, setNookCandleOn] = useState(true);
   const [rightLanternOn, setRightLanternOn] = useState(true);
+  const [curtainsClosed, setCurtainsClosed] = useState(false); // Default OPEN
   const [fairyMode, setFairyMode] = useState<AtticFairyLightMode>('breathe');
   const [livingToast, setLivingToast] = useState<string | null>(null);
   const [ready, setReady] = useState(false);
@@ -166,9 +167,19 @@ export function HiddenAttic25DScene({
       playAtticAcousticCue('book', soundEnabled);
       showToast(getAtticLivingTargetById('bench-book').toastZh ?? '');
     } else if (id === 'window-view') {
-      playAtticAcousticCue('window', soundEnabled);
-      flurryUntilRef.current = performance.now() + 5000;
-      showToast(getAtticLivingTargetById('window-view').toastZh ?? '');
+      setCurtainsClosed((prev) => {
+        const next = !prev;
+        playAtticAcousticCue(next ? 'curtain-close' : 'curtain-open', soundEnabled);
+        if (!next) {
+          flurryUntilRef.current = performance.now() + 5000;
+        }
+        showToast(
+          next
+            ? '酒红窗帘 · 轻轻合上，阁楼更显私密温暖'
+            : '酒红窗帘 · 缓缓拉开，窗外冬夜飞雪静谧'
+        );
+        return next;
+      });
     }
   };
 
@@ -314,22 +325,33 @@ export function HiddenAttic25DScene({
         isPortrait: variant === 'mobile',
         activeTarget,
         locked: interactionLocked,
+        curtainClosed: curtainsClosed,
       }),
       triggerTarget: (id: AtticCoreTargetId) => onTriggerCoreTarget(id),
+      toggleCurtain: () => handleLivingClick('window-view'),
     };
     (window as unknown as { __atticDebug?: typeof debugHandle }).__atticDebug = debugHandle;
     return () => {
       delete (window as unknown as { __atticDebug?: unknown }).__atticDebug;
     };
-  }, [ready, isLite, variant, activeTarget, interactionLocked, onTriggerCoreTarget]);
+  }, [ready, isLite, variant, activeTarget, interactionLocked, curtainsClosed, onTriggerCoreTarget]);
 
   const dragRef = useRef({ active: false, startX: 0, startPan: 0, dragged: false });
   const hoveredDef = hoveredId
-    ? isAtticLivingTarget(hoveredId)
-      ? getAtticLivingTargetById(hoveredId)
-      : getAtticAnchorById(hoveredId)
+    ? hoveredId === 'window-view'
+      ? {
+          ...getAtticLivingTargetById('window-view'),
+          hintZh: curtainsClosed
+            ? '拉开酒红窗帘，重赏冬夜雪林'
+            : '轻拉酒红窗帘，收起冬夜雪景',
+        }
+      : isAtticLivingTarget(hoveredId)
+        ? getAtticLivingTargetById(hoveredId)
+        : getAtticAnchorById(hoveredId)
     : null;
   const [wx0, wy0, wx1, wy1] = assets.windowRect;
+  const [cx0, cy0, cx1, cy1] = assets.curtainRect;
+  const seamPct = assets.curtainSeamU * 100;
 
   return (
     <div
@@ -379,15 +401,55 @@ export function HiddenAttic25DScene({
         <canvas
           ref={canvasRef}
           aria-hidden="true"
-          className="pointer-events-none absolute mix-blend-screen"
+          className="pointer-events-none absolute mix-blend-screen transition-opacity duration-700"
           style={{
             left: `${wx0 * 100}%`,
             top: `${wy0 * 100}%`,
             width: `${(wx1 - wx0) * 100}%`,
             height: `${(wy1 - wy0) * 100}%`,
-            opacity: 0.72,
+            opacity: curtainsClosed ? 0 : 0.72,
           }}
         />
+
+        {/* Dual-Panel Sliding Burgundy Velvet Curtains (2.5D Fallback Parity, Pillow-Occluded!) */}
+        <div
+          aria-hidden="true"
+          data-attic-25d-curtains={curtainsClosed ? 'closed' : 'open'}
+          className="pointer-events-none absolute"
+          style={{
+            left: `${cx0 * 100}%`,
+            top: `${cy0 * 100}%`,
+            width: `${(cx1 - cx0) * 100}%`,
+            height: `${(cy1 - cy0) * 100}%`,
+          }}
+        >
+          {/* Left Panel draws smoothly rightward from 0 -> seamPct */}
+          <img
+            src={assets.curtainClosedRgba}
+            alt=""
+            draggable={false}
+            className="absolute inset-0 w-full h-full object-fill transition-[clip-path,opacity] duration-[860ms] ease-in-out"
+            style={{
+              clipPath: curtainsClosed
+                ? `inset(0 ${(100 - seamPct).toFixed(2)}% 0 0)`
+                : 'inset(0 100% 0 0)',
+              opacity: curtainsClosed ? 1 : 0,
+            }}
+          />
+          {/* Right Panel draws smoothly leftward from 100% -> seamPct */}
+          <img
+            src={assets.curtainClosedRgba}
+            alt=""
+            draggable={false}
+            className="absolute inset-0 w-full h-full object-fill transition-[clip-path,opacity] duration-[860ms] ease-in-out"
+            style={{
+              clipPath: curtainsClosed
+                ? `inset(0 0 0 ${seamPct.toFixed(2)}%)`
+                : 'inset(0 0 0 100%)',
+              opacity: curtainsClosed ? 1 : 0,
+            }}
+          />
+        </div>
 
         {/* Subtle Desk Lamp & Sill Lantern Dimming Overlays in 2.5D Fallback */}
         {!deskLampOn && (
@@ -468,6 +530,9 @@ export function HiddenAttic25DScene({
         {/* Living Light-Interaction Regions (window below foreground props) */}
         {!interactionLocked &&
           ATTIC_LIVING_TARGETS.map((living) => {
+            if (curtainsClosed && (living.id === 'sill-candle' || living.id === 'sill-lantern')) {
+              return null;
+            }
             const rect = variant === 'mobile' ? living.mobileUvRect : living.desktopUvRect;
             if (!rect) return null;
             const [u0, v0, u1, v1] = rect;

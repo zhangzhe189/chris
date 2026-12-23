@@ -153,13 +153,13 @@ export const ATTIC_LIVING_TARGETS: AtticLivingTargetDef[] = [
   },
   {
     id: 'window-view',
-    labelZh: '阁楼四格雪窗',
-    labelEn: 'Attic Snow Window',
-    hintZh: '轻叩玻璃，唤起一阵窗外细雪',
-    toastZh: '冬夜雪窗 · 窗外掠过一阵细雪',
-    desktopUvRect: [0.415, 0.195, 0.588, 0.482],
-    mobileUvRect: [0.386, 0.412, 0.615, 0.562],
-    auraColor: [0.76, 0.90, 1.0],
+    labelZh: '酒红丝绒窗帘',
+    labelEn: 'Velvet Curtains',
+    hintZh: '轻拉酒红窗帘，收起冬夜雪景',
+    toastZh: '酒红窗帘 · 轻轻合上，阁楼更显私密温暖',
+    desktopUvRect: [0.386, 0.162, 0.6145, 0.542],
+    mobileUvRect: [0.350, 0.405, 0.650, 0.588],
+    auraColor: [0.92, 0.56, 0.62],
     isBackgroundSurface: true,
   },
 ];
@@ -230,132 +230,132 @@ interface AtticLiving3DProfile {
 export const ATTIC_LIVING_3D_PROFILES: Record<AtticViewportVariant, AtticLiving3DProfile> = {
   desktop: {
     colliders: {
-      'pillow-pine': { pos3: [-0.555, -0.094, -4.34], size3: [0.40, 0.28, 0.36] },
-      'pillow-burgundy-left': { pos3: [-0.900, -0.115, -4.18], size3: [0.34, 0.38, 0.38] },
-      'pillow-burgundy-right': { pos3: [0.892, -0.134, -4.25], size3: [0.42, 0.32, 0.40] },
-      'wall-wreath': { pos3: [1.055, 0.585, -5.36], size3: [0.48, 0.56, 0.22] },
-      'fairy-lights': { pos3: [0.0, 1.30, -5.36], size3: [1.56, 0.34, 0.45] },
-      'desk-lamp': { pos3: [-1.46, 0.16, -2.76], size3: [0.46, 0.42, 0.44] },
-      'sill-candle': { pos3: [-0.330, 0.129, -5.352], size3: [0.22, 0.24, 0.32] },
-      'left-nook-candle': { pos3: [-1.267, 0.247, -4.115], size3: [0.24, 0.28, 0.36] },
-      'sill-lantern': { pos3: [0.457, 0.204, -5.347], size3: [0.24, 0.32, 0.34] },
-      'right-lantern': { pos3: [1.515, -0.300, -2.590], size3: [0.22, 0.32, 0.32] },
-      'jewelry-box': { pos3: [1.365, -0.276, -2.726], size3: [0.25, 0.18, 0.36] },
-      'bench-book': { pos3: [0.586, -0.523, -3.376], size3: [0.34, 0.16, 0.32] },
-      'window-view': { pos3: [0.011, 0.644, -5.637], size3: [1.22, 1.14, 0.42] },
+      'pillow-pine': { pos3: [-0.572, -0.094, -4.46], size3: [0.42, 0.28, 0.40] },
+      'pillow-burgundy-left': { pos3: [-0.948, -0.115, -4.30], size3: [0.34, 0.38, 0.38] },
+      'pillow-burgundy-right': { pos3: [0.926, -0.138, -4.39], size3: [0.42, 0.32, 0.42] },
+      'wall-wreath': { pos3: [1.105, 0.612, -5.58], size3: [0.54, 0.62, 0.26] },
+      'fairy-lights': { pos3: [0.0, 1.35, -5.56], size3: [1.62, 0.34, 0.48] },
+      'desk-lamp': { pos3: [-1.45, 0.14, -2.84], size3: [0.46, 0.42, 0.44] },
+      'sill-candle': { pos3: [-0.346, 0.135, -5.610], size3: [0.22, 0.24, 0.32] },
+      'left-nook-candle': { pos3: [-1.284, 0.251, -4.169], size3: [0.24, 0.28, 0.36] },
+      'sill-lantern': { pos3: [0.471, 0.179, -5.507], size3: [0.24, 0.32, 0.34] },
+      'right-lantern': { pos3: [1.523, -0.275, -2.623], size3: [0.22, 0.32, 0.32] },
+      'jewelry-box': { pos3: [1.378, -0.278, -2.751], size3: [0.25, 0.18, 0.38] },
+      'bench-book': { pos3: [0.594, -0.530, -3.425], size3: [0.35, 0.16, 0.34] },
+      'window-view': { pos3: [0.008, 0.560, -5.56], size3: [1.66, 1.48, 0.48] },
     },
     fairyExtraColliders: [
-      { pos3: [-1.06, 0.96, -4.75], size3: [0.76, 0.26, 0.55] },
-      { pos3: [1.34, 1.02, -4.85], size3: [0.78, 0.24, 0.52] },
+      { pos3: [-1.10, 0.98, -4.90], size3: [0.78, 0.26, 0.56] },
+      { pos3: [1.38, 1.04, -5.02], size3: [0.80, 0.24, 0.54] },
     ],
-    // Measured PLY: pillow_pine x=[-0.735..-0.393], y=[-0.198..0.020], z_front=-4.24, green_back z=-4.90
+    // Measured from rebuilt curtain-open PLY: pillow_pine x=[-0.750..-0.393], y=[-0.207..0.021], z_med=-4.521
     pillowPine: {
-      c: [-0.558, -0.092, -4.34],
-      r: [0.195, 0.128, 0.21],
-      baseY: -0.208,
-      zBack: -4.58,
-      xMin: -0.755,
-      xMax: -0.355,
+      c: [-0.572, -0.094, -4.48],
+      r: [0.198, 0.130, 0.24],
+      baseY: -0.214,
+      zBack: -4.78,
+      xMin: -0.770,
+      xMax: -0.370,
     },
-    // Measured PLY: pillow_bl x=[-1.039..-0.775], y=[-0.255..0.036], z_front=-4.09, z_med=-4.21
+    // Measured PLY: pillow_bl x=[-1.076..-0.822], y=[-0.265..0.036], z_med=-4.300
     pillowBurgL: {
-      c: [-0.902, -0.112, -4.18],
-      r: [0.165, 0.168, 0.20],
-      baseY: -0.272,
-      zBack: -4.44,
-      xMin: -1.075,
-      xMax: -0.742,
+      c: [-0.948, -0.115, -4.30],
+      r: [0.168, 0.170, 0.22],
+      baseY: -0.276,
+      zBack: -4.58,
+      xMin: -1.115,
+      xMax: -0.780,
     },
-    // Measured PLY: pillow_br x=[0.766..1.041], y=[-0.233..-0.033], z_front=-4.14, z_med=-4.30
+    // Measured PLY: pillow_br x=[0.781..1.071], y=[-0.242..-0.034], z_med=-4.389
     pillowBurgR: {
-      c: [0.896, -0.132, -4.24],
-      r: [0.186, 0.145, 0.23],
-      baseY: -0.258,
-      zBack: -4.54,
-      xMin: 0.715,
-      xMax: 1.085,
+      c: [0.926, -0.138, -4.39],
+      r: [0.188, 0.145, 0.25],
+      baseY: -0.260,
+      zBack: -4.72,
+      xMin: 0.740,
+      xMax: 1.115,
     },
-    // Measured PLY: wall_next z=-5.478; wreath_ring x=[0.869..1.253], y=[0.487..0.825], z_front=-5.314;
-    // wreath_hole center (1.066, 0.665) radius ~0.06; wreath_bow x=[0.986..1.151], y=[0.316..0.471], z=-5.337
+    // Measured PLY: wall_next z=-5.735; wreath_ring x=[0.922..1.305], y=[0.524..0.882], z_med=-5.634;
+    // wreath_bow x=[1.031..1.200], y=[0.318..0.467], z_med=-5.564
     wreath: {
-      ringC: [1.060, 0.656, -5.365],
-      ringR: [0.198, 0.178],
+      ringC: [1.114, 0.702, -5.610],
+      ringR: [0.202, 0.188],
       holeInnerFrac: 0.36,
-      bowC: [1.062, 0.394, -5.340],
-      bowR: [0.088, 0.095],
-      ringPivotY: 0.835,
-      bowPivotY: 0.485,
-      wallZ: -5.432,
+      bowC: [1.115, 0.394, -5.564],
+      bowR: [0.092, 0.096],
+      ringPivotY: 0.890,
+      bowPivotY: 0.486,
+      wallZ: -5.695,
     },
-    deskLampPool: { c: [-1.34, -0.12, -2.72], rad: 1.05 },
-    sillLanternPool: { c: [0.457, 0.204, -5.347], rad: 0.50 },
-    sillCandlePool: { c: [-0.330, 0.129, -5.352], rad: 0.38 },
-    nookCandlePool: { c: [-1.267, 0.247, -4.115], rad: 0.42 },
-    rightLanternPool: { c: [1.506, -0.271, -2.593], rad: 0.56 },
+    deskLampPool: { c: [-1.38, -0.10, -2.82], rad: 1.08 },
+    sillLanternPool: { c: [0.471, 0.179, -5.507], rad: 0.52 },
+    sillCandlePool: { c: [-0.346, 0.135, -5.610], rad: 0.40 },
+    nookCandlePool: { c: [-1.284, 0.251, -4.169], rad: 0.44 },
+    rightLanternPool: { c: [1.523, -0.275, -2.623], rad: 0.56 },
     fairyBandMinY: 0.42,
   },
   mobile: {
     colliders: {
-      'pillow-pine': { pos3: [-0.614, -0.720, -6.92], size3: [0.46, 0.36, 0.46] },
-      'pillow-burgundy-left': { pos3: [-1.038, -0.685, -6.76], size3: [0.40, 0.46, 0.46] },
-      'pillow-burgundy-right': { pos3: [1.012, -0.755, -6.90], size3: [0.48, 0.40, 0.48] },
-      'wall-wreath': { pos3: [1.190, 0.095, -8.375], size3: [0.56, 0.78, 0.28] },
-      'fairy-lights': { pos3: [0.0, 1.82, -5.80], size3: [2.15, 0.62, 1.40] },
-      'desk-lamp': { pos3: [-1.42, -0.14, -4.76], size3: [0.48, 0.52, 0.52] },
-      'sill-candle': { pos3: [-0.384, -0.534, -8.489], size3: [0.28, 0.32, 0.38] },
-      'left-nook-candle': { pos3: [-1.548, -0.179, -7.108], size3: [0.28, 0.34, 0.40] },
-      'sill-lantern': { pos3: [0.530, -0.407, -8.516], size3: [0.28, 0.48, 0.42] },
-      'jewelry-box': { pos3: [1.519, -0.792, -4.670], size3: [0.28, 0.24, 0.44] },
-      'bench-book': { pos3: [0.663, -1.137, -5.354], size3: [0.40, 0.22, 0.44] },
-      'window-view': { pos3: [0.003, 0.142, -8.699], size3: [1.41, 1.64, 0.50] },
+      'pillow-pine': { pos3: [-0.650, -0.756, -7.42], size3: [0.48, 0.36, 0.50] },
+      'pillow-burgundy-left': { pos3: [-1.116, -0.732, -7.15], size3: [0.42, 0.46, 0.48] },
+      'pillow-burgundy-right': { pos3: [1.085, -0.788, -7.26], size3: [0.48, 0.40, 0.50] },
+      'wall-wreath': { pos3: [1.275, 0.155, -8.92], size3: [0.64, 0.86, 0.34] },
+      'fairy-lights': { pos3: [0.0, 1.92, -6.10], size3: [2.20, 0.64, 1.45] },
+      'desk-lamp': { pos3: [-1.38, -0.16, -4.83], size3: [0.50, 0.52, 0.52] },
+      'sill-candle': { pos3: [-0.415, -0.576, -9.163], size3: [0.28, 0.32, 0.38] },
+      'left-nook-candle': { pos3: [-1.652, -0.191, -7.586], size3: [0.28, 0.34, 0.40] },
+      'sill-lantern': { pos3: [0.572, -0.497, -9.186], size3: [0.28, 0.48, 0.42] },
+      'jewelry-box': { pos3: [1.586, -0.827, -4.876], size3: [0.28, 0.24, 0.46] },
+      'bench-book': { pos3: [0.692, -1.188, -5.594], size3: [0.42, 0.22, 0.46] },
+      'window-view': { pos3: [0.003, 0.055, -8.96], size3: [2.05, 2.02, 0.56] },
     },
     fairyExtraColliders: [
-      { pos3: [0.0, 0.96, -8.45], size3: [1.65, 0.42, 0.55] },
+      { pos3: [0.0, 1.02, -8.95], size3: [1.75, 0.44, 0.56] },
     ],
-    // Measured PLY: pillow_pine x=[-0.810..-0.421], y=[-0.839..-0.595], z_front=-6.61, green_back=-7.81
+    // Measured from rebuilt curtain-open mobile PLY: pillow_pine x=[-0.853..-0.447], y=[-0.884..-0.629], z_med=-7.417
     pillowPine: {
-      c: [-0.614, -0.718, -6.92],
-      r: [0.225, 0.145, 0.34],
-      baseY: -0.848,
-      zBack: -7.32,
-      xMin: -0.842,
-      xMax: -0.385,
-    },
-    // Measured PLY: pillow_bl x=[-1.213..-0.888], y=[-0.871..-0.517], z_front=-6.63, z_med=-6.78
-    pillowBurgL: {
-      c: [-1.045, -0.692, -6.78],
-      r: [0.195, 0.205, 0.30],
-      baseY: -0.888,
-      zBack: -7.14,
-      xMin: -1.255,
-      xMax: -0.848,
-    },
-    // Measured PLY: pillow_br x=[0.868..1.199], y=[-0.868..-0.644], z_front=-6.60, z_med=-6.96
-    pillowBurgR: {
-      c: [1.020, -0.755, -6.88],
-      r: [0.216, 0.158, 0.34],
+      c: [-0.650, -0.756, -7.42],
+      r: [0.232, 0.148, 0.36],
       baseY: -0.892,
-      zBack: -7.30,
-      xMin: 0.815,
-      xMax: 1.245,
+      zBack: -7.85,
+      xMin: -0.885,
+      xMax: -0.415,
     },
-    // Measured PLY: wall_next z=-8.573; wreath_ring x=[0.988..1.410], y=[-0.088..0.406], z_front=-8.278;
-    // wreath_hole center (1.204, 0.172); wreath_bow x=[1.114..1.305], y=[-0.293..-0.090], z_med=-8.425
+    // Measured PLY: pillow_bl x=[-1.291..-0.942], y=[-0.918..-0.545], z_med=-7.148
+    pillowBurgL: {
+      c: [-1.116, -0.732, -7.15],
+      r: [0.202, 0.210, 0.32],
+      baseY: -0.930,
+      zBack: -7.56,
+      xMin: -1.325,
+      xMax: -0.900,
+    },
+    // Measured PLY: pillow_br x=[0.910..1.260], y=[-0.905..-0.672], z_med=-7.257
+    pillowBurgR: {
+      c: [1.085, -0.788, -7.26],
+      r: [0.222, 0.162, 0.36],
+      baseY: -0.922,
+      zBack: -7.70,
+      xMin: 0.865,
+      xMax: 1.310,
+    },
+    // Measured PLY: wall_next z=-9.089; wreath_ring x=[1.057..1.495], y=[-0.005..0.458], z_med=-8.956;
+    // wreath_bow x=[1.207..1.389], y=[-0.328..-0.077], z_med=-8.941
     wreath: {
-      ringC: [1.198, 0.160, -8.385],
-      ringR: [0.222, 0.255],
+      ringC: [1.276, 0.226, -8.950],
+      ringR: [0.232, 0.252],
       holeInnerFrac: 0.36,
-      bowC: [1.202, -0.190, -8.395],
-      bowR: [0.105, 0.125],
-      ringPivotY: 0.420,
-      bowPivotY: -0.070,
-      wallZ: -8.505,
+      bowC: [1.296, -0.202, -8.941],
+      bowR: [0.108, 0.132],
+      ringPivotY: 0.478,
+      bowPivotY: -0.068,
+      wallZ: -9.045,
     },
-    deskLampPool: { c: [-1.32, -0.52, -4.72], rad: 1.38 },
-    sillLanternPool: { c: [0.530, -0.407, -8.516], rad: 0.65 },
-    sillCandlePool: { c: [-0.384, -0.534, -8.489], rad: 0.50 },
-    nookCandlePool: { c: [-1.548, -0.179, -7.108], rad: 0.55 },
-    rightLanternPool: { c: [1.95, -0.78, -4.55], rad: 0.45 },
+    deskLampPool: { c: [-1.36, -0.50, -4.82], rad: 1.40 },
+    sillLanternPool: { c: [0.572, -0.497, -9.186], rad: 0.68 },
+    sillCandlePool: { c: [-0.415, -0.576, -9.163], rad: 0.52 },
+    nookCandlePool: { c: [-1.652, -0.191, -7.586], rad: 0.58 },
+    rightLanternPool: { c: [2.05, -0.82, -4.80], rad: 0.48 },
     fairyBandMinY: 0.25,
   },
 };
@@ -570,6 +570,8 @@ export type AtticSoundKind =
   | 'music-box'
   | 'book'
   | 'window'
+  | 'curtain-close'
+  | 'curtain-open'
   | 'door';
 
 export function playAtticAcousticCue(kind: AtticSoundKind, enabled = true, pitchMul = 1.0): void {
@@ -681,6 +683,20 @@ export function playAtticAcousticCue(kind: AtticSoundKind, enabled = true, pitch
     } else if (kind === 'window') {
       playTone(1760.0, 0.0, 0.10, 0.52, 'sine');
       playTone(2349.3, 0.08, 0.08, 0.48, 'sine');
+    } else if (kind === 'curtain-close' || kind === 'curtain-open') {
+      // Heavy burgundy velvet drape gliding smoothly along brass curtain rings
+      const isOpen = kind === 'curtain-open';
+      playSoftNoise(0.0, 0.58, isOpen ? 540 : 420, 0.34, 0.72, 'bandpass');
+      playSoftNoise(0.08, 0.48, isOpen ? 1020 : 780, 0.18, 0.9, 'bandpass');
+      const ringFreqs = isOpen ? [2180, 2460, 2720, 3040] : [2860, 2520, 2240, 1980];
+      ringFreqs.forEach((hz, i) => {
+        playTone(hz * pitchMul, 0.03 + i * 0.085, 0.048, 0.09, 'triangle', hz * 0.92);
+      });
+      if (isOpen) {
+        // Subtle crisp winter sparkle chime as the snowy pine window is revealed
+        playTone(1567.98, 0.32, 0.075, 0.48, 'sine');
+        playTone(2093.0, 0.41, 0.062, 0.46, 'sine');
+      }
     } else if (kind === 'door') {
       // Cozy wooden cabin latch + warm welcome chime
       playTone(260, 0.0, 0.20, 0.14, 'triangle', 130);
@@ -706,6 +722,8 @@ export interface AtticLivingFrameState {
   fairyWaveStrength: number;
   fairyPulseProgress: number;
   windowFlurry: number;
+  curtainClosed: boolean;
+  curtainCloseAmount: number;
   anyAnimating: boolean;
 }
 
@@ -729,6 +747,8 @@ export interface AtticLivingController {
   triggerMusicBox: (soundEnabled: boolean) => void;
   triggerBook: (soundEnabled: boolean) => void;
   triggerWindowFlurry: (soundEnabled: boolean) => void;
+  toggleCurtain: (reducedMotion: boolean, soundEnabled: boolean) => boolean;
+  isCurtainClosed: () => boolean;
   update: (dt: number) => AtticLivingFrameState;
   getDebugState: () => {
     pillowAnglesDeg: [number, number, number];
@@ -741,6 +761,8 @@ export interface AtticLivingController {
     rightLanternOn: boolean;
     fairyMode: AtticFairyLightMode;
     windowFlurry: number;
+    curtainClosed: boolean;
+    curtainCloseAmount: number;
   };
 }
 
@@ -822,6 +844,13 @@ export function createAtticLivingController(variant: AtticViewportVariant): Atti
 
   let windowFlurryTime = -1;
   let windowFlurryVal = 0;
+  let curtainClosed = false; // Default OPEN on entry as requested!
+  let curtainCloseAmount = 0;
+  let curtainAnimActive = false;
+  let curtainAnimElapsed = 0;
+  let curtainAnimFrom = 0;
+  let curtainAnimTo = 0;
+  const CURTAIN_ANIM_DURATION_S = 0.92;
   let needsFlush = false;
 
   const frameState: AtticLivingFrameState = {
@@ -839,6 +868,8 @@ export function createAtticLivingController(variant: AtticViewportVariant): Atti
     fairyWaveStrength: 0,
     fairyPulseProgress: -1,
     windowFlurry: 0,
+    curtainClosed: false,
+    curtainCloseAmount: 0,
     anyAnimating: false,
   };
 
@@ -954,6 +985,28 @@ export function createAtticLivingController(variant: AtticViewportVariant): Atti
     playAtticAcousticCue('window', soundEnabled);
   };
 
+  const toggleCurtain = (reducedMotion: boolean, soundEnabled: boolean): boolean => {
+    curtainClosed = !curtainClosed;
+    const goal = curtainClosed ? 1 : 0;
+    if (reducedMotion) {
+      curtainCloseAmount = goal;
+      curtainAnimActive = false;
+    } else {
+      curtainAnimFrom = curtainCloseAmount;
+      curtainAnimTo = goal;
+      curtainAnimElapsed = 0;
+      curtainAnimActive = true;
+    }
+    if (!curtainClosed) {
+      // Gentle welcoming flurry of winter snow outside when unveiling the window
+      windowFlurryTime = 0.001;
+    }
+    playAtticAcousticCue(curtainClosed ? 'curtain-close' : 'curtain-open', soundEnabled);
+    return curtainClosed;
+  };
+
+  const isCurtainClosed = () => curtainClosed;
+
   const stepDim = (cur: number, target: number, rate: number, dt: number): [number, boolean] => {
     if (Math.abs(target - cur) <= 0.002) return [target, false];
     let next = cur + (target - cur) * (1 - Math.exp(-dt * rate));
@@ -1064,6 +1117,19 @@ export function createAtticLivingController(variant: AtticViewportVariant): Atti
       }
     }
 
+    if (curtainAnimActive) {
+      curtainAnimElapsed += safeDt;
+      const rawT = Math.min(1, curtainAnimElapsed / CURTAIN_ANIM_DURATION_S);
+      // Natural heavy velvet drape glide: gentle launch, steady draw, cushioned settle
+      const eased =
+        rawT < 0.5 ? 2.0 * rawT * rawT : 1.0 - Math.pow(-2.0 * rawT + 2.0, 2.6) / 2.0;
+      curtainCloseAmount = curtainAnimFrom + (curtainAnimTo - curtainAnimFrom) * eased;
+      if (rawT >= 1) {
+        curtainCloseAmount = curtainAnimTo;
+        curtainAnimActive = false;
+      }
+    }
+
     pillowVec.set(springs[0].theta, springs[1].theta, springs[2].theta, plushVals[0]);
     wreathVec.set(springs[3].theta, springs[4].theta, plushVals[1], plushVals[2]);
     lightAVec.set(deskLampDimCur, sillLanternDimCur, sillCandleDimCur, nookCandleDimCur);
@@ -1083,8 +1149,17 @@ export function createAtticLivingController(variant: AtticViewportVariant): Atti
     frameState.fairyWaveStrength = fairyWaveStrengthCur;
     frameState.fairyPulseProgress = pulseProg;
     frameState.windowFlurry = windowFlurryVal;
+    frameState.curtainClosed = curtainClosed;
+    frameState.curtainCloseAmount = curtainCloseAmount;
     frameState.anyAnimating =
-      anySpring || anyPlush || windowFlurryTime > 0 || fairyPulseTime > 0 || sillSurge > 0 || nookSurge > 0 || rightSurge > 0;
+      anySpring ||
+      anyPlush ||
+      curtainAnimActive ||
+      windowFlurryTime > 0 ||
+      fairyPulseTime > 0 ||
+      sillSurge > 0 ||
+      nookSurge > 0 ||
+      rightSurge > 0;
     return frameState;
   };
 
@@ -1100,6 +1175,8 @@ export function createAtticLivingController(variant: AtticViewportVariant): Atti
     triggerMusicBox,
     triggerBook,
     triggerWindowFlurry,
+    toggleCurtain,
+    isCurtainClosed,
     update,
     getDebugState: () => ({
       pillowAnglesDeg: [
@@ -1116,6 +1193,8 @@ export function createAtticLivingController(variant: AtticViewportVariant): Atti
       rightLanternOn,
       fairyMode,
       windowFlurry: +windowFlurryVal.toFixed(2),
+      curtainClosed,
+      curtainCloseAmount: +curtainCloseAmount.toFixed(3),
     }),
   };
 }

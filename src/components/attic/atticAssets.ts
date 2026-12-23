@@ -20,6 +20,11 @@ export interface AtticVariantAssets {
   base25dLite: string;
   windowMask: string;
   windowRect: [number, number, number, number];
+  curtainClosedColor: string;
+  curtainClosedMask: string;
+  curtainClosedRgba: string;
+  curtainRect: [number, number, number, number];
+  curtainSeamU: number;
   loadingPostcard: string;
 }
 
@@ -33,6 +38,11 @@ export const ATTIC_VARIANT_ASSETS: Record<AtticViewportVariant, AtticVariantAsse
     base25dLite: './scenes/attic/attic_desktop_lite.webp',
     windowMask: './scenes/attic/attic_window_mask.png',
     windowRect: [0.415, 0.195, 0.588, 0.482],
+    curtainClosedColor: './scenes/attic/attic_curtain_closed_desktop.webp',
+    curtainClosedMask: './scenes/attic/attic_curtain_mask_desktop.png',
+    curtainClosedRgba: './scenes/attic/attic_curtain_closed_desktop_rgba.webp',
+    curtainRect: [0.386, 0.16178, 0.6145, 0.54311],
+    curtainSeamU: 0.4989,
     loadingPostcard: './scenes/attic/loading/attic_postcard_desktop.jpg',
   },
   mobile: {
@@ -44,6 +54,11 @@ export const ATTIC_VARIANT_ASSETS: Record<AtticViewportVariant, AtticVariantAsse
     base25dLite: './scenes/attic/attic_mobile_lite.webp',
     windowMask: './scenes/attic/attic_window_mask_mobile.png',
     windowRect: [0.386, 0.412, 0.615, 0.562],
+    curtainClosedColor: './scenes/attic/attic_curtain_closed_mobile.webp',
+    curtainClosedMask: './scenes/attic/attic_curtain_mask_mobile.png',
+    curtainClosedRgba: './scenes/attic/attic_curtain_closed_mobile_rgba.webp',
+    curtainRect: [0.34933, 0.405, 0.65067, 0.585],
+    curtainSeamU: 0.5015,
     loadingPostcard: './scenes/attic/loading/attic_postcard_mobile.jpg',
   },
 };

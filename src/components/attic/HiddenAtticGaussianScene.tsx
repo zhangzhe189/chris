@@ -121,6 +121,14 @@ interface AtticGaussianMeta {
     glassMedianDepthMeters: number;
     snowPlaneDepthMeters: number;
   };
+  curtain?: {
+    rect: [number, number, number, number];
+    colorPath: string;
+    maskPath: string;
+    rgbaPath?: string;
+    depthMeters: number;
+    seamU?: number;
+  } | null;
   interactiveAnchors3D?: Record<string, AtticAnchor3DMeta>;
   structuralRegions3D?: Record<string, AtticAnchor3DMeta>;
   lights3D?: Record<string, AtticLightMeta>;
@@ -356,6 +364,64 @@ const GIFT_SPARKLE_FRAG = /* glsl */ `
   }
 `;
 
+/**
+ * Dual-panel sliding burgundy velvet curtain shader:
+ * - Draws smoothly from both left (`0 -> uSeamU`) and right (`1 -> uSeamU`) edges toward center seam
+ * - Static pillow/knit-blanket foreground silhouette mask (`uMaskTex` sampled at stationary `vUv`)
+ *   ensures the sliding velvet hem stays 100% BEHIND the bed pillows & blanket at every frame!
+ * - Settles to 100% pure untouched `curtain_closed` artwork when `uClose = 1.0`.
+ */
+const ATTIC_CURTAIN_FRAG = /* glsl */ `
+  uniform sampler2D uColorTex;
+  uniform sampler2D uMaskTex;
+  uniform float uClose;
+  uniform float uSeamU;
+  varying vec2 vUv;
+
+  void main() {
+    if (uClose <= 0.002) discard;
+    float fgMask = texture2D(uMaskTex, vUv).r;
+    if (fgMask <= 0.01) discard;
+
+    float motionEnv = sin(clamp(uClose, 0.0, 1.0) * 3.14159265);
+    float cover = 0.0;
+    float castShadow = 0.0;
+    float sampleU = vUv.x;
+    float foldMod = 1.0;
+
+    if (vUv.x < uSeamU) {
+      float edgeL = uSeamU * uClose;
+      cover = smoothstep(edgeL + 0.014, edgeL - 0.006, vUv.x);
+      // Soft shadow cast onto window glass just ahead of the moving velvet leading edge
+      castShadow = smoothstep(edgeL + 0.042, edgeL - 0.002, vUv.x) * (1.0 - cover) * motionEnv * 0.42;
+      float slideU = uSeamU - (edgeL - vUv.x);
+      float stretchU = vUv.x / max(0.002, uClose);
+      sampleU = clamp(mix(stretchU, slideU, 0.56), 0.001, uSeamU - 0.001);
+      // Subtle dynamic pleat shimmer while velvet is gliding across the rod (decays to 1.0 when settled)
+      foldMod = 1.0 + sin((sampleU / max(0.01, uSeamU)) * 34.0 - uClose * 10.0) * 0.055 * motionEnv;
+    } else {
+      float spanR = max(0.001, 1.0 - uSeamU);
+      float edgeR = 1.0 - spanR * uClose;
+      cover = smoothstep(edgeR - 0.014, edgeR + 0.006, vUv.x);
+      castShadow = smoothstep(edgeR - 0.042, edgeR + 0.002, vUv.x) * (1.0 - cover) * motionEnv * 0.42;
+      float slideU = uSeamU + (vUv.x - edgeR);
+      float stretchU = 1.0 - (1.0 - vUv.x) / max(0.002, uClose);
+      sampleU = clamp(mix(stretchU, slideU, 0.56), uSeamU + 0.001, 0.999);
+      foldMod = 1.0 + sin(((1.0 - sampleU) / spanR) * 34.0 - uClose * 10.0) * 0.055 * motionEnv;
+    }
+
+    float baseAlpha = cover * fgMask;
+    float shadowAlpha = castShadow * fgMask;
+    float outAlpha = clamp(baseAlpha + shadowAlpha, 0.0, 1.0);
+    if (outAlpha <= 0.005) discard;
+
+    vec3 velvetCol = texture2D(uColorTex, vec2(sampleU, vUv.y)).rgb * foldMod;
+    // Slight warm darkening along the moving inner hem edge during glide
+    vec3 col = mix(vec3(0.05, 0.02, 0.02), velvetCol, baseAlpha / max(0.001, outAlpha));
+    gl_FragColor = vec4(col, outAlpha);
+  }
+`;
+
 export interface HiddenAtticGaussianSceneProps {
   viewPreset: AtticViewPreset;
   onSelectViewPreset?: (preset: AtticViewPreset) => void;
@@ -407,6 +473,7 @@ export function HiddenAtticGaussianScene({
   const [hoveredTarget, setHoveredTarget] = useState<
     AtticCoreTargetId | AtticLivingTargetId | null
   >(null);
+  const [curtainsClosedUi, setCurtainsClosedUi] = useState(false);
   const [livingToast, setLivingToast] = useState<string | null>(null);
   const [projectedPins, setProjectedPins] = useState<ProjectedPin[]>([]);
   const [isReady, setIsReady] = useState(false);
@@ -612,6 +679,8 @@ export function HiddenAtticGaussianScene({
     let splatMesh: SplatMesh | null = null;
     let fairyMat: THREE.ShaderMaterial | null = null;
     let windowSnowMat: THREE.ShaderMaterial | null = null;
+    let curtainMat: THREE.ShaderMaterial | null = null;
+    let curtainMesh: THREE.Mesh | null = null;
     let giftSparkleMat: THREE.ShaderMaterial | null = null;
     let giftSparklePosAttr: THREE.BufferAttribute | null = null;
     let giftSparkleAlphaAttr: THREE.BufferAttribute | null = null;
@@ -906,11 +975,13 @@ export function HiddenAtticGaussianScene({
       const tStart = performance.now();
       try {
         reportLoad('loading', 0.08, '正在读取阁楼空间标定信息', true);
-        const [meta, winMaskTex] = await Promise.all([
+        const [meta, winMaskTex, curtainColorTex, curtainMaskTex] = await Promise.all([
           fetch(variantAssets.gaussianMeta, { signal: loadAbort.signal })
             .then((r) => (r.ok ? r.json() : defaultMeta))
             .catch(() => defaultMeta) as Promise<AtticGaussianMeta>,
           loadTex(variantAssets.windowMask).catch(() => null),
+          loadTex(variantAssets.curtainClosedColor).catch(() => null),
+          loadTex(variantAssets.curtainClosedMask).catch(() => null),
         ]);
         if (disposed) return;
 
@@ -1049,6 +1120,38 @@ export function HiddenAtticGaussianScene({
         }
 
         // -------------------------------------------------------------------
+        // PASS 3A-2: SHARP-Depth-Aligned Dual-Panel Sliding Velvet Curtain Overlay
+        // Hidden at idle (`visible = false`) when default Open; draws smoothly from
+        // left & right behind the bed pillows when user clicks the window/curtains!
+        // -------------------------------------------------------------------
+        if (curtainColorTex && curtainMaskTex) {
+          const cRect = meta.curtain?.rect ?? variantAssets.curtainRect;
+          const cSeam = meta.curtain?.seamU ?? variantAssets.curtainSeamU;
+          const fallbackDepth = meta.window ? meta.window.mullionDepthMeters - 0.10 : 4.7;
+          const cDepth = meta.curtain?.depthMeters ?? fallbackDepth;
+          const curtainGeo = track(buildSharpRectPlaneGeometry(cRect, cDepth, fPx, wPx, hPx));
+          curtainMat = track(
+            new THREE.ShaderMaterial({
+              vertexShader: SIMPLE_UV_VERT,
+              fragmentShader: ATTIC_CURTAIN_FRAG,
+              uniforms: {
+                uColorTex: { value: curtainColorTex },
+                uMaskTex: { value: curtainMaskTex },
+                uClose: { value: 0.0 },
+                uSeamU: { value: cSeam },
+              },
+              transparent: true,
+              depthTest: false,
+              depthWrite: false,
+            })
+          );
+          curtainMesh = new THREE.Mesh(curtainGeo, curtainMat);
+          curtainMesh.renderOrder = 4;
+          curtainMesh.visible = false;
+          scene.add(curtainMesh);
+        }
+
+        // -------------------------------------------------------------------
         // PASS 3B: Restrained Authentic A-Frame Fairy String Lights Breath (44 real bulbs)
         // -------------------------------------------------------------------
         if (meta.fairyBulbs3D && meta.fairyBulbs3D.length > 0) {
@@ -1093,7 +1196,7 @@ export function HiddenAtticGaussianScene({
             })
           );
           const fairyPts = new THREE.Points(fairyGeo, fairyMat);
-          fairyPts.renderOrder = 3;
+          fairyPts.renderOrder = 5;
           scene.add(fairyPts);
         }
 
@@ -1208,6 +1311,10 @@ export function HiddenAtticGaussianScene({
         if (hit.distance > occDist) continue;
         const tid = ud?.targetId as AtticCoreTargetId | AtticLivingTargetId | undefined;
         if (!tid) continue;
+        // When the heavy velvet curtains are drawn shut, sill candle & lantern sit behind the curtain
+        if (livingCtrl.isCurtainClosed() && (tid === 'sill-candle' || tid === 'sill-lantern')) {
+          continue;
+        }
         if (ud?.isBackgroundSurface) {
           if (!bestBg || hit.distance < bestBg.dist) bestBg = { id: tid, dist: hit.distance };
         } else if (!bestFg || hit.distance < bestFg.dist) {
@@ -1223,7 +1330,11 @@ export function HiddenAtticGaussianScene({
         let nearestDistPx = 30;
         const touchCandidates: Array<AtticCoreTargetId | AtticLivingTargetId> = [
           ...activeCoreAnchors.map((a) => a.id),
-          ...ATTIC_LIVING_TARGETS.filter((t) => !t.isBackgroundSurface).map((t) => t.id),
+          ...ATTIC_LIVING_TARGETS.filter(
+            (t) =>
+              !t.isBackgroundSurface &&
+              !(livingCtrl.isCurtainClosed() && (t.id === 'sill-candle' || t.id === 'sill-lantern'))
+          ).map((t) => t.id),
         ];
         for (const cid of touchCandidates) {
           const p = activePosMap.get(cid);
@@ -1313,8 +1424,13 @@ export function HiddenAtticGaussianScene({
           if (pos) triggerSparklesAtPos(pos, 8);
           showWhisperToast(getAtticLivingTargetById('bench-book').toastZh ?? '');
         } else if (hit === 'window-view') {
-          livingCtrl.triggerWindowFlurry(sfxOn);
-          showWhisperToast(getAtticLivingTargetById('window-view').toastZh ?? '');
+          const isNowClosed = livingCtrl.toggleCurtain(prefersReducedMotion, sfxOn);
+          setCurtainsClosedUi(isNowClosed);
+          showWhisperToast(
+            isNowClosed
+              ? '酒红窗帘 · 轻轻合上，阁楼更显私密温暖'
+              : '酒红窗帘 · 缓缓拉开，窗外冬夜飞雪静谧'
+          );
         }
         return;
       }
@@ -1665,6 +1781,9 @@ export function HiddenAtticGaussianScene({
       triggerLivingTarget: (id: AtticLivingTargetId) => {
         handleSceneTargetClick(id);
       },
+      toggleCurtain: () => {
+        handleSceneTargetClick('window-view');
+      },
     };
     (window as unknown as { __atticDebug?: typeof debugHandle }).__atticDebug = debugHandle;
 
@@ -1829,6 +1948,17 @@ export function HiddenAtticGaussianScene({
         snowElapsed += dt * (1.0 + ls.windowFlurry * 1.45);
       }
 
+      // Update dual-panel sliding burgundy velvet curtains (0 GPU cost when open!)
+      if (curtainMat && curtainMesh) {
+        const closeAmt = ls.curtainCloseAmount;
+        curtainMat.uniforms.uClose.value = closeAmt;
+        curtainMesh.visible = closeAmt > 0.002;
+      }
+
+      // Fade window snowfall & sill candle/lantern halos cleanly behind the closing velvet drapes
+      const snowCurtainFade = 1 - THREE.MathUtils.smoothstep(ls.curtainCloseAmount, 0.22, 0.86);
+      const sillCurtainFade = 1 - THREE.MathUtils.smoothstep(ls.curtainCloseAmount, 0.16, 0.78);
+
       // Update restrained atmospheric shaders
       if (fairyMat) {
         fairyMat.uniforms.uTime.value = elapsed;
@@ -1839,7 +1969,8 @@ export function HiddenAtticGaussianScene({
       if (windowSnowMat) {
         windowSnowMat.uniforms.uTime.value = snowElapsed;
         const baseSnowOp = isLite ? 0.34 : 0.48;
-        windowSnowMat.uniforms.uOpacity.value = Math.min(0.9, baseSnowOp + ls.windowFlurry * 0.36);
+        windowSnowMat.uniforms.uOpacity.value =
+          Math.min(0.9, baseSnowOp + ls.windowFlurry * 0.36) * snowCurtainFade;
       }
       for (let i = 0; i < lightHalos.length; i++) {
         const h = lightHalos[i];
@@ -1851,10 +1982,10 @@ export function HiddenAtticGaussianScene({
         if (h.id === 'desk-lamp') {
           dimMul = 1 - ls.deskLampDim * 0.82;
         } else if (h.id === 'sill-lantern') {
-          dimMul = 1 - ls.sillLanternDim * 0.82;
+          dimMul = (1 - ls.sillLanternDim * 0.82) * sillCurtainFade;
         } else if (h.id === 'sill-candle') {
-          dimMul = 1 - ls.sillCandleDim * 0.94;
-          surgeAdd = ls.sillCandleSurge * 0.24;
+          dimMul = (1 - ls.sillCandleDim * 0.94) * sillCurtainFade;
+          surgeAdd = ls.sillCandleSurge * 0.24 * sillCurtainFade;
         } else if (h.id === 'left-nook-candle') {
           dimMul = 1 - ls.nookCandleDim * 0.94;
           surgeAdd = ls.nookCandleSurge * 0.22;
@@ -1994,9 +2125,16 @@ export function HiddenAtticGaussianScene({
   }, [isLite]);
 
   const hoveredDef = hoveredTarget
-    ? isAtticLivingTarget(hoveredTarget)
-      ? getAtticLivingTargetById(hoveredTarget)
-      : getAtticAnchorById(hoveredTarget)
+    ? hoveredTarget === 'window-view'
+      ? {
+          ...getAtticLivingTargetById('window-view'),
+          hintZh: curtainsClosedUi
+            ? '拉开酒红窗帘，重赏冬夜雪林'
+            : '轻拉酒红窗帘，收起冬夜雪景',
+        }
+      : isAtticLivingTarget(hoveredTarget)
+        ? getAtticLivingTargetById(hoveredTarget)
+        : getAtticAnchorById(hoveredTarget)
     : null;
 
   return (

@@ -317,6 +317,162 @@ def build_window_glass_mask(rgb_f: np.ndarray, out_path: Path, is_mobile: bool) 
     }
 
 
+def _largest_component_fill_holes(mask: np.ndarray) -> np.ndarray:
+    """Keep only the primary curtain silhouette and fill any tiny interior pinholes."""
+    from collections import deque
+
+    H, W = mask.shape
+    visited = np.zeros((H, W), dtype=bool)
+    best_pixels: list[tuple[int, int]] = []
+
+    for r in range(H):
+        for c in range(W):
+            if not mask[r, c] or visited[r, c]:
+                continue
+            q = deque([(r, c)])
+            visited[r, c] = True
+            comp: list[tuple[int, int]] = []
+            while q:
+                cr, cc = q.popleft()
+                comp.append((cr, cc))
+                for nr, nc in ((cr - 1, cc), (cr + 1, cc), (cr, cc - 1), (cr, cc + 1)):
+                    if 0 <= nr < H and 0 <= nc < W and mask[nr, nc] and not visited[nr, nc]:
+                        visited[nr, nc] = True
+                        q.append((nr, nc))
+            if len(comp) > len(best_pixels):
+                best_pixels = comp
+
+    main = np.zeros((H, W), dtype=bool)
+    for r, c in best_pixels:
+        main[r, c] = True
+
+    # Flood-fill background from border so any small enclosed holes inside the velvet curtain are filled cleanly
+    bg = np.zeros((H, W), dtype=bool)
+    q = deque()
+    for c in range(W):
+        for r in (0, H - 1):
+            if not main[r, c] and not bg[r, c]:
+                bg[r, c] = True
+                q.append((r, c))
+    for r in range(H):
+        for c in (0, W - 1):
+            if not main[r, c] and not bg[r, c]:
+                bg[r, c] = True
+                q.append((r, c))
+    while q:
+        cr, cc = q.popleft()
+        for nr, nc in ((cr - 1, cc), (cr + 1, cc), (cr, cc - 1), (cr, cc + 1)):
+            if 0 <= nr < H and 0 <= nc < W and (not main[nr, nc]) and (not bg[nr, nc]):
+                bg[nr, nc] = True
+                q.append((nr, nc))
+    return ~bg
+
+
+def build_closed_curtain_assets(
+    open_rgb_f: np.ndarray,
+    closed_src_path: Path,
+    out_dir: Path,
+    variant: str,
+) -> dict | None:
+    """Extracts pixel-locked closed burgundy velvet curtain WebP + foreground pillow-occluded mask."""
+    if not closed_src_path.exists():
+        return None
+
+    H, W, _ = open_rgb_f.shape
+    closed_im = Image.open(closed_src_path).convert("RGB")
+    if closed_im.size != (W, H):
+        closed_im = closed_im.resize((W, H), Image.Resampling.LANCZOS)
+    closed_rgb_f = np.asarray(closed_im, dtype=np.float32) / 255.0
+    diff = np.abs(closed_rgb_f - open_rgb_f).mean(axis=2)
+
+    is_mobile = variant == "mobile"
+    if is_mobile:
+        rx0, ry0, rx1, ry1 = 0.340, 0.394, 0.660, 0.592
+    else:
+        rx0, ry0, rx1, ry1 = 0.376, 0.156, 0.624, 0.548
+
+    x0, y0, x1, y1 = int(rx0 * W), int(ry0 * H), int(rx1 * W), int(ry1 * H)
+    sub_cl = closed_rgb_f[y0:y1, x0:x1]
+    sub_diff = diff[y0:y1, x0:x1]
+    sh, sw = sub_diff.shape
+
+    r, g, b = sub_cl[:, :, 0], sub_cl[:, :, 1], sub_cl[:, :, 2]
+    lum = 0.299 * r + 0.587 * g + 0.114 * b
+
+    # Wine-burgundy velvet vs warm walnut wood planks (wood has G >> B; wine velvet has B close to G)
+    is_wine_velvet = (r > g * 1.95) & (b > g * 0.65) & (r > 0.05) & (lum < 0.34)
+    is_changed = sub_diff > 0.085
+
+    mid_rows = (is_wine_velvet | is_changed)[int(sh * 0.18) : int(sh * 0.70), :]
+    cols = np.where(mid_rows.mean(axis=0) > 0.40)[0]
+    cx_min, cx_max = int(cols.min()), int(cols.max())
+
+    inner_cols = (is_wine_velvet | is_changed)[
+        :, int(cx_min + (cx_max - cx_min) * 0.08) : int(cx_min + (cx_max - cx_min) * 0.92)
+    ]
+    top_rows = np.where(inner_cols.mean(axis=1) > 0.55)[0]
+    cy_top = int(top_rows.min())
+
+    yy, xx = np.mgrid[0:sh, 0:sw]
+    in_curtain_box = (xx >= cx_min) & (xx <= cx_max) & (yy >= cy_top)
+    is_bright_bedding = (yy > sh * 0.66) & (lum > 0.20) & (r < g * 1.55)
+    is_green_pillow = (yy > sh * 0.62) & (g >= r * 0.85) & (lum > 0.04)
+    is_unchanged_bottom = (yy > sh * 0.70) & (~is_wine_velvet) & (sub_diff < 0.065)
+
+    raw_mask = in_curtain_box & (~is_bright_bedding) & (~is_green_pillow) & (~is_unchanged_bottom)
+    clean_mask = _largest_component_fill_holes(raw_mask)
+
+    m_im = Image.fromarray((clean_mask.astype(np.uint8) * 255), mode="L")
+    m_im = m_im.filter(ImageFilter.MaxFilter(3)).filter(ImageFilter.MinFilter(3))
+    m_feathered = m_im.filter(ImageFilter.GaussianBlur(radius=1.15))
+    alpha = np.asarray(m_feathered, dtype=np.float32) / 255.0
+
+    ys_m, xs_m = np.where(alpha > 0.04)
+    pad = 3
+    bx0, by0 = max(0, int(xs_m.min()) - pad), max(0, int(ys_m.min()) - pad)
+    bx1, by1 = min(sw, int(xs_m.max()) + pad + 1), min(sh, int(ys_m.max()) + pad + 1)
+
+    abs_x0, abs_y0 = x0 + bx0, y0 + by0
+    abs_x1, abs_y1 = x0 + bx1, y0 + by1
+    uv_rect = [round(abs_x0 / W, 5), round(abs_y0 / H, 5), round(abs_x1 / W, 5), round(abs_y1 / H, 5)]
+
+    color_patch = closed_im.crop((abs_x0, abs_y0, abs_x1, abs_y1))
+    mask_patch = m_feathered.crop((bx0, by0, bx1, by1))
+
+    # Measure exact vertical center meeting seam (0..1 within patch width)
+    patch_f = closed_rgb_f[abs_y0:abs_y1, abs_x0:abs_x1]
+    ph, pw, _ = patch_f.shape
+    mid_strip = patch_f[int(ph * 0.12) : int(ph * 0.35), int(pw * 0.42) : int(pw * 0.58)]
+    seam_col = int(pw * 0.42) + int(np.argmax(mid_strip.mean(axis=(0, 2))))
+    seam_u = round(seam_col / max(1, pw), 4)
+
+    color_fn = f"attic_curtain_closed_{variant}.webp"
+    mask_fn = f"attic_curtain_mask_{variant}.png"
+    rgba_fn = f"attic_curtain_closed_{variant}_rgba.webp"
+
+    color_patch.save(out_dir / color_fn, "WEBP", quality=92, method=6)
+    mask_patch.save(out_dir / mask_fn, optimize=True)
+    rgba_patch = color_patch.copy()
+    rgba_patch.putalpha(mask_patch)
+    rgba_patch.save(out_dir / rgba_fn, "WEBP", quality=90, method=6)
+
+    print(
+        f"[SHARP-ATTIC:{variant}] Closed curtain patch {pw}x{ph}: "
+        f"color={os.path.getsize(out_dir / color_fn)/1024:.1f}KB, "
+        f"mask={os.path.getsize(out_dir / mask_fn)/1024:.1f}KB, "
+        f"rgba={os.path.getsize(out_dir / rgba_fn)/1024:.1f}KB, seamU={seam_u}"
+    )
+
+    return {
+        "rect": uv_rect,
+        "colorPath": f"./scenes/attic/{color_fn}",
+        "maskPath": f"./scenes/attic/{mask_fn}",
+        "rgbaPath": f"./scenes/attic/{rgba_fn}",
+        "seamU": seam_u,
+        "patchSize": [int(pw), int(ph)],
+    }
+
+
 def optimize_ply(
     raw_ply_path: Path,
     opt_ply_path: Path,
@@ -467,6 +623,9 @@ def run_variant(predictor, device, variant: str):
     window_info = build_window_glass_mask(rgb_f, PUB_ATTIC / mask_filename, is_mobile=is_mobile)
     print(f"[SHARP-ATTIC:{variant}] Window mask ({mask_filename}): {window_info}")
 
+    closed_src_path = SRC_DIR / f"attic_{variant}_curtain_closed.jpg"
+    curtain_info = build_closed_curtain_assets(rgb_f, closed_src_path, PUB_ATTIC, variant)
+
     t_inf0 = time.perf_counter()
     internal_shape = (1536, 1536)
     image_pt = torch.from_numpy(image.copy()).float().to(device).permute(2, 0, 1) / 255.0
@@ -564,10 +723,30 @@ def run_variant(predictor, device, variant: str):
     window_glass_z = round(float(np.median(glass_zs)) if glass_zs else (mullion_z + 0.45), 3)
     snow_plane_z = round(max(mullion_z + 0.14, min(window_glass_z - 0.05, mullion_z + 0.45)), 3)
 
+    if curtain_info is not None:
+        # Measure real 3D depth of the open velvet side drapes so the closed curtain locks cleanly to the curtain rod!
+        cu0, cv0, cu1, cv1 = curtain_info["rect"]
+        drape_w = (cu1 - cu0) * 0.16
+        drape_mask = (
+            (((u >= cu0 + 0.004) & (u <= cu0 + drape_w)) | ((u >= cu1 - drape_w) & (u <= cu1 - 0.004)))
+            & (v_img >= cv0 + (cv1 - cv0) * 0.10)
+            & (v_img <= cv0 + (cv1 - cv0) * 0.65)
+            & (op > 0.25)
+            & (zs > 0.4)
+        )
+        if int(drape_mask.sum()) >= 20:
+            curtain_z = round(float(np.quantile(zs[drape_mask], 0.32)), 3)
+        else:
+            curtain_z = round(max(1.5, mullion_z - 0.12), 3)
+        # Keep closed curtain just forward of window mullions so it cleanly covers glass/sill without touching bed pillows
+        curtain_z = round(min(curtain_z, mullion_z - 0.06), 3)
+        curtain_info["depthMeters"] = curtain_z
+        print(f"[SHARP-ATTIC:{variant}] Curtain rod depth: {curtain_z:.3f}m (mullion={mullion_z:.3f}m)")
+
     prune_stats = optimize_ply(raw_ply, opt_ply, target_max, width, height, f_px, is_mobile=is_mobile)
 
     meta = {
-        "edition": "hidden-attic-v1",
+        "edition": "hidden-attic-v2-curtains",
         "model": "apple/ml-sharp (sharp_2572gikvuh.pt)",
         "variant": variant,
         "inputSize": [int(width), int(height)],
@@ -597,6 +776,7 @@ def run_variant(predictor, device, variant: str):
             "snowPlaneDepthMeters": snow_plane_z,
             "maskCoverage": window_info["maskCoverage"],
         },
+        "curtain": curtain_info,
         "interactiveAnchors3D": interactive_3d,
         "structuralRegions3D": structural_3d,
         "lights3D": lights_3d,
