@@ -3,121 +3,103 @@ import type { AtticCoreTargetId, AtticViewPreset } from './atticInteractiveData'
 import { getAtticAnchorById } from './atticInteractiveData';
 
 export interface AtticCameraPresetPose {
-  /** Normalized horizontal camera offset relative to sceneDepthZ0 */
-  truckXFrac: number;
-  /** Normalized vertical camera offset relative to sceneDepthZ0 */
-  truckYFrac: number;
-  /** Normalized forward dolly offset relative to sceneDepthZ0 */
-  dollyFrac: number;
-  /** Target look point offset [x, y] normalized to sceneDepthZ0 */
-  lookXFrac: number;
-  lookYFrac: number;
-  /** Tight cover overscan keeping beams, window & rug intact with safe parallax margin */
+  /** Base camera position offset relative to bedPivotZ (matches 1F VintageCabinGaussianScene convention) */
+  posFrac: [number, number, number];
+  /** Base 3D orbit pivot / lookAt target relative to bedPivotZ (`[0, 0, -1]` = exact bed center depth) */
+  targetFrac: [number, number, number];
+  /** Cover overscan providing clean margin for bed-centered spherical parallax without exposing borders */
   overscan: number;
+  /** Scales subtle idle mouse parallax in closer focused presets */
+  parallaxScale: number;
 }
 
 /**
- * Bounded single-image SHARP camera presets for Desktop 16:9 Hidden Christmas Attic.
+ * Bed-centered 3D orbital presets for Desktop 16:9 Hidden Christmas Attic.
+ * Mirrors 1F Vintage Noel's tree-centered spherical orbit, pivoting around the measured 3D bed center!
  */
 export const ATTIC_CAMERA_PRESETS_DESKTOP: Record<AtticViewPreset, AtticCameraPresetPose> = {
   overview: {
-    truckXFrac: 0.0,
-    truckYFrac: 0.0,
-    dollyFrac: 0.0,
-    lookXFrac: 0.0,
-    lookYFrac: 0.0,
-    overscan: 1.032,
+    posFrac: [0.0, 0.0, 0.0],
+    targetFrac: [0.0, 0.0, -1.0],
+    overscan: 1.045,
+    parallaxScale: 1.0,
   },
   desk: {
-    truckXFrac: -0.055,
-    truckYFrac: -0.018,
-    dollyFrac: 0.085,
-    lookXFrac: -0.22,
-    lookYFrac: -0.065,
-    overscan: 1.055,
+    posFrac: [-0.075, -0.015, -0.14],
+    targetFrac: [-0.20, -0.055, -0.96],
+    overscan: 1.06,
+    parallaxScale: 0.55,
   },
   bed: {
-    truckXFrac: 0.0,
-    truckYFrac: 0.008,
-    dollyFrac: 0.065,
-    lookXFrac: 0.0,
-    lookYFrac: 0.015,
-    overscan: 1.045,
+    posFrac: [0.0, 0.005, -0.16],
+    targetFrac: [0.0, -0.01, -1.0],
+    overscan: 1.05,
+    parallaxScale: 0.65,
   },
   memories: {
-    truckXFrac: 0.058,
-    truckYFrac: -0.022,
-    dollyFrac: 0.09,
-    lookXFrac: 0.24,
-    lookYFrac: -0.065,
-    overscan: 1.055,
+    posFrac: [0.08, -0.015, -0.14],
+    targetFrac: [0.22, -0.05, -0.96],
+    overscan: 1.06,
+    parallaxScale: 0.55,
   },
 };
 
 /**
- * Bounded single-image SHARP camera presets for the independent Mobile 9:16 reconstruction.
- * Full vertical attic (ridge beam, upper/lower garlands, window, bed, desk, credenza & rug)
- * sits naturally inside the default overview without any horizontal clipping or stretching!
+ * Bed-centered 3D orbital presets for the independent Mobile 9:16 reconstruction.
+ * Keeps the soaring A-frame ceiling, window, bed, desk & credenza crisp inside SHARP's safe cone.
  */
 export const ATTIC_CAMERA_PRESETS_MOBILE: Record<AtticViewPreset, AtticCameraPresetPose> = {
   overview: {
-    truckXFrac: 0.0,
-    truckYFrac: 0.0,
-    dollyFrac: 0.0,
-    lookXFrac: 0.0,
-    lookYFrac: 0.0,
-    overscan: 1.0,
+    posFrac: [0.0, 0.0, 0.0],
+    targetFrac: [0.0, 0.0, -1.0],
+    overscan: 1.025,
+    parallaxScale: 0.85,
   },
   desk: {
-    truckXFrac: -0.015,
-    truckYFrac: -0.014,
-    dollyFrac: 0.055,
-    lookXFrac: -0.098,
-    lookYFrac: -0.04,
-    overscan: 1.02,
+    posFrac: [-0.032, -0.014, -0.08],
+    targetFrac: [-0.115, -0.04, -0.98],
+    overscan: 1.03,
+    parallaxScale: 0.5,
   },
   bed: {
-    truckXFrac: 0.0,
-    truckYFrac: -0.01,
-    dollyFrac: 0.075,
-    lookXFrac: 0.0,
-    lookYFrac: -0.025,
-    overscan: 1.03,
+    posFrac: [0.0, -0.008, -0.11],
+    targetFrac: [0.0, -0.025, -1.0],
+    overscan: 1.035,
+    parallaxScale: 0.6,
   },
   memories: {
-    truckXFrac: 0.016,
-    truckYFrac: -0.014,
-    dollyFrac: 0.055,
-    lookXFrac: 0.106,
-    lookYFrac: -0.038,
-    overscan: 1.02,
+    posFrac: [0.034, -0.014, -0.08],
+    targetFrac: [0.122, -0.038, -0.98],
+    overscan: 1.03,
+    parallaxScale: 0.5,
   },
 };
 
 /**
- * Tight safe exploration bounds matched to each independent SHARP depth cone.
- * Prevents furniture stretching, beam tearing, or exposed void edges on both variants.
+ * Tight safe bed-centered spherical orbit bounds matched to Apple SHARP's depth cone.
+ * Because the camera orbits around the bed rather than panning blindly into outer voids,
+ * yaw/pitch deliver rich foreground-vs-background 3D parallax with zero edge tearing!
  */
 export const ATTIC_SAFE_CAMERA_LIMITS = {
   desktop: {
-    maxYawRad: 0.145,
-    maxPitchRad: 0.075,
-    maxTruckXFrac: 0.068,
-    maxTruckYFrac: 0.036,
-    minDollyFrac: -0.035,
-    maxDollyFrac: 0.17,
-    parallaxYawRad: 0.026,
-    parallaxPitchRad: 0.014,
+    maxYawRad: 0.20,
+    maxPitchRad: 0.10,
+    maxTruckXFrac: 0.08,
+    maxTruckYFrac: 0.045,
+    minDollyFrac: -0.05,
+    maxDollyFrac: 0.24,
+    parallaxYawRad: 0.046,
+    parallaxPitchRad: 0.020,
   },
   mobile: {
-    maxYawRad: 0.14,
-    maxPitchRad: 0.082,
-    maxTruckXFrac: 0.062,
+    maxYawRad: 0.145,
+    maxPitchRad: 0.085,
+    maxTruckXFrac: 0.065,
     maxTruckYFrac: 0.04,
-    minDollyFrac: -0.03,
-    maxDollyFrac: 0.18,
-    parallaxYawRad: 0.02,
-    parallaxPitchRad: 0.012,
+    minDollyFrac: -0.04,
+    maxDollyFrac: 0.20,
+    parallaxYawRad: 0.028,
+    parallaxPitchRad: 0.014,
   },
 } as const;
 
@@ -129,13 +111,27 @@ export function getAtticFocusPoseForTarget(
   const presets = variant === 'mobile' ? ATTIC_CAMERA_PRESETS_MOBILE : ATTIC_CAMERA_PRESETS_DESKTOP;
   const base = presets[anchor.focusPreset];
   const [lx, ly, dollyDelta] = anchor.focusLookOffset;
+  if (variant === 'mobile') {
+    return {
+      posFrac: [
+        base.posFrac[0],
+        base.posFrac[1],
+        Math.max(-0.14, base.posFrac[2] - Math.abs(dollyDelta) * 0.22),
+      ],
+      targetFrac: [...base.targetFrac],
+      overscan: 1.035,
+      parallaxScale: 0.25,
+    };
+  }
   return {
-    truckXFrac: base.truckXFrac * 0.9,
-    truckYFrac: base.truckYFrac * 0.9,
-    dollyFrac: Math.min(0.16, base.dollyFrac + Math.abs(dollyDelta) * 0.3),
-    lookXFrac: variant === 'mobile' ? base.lookXFrac : lx,
-    lookYFrac: variant === 'mobile' ? base.lookYFrac : ly,
-    overscan: variant === 'mobile' ? 1.045 : 1.06,
+    posFrac: [
+      base.posFrac[0] * 0.9,
+      base.posFrac[1] * 0.9,
+      Math.max(-0.20, base.posFrac[2] - Math.abs(dollyDelta) * 0.28),
+    ],
+    targetFrac: [lx * 0.88, ly * 0.88, -0.96],
+    overscan: 1.06,
+    parallaxScale: 0.25,
   };
 }
 

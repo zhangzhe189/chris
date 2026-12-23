@@ -488,13 +488,14 @@ export function HiddenAtticGaussianScene({
 
     let sceneMeta: AtticGaussianMeta = defaultMeta;
     let artAspect = variantAssets.artAspect;
-    let sceneDepthZ0 = defaultMeta.zQuantilesMeters.p50;
+    // Bed-centered 3D orbital pivot depth (updated from SHARP's measured `bed-center` structural region!)
+    let bedPivotZ = activeVariant === 'mobile' ? 5.55 : 3.55;
 
     const camera = new THREE.PerspectiveCamera(
       computeCoverFovDeg(
         sceneMeta.fovYDeg,
         initW / initH,
-        activeVariant === 'mobile' ? 1.0 : 1.032,
+        activeVariant === 'mobile' ? 1.025 : 1.045,
         artAspect
       ),
       initW / initH,
@@ -502,7 +503,7 @@ export function HiddenAtticGaussianScene({
       80
     );
     camera.position.set(0, 0, 0);
-    camera.lookAt(0, 0, -sceneDepthZ0);
+    camera.lookAt(0, 0, -bedPivotZ);
 
     const spark = new SparkRenderer({
       renderer,
@@ -638,18 +639,31 @@ export function HiddenAtticGaussianScene({
       if (giftSparkleAlphaAttr) giftSparkleAlphaAttr.needsUpdate = true;
     };
 
-    // Camera Rig State: Smooth preset + bounded user exploration + save/restore focus pose
+    // Camera Rig State: True bed-centered 3D spherical orbit matching 1F Vintage Noel's tree-centered feel!
     const getPresetPose = (preset: AtticViewPreset): AtticCameraPresetPose =>
       (activeVariant === 'mobile' ? ATTIC_CAMERA_PRESETS_MOBILE : ATTIC_CAMERA_PRESETS_DESKTOP)[
         preset
       ];
 
-    const presetTarget: AtticCameraPresetPose = { ...getPresetPose(viewPresetRef.current) };
-    const presetCur: AtticCameraPresetPose = { ...presetTarget };
+    const clonePose = (p: AtticCameraPresetPose): AtticCameraPresetPose => ({
+      posFrac: [...p.posFrac] as [number, number, number],
+      targetFrac: [...p.targetFrac] as [number, number, number],
+      overscan: p.overscan,
+      parallaxScale: p.parallaxScale,
+    });
+
+    const presetTarget: AtticCameraPresetPose = clonePose(getPresetPose(viewPresetRef.current));
+    const presetCur: AtticCameraPresetPose = clonePose(presetTarget);
     const freeTarget = { yaw: 0, pitch: 0, truckX: 0, truckY: 0, dolly: 0 };
     const freeCur = { yaw: 0, pitch: 0, truckX: 0, truckY: 0, dolly: 0 };
     const pointerTarget = { nx: 0, ny: 0 };
     const pointerCur = { nx: 0, ny: 0 };
+
+    // Reusable Three.js scratch vectors for zero-GC spherical orbit math
+    const basePosVec = new THREE.Vector3();
+    const baseLookVec = new THREE.Vector3();
+    const orbitLookVec = new THREE.Vector3();
+    const orbitOffsetVec = new THREE.Vector3();
 
     // Saved pre-focus pose so closing a letter/gift/memory modal smoothly restores exact original camera!
     let savedBeforeFocus: {
@@ -657,10 +671,20 @@ export function HiddenAtticGaussianScene({
       free: { yaw: number; pitch: number; truckX: number; truckY: number; dolly: number };
     } | null = null;
 
+    const copyPoseInto = (dst: AtticCameraPresetPose, src: AtticCameraPresetPose) => {
+      dst.posFrac[0] = src.posFrac[0];
+      dst.posFrac[1] = src.posFrac[1];
+      dst.posFrac[2] = src.posFrac[2];
+      dst.targetFrac[0] = src.targetFrac[0];
+      dst.targetFrac[1] = src.targetFrac[1];
+      dst.targetFrac[2] = src.targetFrac[2];
+      dst.overscan = src.overscan;
+      dst.parallaxScale = src.parallaxScale;
+    };
+
     const applyPresetPose = (preset: AtticViewPreset) => {
       savedBeforeFocus = null;
-      const pose = getPresetPose(preset);
-      Object.assign(presetTarget, pose);
+      copyPoseInto(presetTarget, getPresetPose(preset));
       freeTarget.yaw = 0;
       freeTarget.pitch = 0;
       freeTarget.truckX = 0;
@@ -672,19 +696,18 @@ export function HiddenAtticGaussianScene({
       if (targetId) {
         if (!savedBeforeFocus) {
           savedBeforeFocus = {
-            preset: { ...presetTarget },
+            preset: clonePose(presetTarget),
             free: { ...freeTarget },
           };
         }
-        const focusPose = getAtticFocusPoseForTarget(targetId, activeVariant);
-        Object.assign(presetTarget, focusPose);
+        copyPoseInto(presetTarget, getAtticFocusPoseForTarget(targetId, activeVariant));
         freeTarget.yaw = 0;
         freeTarget.pitch = 0;
         freeTarget.truckX = 0;
         freeTarget.truckY = 0;
         freeTarget.dolly = 0;
       } else if (savedBeforeFocus) {
-        Object.assign(presetTarget, savedBeforeFocus.preset);
+        copyPoseInto(presetTarget, savedBeforeFocus.preset);
         Object.assign(freeTarget, savedBeforeFocus.free);
         savedBeforeFocus = null;
       }
@@ -736,10 +759,24 @@ export function HiddenAtticGaussianScene({
         const [wPx, hPx] = meta.inputSize || defaultMeta.inputSize;
         const fPx = meta.focalLengthPx || defaultMeta.focalLengthPx;
         artAspect = wPx / Math.max(1, hPx);
-        sceneDepthZ0 = Math.max(
-          2.0,
-          Math.min(7.5, meta.zQuantilesMeters?.p50 || defaultMeta.zQuantilesMeters.p50)
-        );
+
+        // Lock orbital pivot depth directly to the measured 3D front-middle of the central bed
+        // (mirrors 1F Vintage Noel orbiting around the central Christmas tree!)
+        const bedRegion = meta.structuralRegions3D?.['bed-center'];
+        if (bedRegion && Number.isFinite(bedRegion.depthMeters)) {
+          // Place pivot on the plush center of the bed slightly forward of the rear headboard
+          bedPivotZ = THREE.MathUtils.clamp(
+            bedRegion.depthMeters * 0.92,
+            2.6,
+            6.0
+          );
+        } else {
+          bedPivotZ = THREE.MathUtils.clamp(
+            meta.zQuantilesMeters?.p50 || defaultMeta.zQuantilesMeters.p50,
+            2.6,
+            6.0
+          );
+        }
 
         // Update 3D proxy colliders from exact Apple SHARP metric measurements
         if (meta.interactiveAnchors3D) {
@@ -1068,25 +1105,25 @@ export function HiddenAtticGaussianScene({
         const lim = getLimits();
         if (dragMode === 'orbit') {
           freeTarget.yaw = THREE.MathUtils.clamp(
-            freeTarget.yaw - dx * 0.0014,
+            freeTarget.yaw - dx * 0.0018,
             -lim.maxYawRad,
             lim.maxYawRad
           );
           freeTarget.pitch = THREE.MathUtils.clamp(
-            freeTarget.pitch - dy * 0.0011,
+            freeTarget.pitch - dy * 0.0013,
             -lim.maxPitchRad,
             lim.maxPitchRad
           );
         } else {
           freeTarget.truckX = THREE.MathUtils.clamp(
-            freeTarget.truckX - dx * 0.0011 * sceneDepthZ0,
-            -lim.maxTruckXFrac * sceneDepthZ0,
-            lim.maxTruckXFrac * sceneDepthZ0
+            freeTarget.truckX - dx * 0.0012 * bedPivotZ,
+            -lim.maxTruckXFrac * bedPivotZ,
+            lim.maxTruckXFrac * bedPivotZ
           );
           freeTarget.truckY = THREE.MathUtils.clamp(
-            freeTarget.truckY + dy * 0.001 * sceneDepthZ0,
-            -lim.maxTruckYFrac * sceneDepthZ0,
-            lim.maxTruckYFrac * sceneDepthZ0
+            freeTarget.truckY + dy * 0.0011 * bedPivotZ,
+            -lim.maxTruckYFrac * bedPivotZ,
+            lim.maxTruckYFrac * bedPivotZ
           );
         }
         return;
@@ -1114,11 +1151,11 @@ export function HiddenAtticGaussianScene({
       if (interactionLockedRef.current) return;
       e.preventDefault();
       const lim = getLimits();
-      const step = -Math.sign(e.deltaY) * 0.032 * sceneDepthZ0;
+      const step = -Math.sign(e.deltaY) * 0.04 * bedPivotZ;
       freeTarget.dolly = THREE.MathUtils.clamp(
         freeTarget.dolly + step,
-        lim.minDollyFrac * sceneDepthZ0,
-        lim.maxDollyFrac * sceneDepthZ0
+        lim.minDollyFrac * bedPivotZ,
+        lim.maxDollyFrac * bedPivotZ
       );
     };
 
@@ -1197,9 +1234,9 @@ export function HiddenAtticGaussianScene({
         );
         if (lastPinchDist > 0) {
           freeTarget.dolly = THREE.MathUtils.clamp(
-            freeTarget.dolly + (dist - lastPinchDist) * 0.0028 * sceneDepthZ0,
-            lim.minDollyFrac * sceneDepthZ0,
-            lim.maxDollyFrac * sceneDepthZ0
+            freeTarget.dolly + (dist - lastPinchDist) * 0.003 * bedPivotZ,
+            lim.minDollyFrac * bedPivotZ,
+            lim.maxDollyFrac * bedPivotZ
           );
         }
         lastPinchDist = dist;
@@ -1280,6 +1317,7 @@ export function HiddenAtticGaussianScene({
         numGaussians: sceneMeta.numGaussians,
         spzSizeMB: sceneMeta.spzSizeMB ?? null,
         cameraPos: camera.position.toArray().map((n) => +n.toFixed(3)),
+        orbitPivotZ: +bedPivotZ.toFixed(3),
         cameraFov: +camera.fov.toFixed(2),
         isPortrait: activeVariant === 'mobile',
         hoveredTarget: hoveredCur,
@@ -1291,9 +1329,9 @@ export function HiddenAtticGaussianScene({
         freeTarget.yaw = THREE.MathUtils.clamp(yawRad, -lim.maxYawRad, lim.maxYawRad);
         freeTarget.pitch = THREE.MathUtils.clamp(pitchRad, -lim.maxPitchRad, lim.maxPitchRad);
         freeTarget.dolly = THREE.MathUtils.clamp(
-          dollyFrac * sceneDepthZ0,
-          lim.minDollyFrac * sceneDepthZ0,
-          lim.maxDollyFrac * sceneDepthZ0
+          dollyFrac * bedPivotZ,
+          lim.minDollyFrac * bedPivotZ,
+          lim.maxDollyFrac * bedPivotZ
         );
       },
       getAnchorScreenPositions: () => {
@@ -1338,48 +1376,75 @@ export function HiddenAtticGaussianScene({
         fpsLast = now;
       }
 
-      // Smooth damped camera transitions (editorial silky easing)
+      // Smooth damped preset & user orbit interpolation
       const camLerp = 1 - Math.exp(-dt * 5.2);
-      presetCur.truckXFrac += (presetTarget.truckXFrac - presetCur.truckXFrac) * camLerp;
-      presetCur.truckYFrac += (presetTarget.truckYFrac - presetCur.truckYFrac) * camLerp;
-      presetCur.dollyFrac += (presetTarget.dollyFrac - presetCur.dollyFrac) * camLerp;
-      presetCur.lookXFrac += (presetTarget.lookXFrac - presetCur.lookXFrac) * camLerp;
-      presetCur.lookYFrac += (presetTarget.lookYFrac - presetCur.lookYFrac) * camLerp;
+      for (let i = 0; i < 3; i++) {
+        presetCur.posFrac[i] += (presetTarget.posFrac[i] - presetCur.posFrac[i]) * camLerp;
+        presetCur.targetFrac[i] += (presetTarget.targetFrac[i] - presetCur.targetFrac[i]) * camLerp;
+      }
       presetCur.overscan += (presetTarget.overscan - presetCur.overscan) * camLerp;
+      presetCur.parallaxScale += (presetTarget.parallaxScale - presetCur.parallaxScale) * camLerp;
 
-      const freeLerp = 1 - Math.exp(-dt * 7.5);
+      const freeLerp = 1 - Math.exp(-dt * 6.2);
       freeCur.yaw += (freeTarget.yaw - freeCur.yaw) * freeLerp;
       freeCur.pitch += (freeTarget.pitch - freeCur.pitch) * freeLerp;
       freeCur.truckX += (freeTarget.truckX - freeCur.truckX) * freeLerp;
       freeCur.truckY += (freeTarget.truckY - freeCur.truckY) * freeLerp;
       freeCur.dolly += (freeTarget.dolly - freeCur.dolly) * freeLerp;
 
-      const ptrLerp = 1 - Math.exp(-dt * 4.5);
+      const ptrLerp = 1 - Math.exp(-dt * 4.6);
       const pxT = interactionLockedRef.current || prefersReducedMotion ? 0 : pointerTarget.nx;
       const pyT = interactionLockedRef.current || prefersReducedMotion ? 0 : pointerTarget.ny;
       pointerCur.nx += (pxT - pointerCur.nx) * ptrLerp;
       pointerCur.ny += (pyT - pointerCur.ny) * ptrLerp;
 
+      // True bed-centered 3D spherical orbit (identical orbital math to 1F Vintage Noel's tree-centered rig):
+      // Pivot sits right on the central bed (`z = -bedPivotZ`) while the camera swings in a 3D arc around it!
       const lim = getLimits();
-      const totalYaw = freeCur.yaw + pointerCur.nx * lim.parallaxYawRad;
-      const totalPitch = freeCur.pitch - pointerCur.ny * lim.parallaxPitchRad;
+      const allowBreath = !interactionLockedRef.current && !prefersReducedMotion;
+      const breathYaw = allowBreath ? Math.sin(elapsed * 0.42) * 0.004 : 0;
+      const breathPitch = allowBreath ? Math.cos(elapsed * 0.31) * 0.002 : 0;
 
-      const camX =
-        presetCur.truckXFrac * sceneDepthZ0 +
-        freeCur.truckX +
-        Math.sin(totalYaw) * sceneDepthZ0 * 0.12;
-      const camY =
-        presetCur.truckYFrac * sceneDepthZ0 +
-        freeCur.truckY +
-        Math.sin(totalPitch) * sceneDepthZ0 * 0.08;
-      const camZ = -(presetCur.dollyFrac * sceneDepthZ0 + freeCur.dolly);
+      const ptrYaw = -(pointerCur.nx * lim.parallaxYawRad + breathYaw) * presetCur.parallaxScale;
+      const ptrPitch = -(pointerCur.ny * lim.parallaxPitchRad + breathPitch) * presetCur.parallaxScale;
 
-      const lookX = presetCur.lookXFrac * sceneDepthZ0 + Math.sin(totalYaw) * sceneDepthZ0 * 0.92;
-      const lookY = presetCur.lookYFrac * sceneDepthZ0 + Math.sin(totalPitch) * sceneDepthZ0 * 0.72;
-      const lookZ = -sceneDepthZ0;
+      const totalYaw = ptrYaw + freeCur.yaw;
+      const totalPitch = ptrPitch + freeCur.pitch;
 
-      camera.position.set(camX, camY, camZ);
-      camera.lookAt(lookX, lookY, lookZ);
+      basePosVec.set(
+        presetCur.posFrac[0] * bedPivotZ,
+        presetCur.posFrac[1] * bedPivotZ,
+        presetCur.posFrac[2] * bedPivotZ
+      );
+      baseLookVec.set(
+        presetCur.targetFrac[0] * bedPivotZ,
+        presetCur.targetFrac[1] * bedPivotZ,
+        presetCur.targetFrac[2] * bedPivotZ
+      );
+
+      orbitLookVec.set(
+        baseLookVec.x + freeCur.truckX,
+        baseLookVec.y + freeCur.truckY,
+        baseLookVec.z
+      );
+
+      orbitOffsetVec.subVectors(basePosVec, baseLookVec);
+      const radius = Math.max(0.45 * bedPivotZ, orbitOffsetVec.length() - freeCur.dolly);
+      orbitOffsetVec.normalize().multiplyScalar(radius);
+
+      const cosY = Math.cos(totalYaw);
+      const sinY = Math.sin(totalYaw);
+      const rx = orbitOffsetVec.x * cosY + orbitOffsetVec.z * sinY;
+      const rz = -orbitOffsetVec.x * sinY + orbitOffsetVec.z * cosY;
+
+      const cosP = Math.cos(totalPitch);
+      const sinP = Math.sin(totalPitch);
+      const ry = orbitOffsetVec.y * cosP - rz * sinP;
+      const rz2 = orbitOffsetVec.y * sinP + rz * cosP;
+
+      camera.position.set(orbitLookVec.x + rx, orbitLookVec.y + ry, orbitLookVec.z + rz2);
+      camera.lookAt(orbitLookVec);
+      camera.updateMatrixWorld();
 
       const desiredFov = computeCoverFovDeg(
         sceneMeta.fovYDeg,
