@@ -42,9 +42,9 @@ export const LIVING_TARGET_LABELS: Record<CabinLivingTargetId, LivingTargetLabel
     auraColor: [1.0, 0.56, 0.2],
   },
   'snowy-window': {
-    labelEn: 'Winter Window',
-    labelZh: '冬夜雪窗',
-    hintZh: '轻叩玻璃，唤起一阵冬夜轻雪',
+    labelEn: 'Step Outside',
+    labelZh: '冬夜雪窗 · 回庭院',
+    hintZh: '轻触雪窗，回到冬夜庭院',
     auraColor: [0.76, 0.88, 1.0],
   },
   'candle-0': {

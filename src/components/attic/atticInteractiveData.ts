@@ -32,6 +32,7 @@ export type AtticViewPreset = 'overview' | 'desk' | 'bed' | 'memories';
 export type AtticInteractionState =
   | null
   | { kind: 'letter' }
+  | { kind: 'hidden-letter' }
   | { kind: 'gift'; id: AtticGiftId }
   | { kind: 'memory'; frameId: AtticFrameId };
 
@@ -245,6 +246,28 @@ export const ATTIC_PRIVATE_LETTER: AtticPrivateLetterConfig = {
   signature: '你的署名',
   postscript: 'P.S. 附言同样可在配置文件中自由增改或留空。',
   waxSealMonogram: 'N',
+};
+
+/**
+ * ============================================================================
+ * HIDDEN PILLOW LETTER CONFIGURATION (Discovered by clicking the pine-tree pillow!)
+ * Independent from the desk letter; replace with your own hidden surprise words.
+ * ============================================================================
+ */
+export const ATTIC_HIDDEN_PILLOW_LETTER: AtticPrivateLetterConfig = {
+  eyebrow: 'Hidden Keepsake · Beneath the Pine Pillow',
+  title: '藏在圣诞树抱枕下的秘密信',
+  date: '2025 · 12 · 25',
+  locationLabel: 'TUCKED UNDER THE BED PILLOW',
+  recipient: '给发现这封隐藏信的你：',
+  body: [
+    '你轻轻拍了拍床头的圣诞树抱枕，发现下面藏着一封单独收好的小信。',
+    '此处内容独立于书桌主信件，可在 src/components/attic/atticInteractiveData.ts 的 ATTIC_HIDDEN_PILLOW_LETTER 中替换为你的专属彩蛋文字或悄悄话。',
+  ],
+  closing: '悄悄留给你，',
+  signature: '你的署名',
+  postscript: 'P.S. 只有细心探索床头圣诞树抱枕的人，才会找到这一封信。',
+  waxSealMonogram: '★',
 };
 
 /**

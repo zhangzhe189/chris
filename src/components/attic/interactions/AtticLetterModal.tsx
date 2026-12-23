@@ -1,20 +1,32 @@
 import { useEffect, useState } from 'react';
 import { X } from 'lucide-react';
-import { ATTIC_PRIVATE_LETTER } from '../atticInteractiveData';
+import {
+  ATTIC_HIDDEN_PILLOW_LETTER,
+  ATTIC_PRIVATE_LETTER,
+  type AtticPrivateLetterConfig,
+} from '../atticInteractiveData';
 
 interface AtticLetterModalProps {
+  variant?: 'desk' | 'hidden-pillow';
   onClose: () => void;
 }
 
 /**
  * Hidden Christmas Attic — Personal Handwritten Letter Experience
  *
- * Opens gently from a wax-sealed warm ivory envelope into lined cotton stationery
- * with vintage serif typography, generous margins, and restrained unfolding motion.
- * All content is loaded strictly from `ATTIC_PRIVATE_LETTER` in `atticInteractiveData.ts`.
+ * Supports both the primary desk letter (`variant='desk'`, burgundy wax seal)
+ * and the secret hidden letter discovered beneath the pine-tree pillow
+ * (`variant='hidden-pillow'`, deep forest-green wax seal).
  */
-export function AtticLetterModal({ onClose }: AtticLetterModalProps) {
-  const letter = ATTIC_PRIVATE_LETTER;
+export function AtticLetterModal({ variant = 'desk', onClose }: AtticLetterModalProps) {
+  const isHidden = variant === 'hidden-pillow';
+  const letter: AtticPrivateLetterConfig = isHidden
+    ? ATTIC_HIDDEN_PILLOW_LETTER
+    : ATTIC_PRIVATE_LETTER;
+  const sealGradient = isHidden
+    ? 'radial-gradient(circle at 35% 32%, #2b6248 0%, #183d2d 68%, #0e261c 100%)'
+    : 'radial-gradient(circle at 35% 32%, #9a2f3d 0%, #681a26 68%, #471019 100%)';
+  const accentText = isHidden ? '#1e4a36' : '#7d2431';
   const [unfolded, setUnfolded] = useState(() =>
     typeof window !== 'undefined' &&
     window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
@@ -31,7 +43,7 @@ export function AtticLetterModal({ onClose }: AtticLetterModalProps) {
       role="dialog"
       aria-modal="true"
       aria-label={letter.title}
-      data-attic-modal="letter"
+      data-attic-modal={isHidden ? 'hidden-letter' : 'letter'}
       className="fixed inset-0 z-50 flex items-center justify-center p-3.5 sm:p-6 animate-vintage-backdrop"
       style={{
         background:
@@ -70,10 +82,9 @@ export function AtticLetterModal({ onClose }: AtticLetterModalProps) {
               />
             </svg>
             <div
-              className="relative z-10 w-12 h-12 rounded-full flex items-center justify-center shadow-[0_6px_16px_rgba(68,14,22,0.58)] border"
+              className="relative z-10 w-12 h-12 rounded-full flex items-center justify-center shadow-[0_6px_16px_rgba(32,16,18,0.58)] border"
               style={{
-                background:
-                  'radial-gradient(circle at 35% 32%, #9a2f3d 0%, #681a26 68%, #471019 100%)',
+                background: sealGradient,
                 borderColor: 'rgba(232, 198, 134, 0.38)',
               }}
             >
@@ -82,7 +93,7 @@ export function AtticLetterModal({ onClose }: AtticLetterModalProps) {
               </span>
             </div>
             <span className="mt-5 font-cinzel text-[9px] tracking-[0.28em] uppercase text-[#7d5e42]">
-              Unfolding Letter…
+              {isHidden ? 'Secret Note Found…' : 'Unfolding Letter…'}
             </span>
           </button>
         )}
@@ -98,7 +109,10 @@ export function AtticLetterModal({ onClose }: AtticLetterModalProps) {
               className="sticky top-0 z-20 flex items-center justify-between px-6 sm:px-9 py-3.5 border-b backdrop-blur-sm bg-[#f6efe2]/92"
               style={{ borderColor: 'rgba(138, 108, 76, 0.22)' }}
             >
-              <span className="font-cinzel text-[9.5px] tracking-[0.24em] uppercase text-[#7d2431]">
+              <span
+                className="font-cinzel text-[9.5px] tracking-[0.24em] uppercase"
+                style={{ color: accentText }}
+              >
                 {letter.eyebrow}
               </span>
               <button
@@ -153,10 +167,9 @@ export function AtticLetterModal({ onClose }: AtticLetterModalProps) {
               <div className="mt-8 flex items-end justify-between gap-4">
                 <div className="flex items-center gap-3 shrink-0">
                   <div
-                    className="w-12 h-12 rounded-full flex items-center justify-center shadow-[0_5px_14px_rgba(68,14,22,0.45)] border"
+                    className="w-12 h-12 rounded-full flex items-center justify-center shadow-[0_5px_14px_rgba(36,16,18,0.45)] border"
                     style={{
-                      background:
-                        'radial-gradient(circle at 34% 30%, #9b303e 0%, #6d1b27 66%, #491019 100%)',
+                      background: sealGradient,
                       borderColor: 'rgba(232, 198, 134, 0.42)',
                     }}
                     aria-hidden="true"
@@ -166,14 +179,17 @@ export function AtticLetterModal({ onClose }: AtticLetterModalProps) {
                     </span>
                   </div>
                   <div className="hidden sm:block text-[9.5px] font-cinzel tracking-[0.18em] uppercase text-[#8a6c4e]">
-                    <div>Private Keepsake</div>
+                    <div>{isHidden ? 'Hidden Under Pillow' : 'Private Keepsake'}</div>
                     <div>Hidden Attic</div>
                   </div>
                 </div>
 
                 <div className="text-right">
                   <p className="text-[12.5px] text-[#6a4e39] tracking-wide">{letter.closing}</p>
-                  <p className="mt-1 font-handwriting text-[28px] leading-none text-[#6e1e2b]">
+                  <p
+                    className="mt-1 font-handwriting text-[28px] leading-none"
+                    style={{ color: accentText }}
+                  >
                     {letter.signature}
                   </p>
                 </div>

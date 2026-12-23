@@ -19,6 +19,7 @@ import {
 } from './OutdoorStaticEffectsCanvas';
 import { OutdoorSantaSleigh } from './OutdoorSantaSleigh';
 import { createIdleSantaRuntime, type SantaFlightRuntime } from './santaFlightPath';
+import { playAtticAcousticCue } from '../../attic/atticLivingFeedback';
 
 interface OutdoorStaticSceneProps {
   sceneState: SceneState;
@@ -30,6 +31,8 @@ interface OutdoorStaticSceneProps {
   focusedPhotoId: string | null;
   onSelectPhoto: (id: string | null) => void;
   onTriggerSkyBurst: (nx: number, ny: number) => void;
+  onEnterCabin?: () => void;
+  soundEnabled?: boolean;
   isLite: boolean;
 }
 
@@ -94,11 +97,14 @@ export function OutdoorStaticScene({
   focusedPhotoId,
   onSelectPhoto,
   onTriggerSkyBurst,
+  onEnterCabin,
+  soundEnabled = true,
   isLite,
 }: OutdoorStaticSceneProps) {
   const [viewport, setViewport] = useState<{ w: number; h: number }>(() => readViewportSize());
   const [prefersReducedMotion, setPrefersReducedMotion] = useState(false);
   const [imageLoaded, setImageLoaded] = useState(false);
+  const [doorHovered, setDoorHovered] = useState(false);
   const imgRef = useRef<HTMLImageElement | null>(null);
 
   const metricsRef = useRef<OutdoorStaticEffectsMetrics>({
@@ -243,6 +249,13 @@ export function OutdoorStaticScene({
 
   // Expose lightweight telemetry handle for automated QA verification across viewports
   useEffect(() => {
+    const d = cfg.cabinDoor;
+    const cabinDoorScreen = {
+      x: Math.round(stageRect.left + ((d.x0 + d.x1) * 0.5) * stageRect.width),
+      y: Math.round(stageRect.top + ((d.y0 + d.y1) * 0.5) * stageRect.height),
+      width: Math.round((d.x1 - d.x0) * stageRect.width),
+      height: Math.round((d.y1 - d.y0) * stageRect.height),
+    };
     const api = {
       getStats: () => ({
         engine: 'static',
@@ -256,6 +269,7 @@ export function OutdoorStaticScene({
         atmosphere,
         viewport,
         stageRect,
+        cabinDoorScreen,
         focusedPhotoId,
         photoCount: photos.length,
         effects: metricsRef.current,
@@ -377,6 +391,68 @@ export function OutdoorStaticScene({
               : 'radial-gradient(ellipse 62% 58% at 28% 24%, rgba(255, 224, 156, 0.14) 0%, rgba(216, 183, 123, 0.05) 48%, transparent 78%)',
         }}
       />
+
+      {/* Pixel-Locked Cabin Wooden Front Door Portal (Outdoor -> 1F Vintage Noel Cabin) */}
+      {onEnterCabin && !focusedPhoto && (
+        <div className="absolute pointer-events-none z-[9]" style={stageStyle}>
+          <button
+            type="button"
+            data-outdoor-cabin-door="true"
+            onMouseEnter={() => setDoorHovered(true)}
+            onMouseLeave={() => setDoorHovered(false)}
+            onFocus={() => setDoorHovered(true)}
+            onBlur={() => setDoorHovered(false)}
+            onClick={(e) => {
+              e.stopPropagation();
+              playAtticAcousticCue('door', soundEnabled);
+              onEnterCabin();
+            }}
+            aria-label="推开木门，进入温暖小屋"
+            className="pointer-events-auto absolute -translate-x-1/2 -translate-y-1/2 cursor-pointer focus:outline-none group"
+            style={{
+              left: `${((cfg.cabinDoor.x0 + cfg.cabinDoor.x1) * 50).toFixed(3)}%`,
+              top: `${((cfg.cabinDoor.y0 + cfg.cabinDoor.y1) * 50).toFixed(3)}%`,
+              width: `max(44px, ${((cfg.cabinDoor.x1 - cfg.cabinDoor.x0) * 100).toFixed(3)}%)`,
+              height: `max(44px, ${((cfg.cabinDoor.y1 - cfg.cabinDoor.y0) * 100).toFixed(3)}%)`,
+            }}
+          >
+            {/* Subtle warm invitation glow peeking around wooden door on hover */}
+            <span
+              aria-hidden="true"
+              className="pointer-events-none absolute -inset-2 rounded-full transition-opacity duration-350"
+              style={{
+                opacity: doorHovered ? 0.65 : 0,
+                background:
+                  'radial-gradient(ellipse at center, rgba(255, 206, 128, 0.72) 0%, rgba(255, 178, 86, 0.24) 48%, transparent 74%)',
+                filter: 'blur(6px)',
+              }}
+            />
+            <span
+              aria-hidden="true"
+              className="pointer-events-none absolute inset-[12%] rounded-[2px] border transition-opacity duration-300"
+              style={{
+                opacity: doorHovered ? 0.62 : 0,
+                borderColor: 'rgba(246, 212, 146, 0.58)',
+                boxShadow: 'inset 0 0 14px rgba(255, 204, 118, 0.32)',
+              }}
+            />
+            {/* Editorial Floating Cue strictly on hover/focus (zero visual clutter at rest) */}
+            <span
+              className="pointer-events-none absolute left-1/2 bottom-full mb-2 -translate-x-1/2 inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full border backdrop-blur-md whitespace-nowrap transition-all duration-250 shadow-[0_8px_24px_rgba(0,0,0,0.58)]"
+              style={{
+                opacity: doorHovered ? 1 : 0,
+                transform: doorHovered ? 'translateY(0px)' : 'translateY(4px)',
+                background: 'rgba(18, 12, 9, 0.84)',
+                borderColor: 'rgba(232, 196, 126, 0.48)',
+                color: '#F5ECDC',
+              }}
+            >
+              <span className="w-1.5 h-1.5 rounded-full bg-[#f0c97e] shadow-[0_0_8px_rgba(240,201,126,0.9)]" />
+              <span className="text-[11px] tracking-[0.12em]">推开木门 · 进入温暖小屋</span>
+            </span>
+          </button>
+        </div>
+      )}
 
       {/* Bloom Floating Polaroid Memories (ONLY mounted in Bloom state; preserves gallery + gesture Pinch) */}
       {isBloomed && visibleBloomPhotos.length > 0 && (

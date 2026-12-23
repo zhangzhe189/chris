@@ -30,6 +30,13 @@ export interface OutdoorStaticChimney extends NormalizedPoint {
   rimWidth: number;
 }
 
+export interface OutdoorStaticRect {
+  x0: number;
+  y0: number;
+  x1: number;
+  y1: number;
+}
+
 export interface OutdoorStaticVariantConfig {
   variant: OutdoorStaticVariant;
   width: number;
@@ -48,6 +55,8 @@ export interface OutdoorStaticVariantConfig {
   objectPosition: string;
   star: NormalizedPoint;
   chimney: OutdoorStaticChimney;
+  /** Pixel-calibrated wooden wreath front door hitbox for entering 1F Vintage Noel cabin */
+  cabinDoor: OutdoorStaticRect;
   windows: OutdoorStaticWindow[];
   treeLights: OutdoorStaticTreeLight[];
 }
@@ -70,6 +79,7 @@ export const OUTDOOR_STATIC_CONFIG: Record<OutdoorStaticVariant, OutdoorStaticVa
     objectPosition: '44% 46%',
     star: { x: 0.2623, y: 0.0966 },
     chimney: { x: 0.709, y: 0.476, rimWidth: 0.022 },
+    cabinDoor: { x0: 0.628, y0: 0.646, x1: 0.658, y1: 0.742 },
     windows: [
       { id: 'attic', x: 0.658, y: 0.582, rx: 0.015, ry: 0.028 },
       { id: 'parlor', x: 0.68, y: 0.677, rx: 0.018, ry: 0.028 },
@@ -111,6 +121,7 @@ export const OUTDOOR_STATIC_CONFIG: Record<OutdoorStaticVariant, OutdoorStaticVa
     objectPosition: '50% 52%',
     star: { x: 0.2992, y: 0.3038 },
     chimney: { x: 0.83, y: 0.512, rimWidth: 0.036 },
+    cabinDoor: { x0: 0.692, y0: 0.606, x1: 0.744, y1: 0.666 },
     windows: [
       { id: 'attic', x: 0.742, y: 0.574, rx: 0.024, ry: 0.017 },
       { id: 'parlor', x: 0.78, y: 0.629, rx: 0.028, ry: 0.018 },

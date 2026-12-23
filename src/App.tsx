@@ -845,9 +845,10 @@ export function App() {
   const isVintageCabin = appearance.capabilities.sceneType === 'vintage-cabin';
   const isHiddenAttic = isVintageCabin && cabinFloor === 'attic';
   const showVintagePostcardLoader = isVintageCabin && !isHiddenAttic;
-  const activeAtticTarget: AtticCoreTargetId | null = useMemo(() => {
+  const activeAtticTarget: AtticCoreTargetId | 'pillow-pine' | null = useMemo(() => {
     if (!atticInteraction) return null;
     if (atticInteraction.kind === 'letter') return 'desk-letter';
+    if (atticInteraction.kind === 'hidden-letter') return 'pillow-pine';
     if (atticInteraction.kind === 'gift') return atticInteraction.id;
     if (atticInteraction.kind === 'memory') return atticInteraction.frameId;
     return null;
@@ -1025,7 +1026,9 @@ export function App() {
                 showHotspots={showAtticHotspots}
                 activeTarget={activeAtticTarget}
                 interactionLocked={atticInteractionLocked}
+                soundEnabled={outdoorSoundEnabled}
                 onTriggerCoreTarget={handleTriggerAtticTarget}
+                onTriggerHiddenLetter={() => setAtticInteraction({ kind: 'hidden-letter' })}
                 onLoadProgress={setAtticLoadState}
                 onFallbackTo25D={() => setAtticEngine('2.5d')}
                 isLite={isLite}
@@ -1037,7 +1040,9 @@ export function App() {
                 showHotspots={showAtticHotspots}
                 activeTarget={activeAtticTarget}
                 interactionLocked={atticInteractionLocked}
+                soundEnabled={outdoorSoundEnabled}
                 onTriggerCoreTarget={handleTriggerAtticTarget}
+                onTriggerHiddenLetter={() => setAtticInteraction({ kind: 'hidden-letter' })}
                 onLoadProgress={setAtticLoadState}
                 isLite={isLite}
               />
@@ -1057,6 +1062,7 @@ export function App() {
                 activeInteractionTarget={activeCabinTarget}
                 interactionLocked={cabinInteractionLocked}
                 gestureFrameRef={cabinGestureFrameRef}
+                onExitToOutdoor={() => handleSelectAppearance('midnight-glow')}
                 onLoadProgress={setCabinLoadState}
                 onFallbackTo25D={() => setCabinEngine('2.5d')}
                 isLite={isLite}
@@ -1073,6 +1079,7 @@ export function App() {
                 onTriggerInteractiveTarget={handleTriggerCabinTarget}
                 activeInteractionTarget={activeCabinTarget}
                 interactionLocked={cabinInteractionLocked}
+                onExitToOutdoor={() => handleSelectAppearance('midnight-glow')}
                 onLoadProgress={setCabinLoadState}
                 isLite={isLite}
               />
@@ -1088,6 +1095,8 @@ export function App() {
               focusedPhotoId={focusedPhotoId}
               onSelectPhoto={setFocusedPhotoId}
               onTriggerSkyBurst={queueSnowBurst}
+              onEnterCabin={() => handleSelectAppearance('vintage-noel')}
+              soundEnabled={outdoorSoundEnabled}
               isLite={isLite}
             />
           ) : outdoorEngine === 'v3-gaussian' || outdoorEngine === 'v2-gaussian' ? (

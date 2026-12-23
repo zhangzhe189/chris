@@ -11,14 +11,23 @@ import {
   type AtticCoreTargetId,
   type AtticViewPreset,
 } from './atticInteractiveData';
+import {
+  ATTIC_LIVING_TARGETS,
+  getAtticLivingTargetById,
+  isAtticLivingTarget,
+  playAtticAcousticCue,
+  type AtticLivingTargetId,
+} from './atticLivingFeedback';
 import { computeAttic25DStage } from './atticLayout';
 
 interface HiddenAttic25DSceneProps {
   viewPreset: AtticViewPreset;
   showHotspots: boolean;
-  activeTarget: AtticCoreTargetId | null;
+  activeTarget: AtticCoreTargetId | 'pillow-pine' | null;
   interactionLocked: boolean;
+  soundEnabled?: boolean;
   onTriggerCoreTarget: (targetId: AtticCoreTargetId) => void;
+  onTriggerHiddenLetter?: () => void;
   onLoadProgress?: (state: CabinLoadState) => void;
   isLite: boolean;
 }
@@ -39,7 +48,9 @@ export function HiddenAttic25DScene({
   showHotspots,
   activeTarget,
   interactionLocked,
+  soundEnabled = true,
   onTriggerCoreTarget,
+  onTriggerHiddenLetter,
   onLoadProgress,
   isLite,
 }: HiddenAttic25DSceneProps) {
@@ -48,12 +59,70 @@ export function HiddenAttic25DScene({
     h: typeof window !== 'undefined' ? window.innerHeight : 720,
   }));
   const [panX, setPanX] = useState(() => PRESET_PAN_X[viewPreset]);
-  const [hoveredId, setHoveredId] = useState<AtticCoreTargetId | null>(null);
+  const [hoveredId, setHoveredId] = useState<AtticCoreTargetId | AtticLivingTargetId | null>(null);
+  const [deskLampOn, setDeskLampOn] = useState(true);
+  const [sillLanternOn, setSillLanternOn] = useState(true);
+  const [livingToast, setLivingToast] = useState<string | null>(null);
   const [ready, setReady] = useState(false);
 
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const flurryUntilRef = useRef(0);
+  const toastTimerRef = useRef<number | null>(null);
   const onLoadProgressRef = useRef(onLoadProgress);
   onLoadProgressRef.current = onLoadProgress;
+
+  useEffect(() => {
+    return () => {
+      if (toastTimerRef.current !== null) window.clearTimeout(toastTimerRef.current);
+    };
+  }, []);
+
+  const showToast = (msg: string) => {
+    if (!msg) return;
+    setLivingToast(msg);
+    if (toastTimerRef.current !== null) window.clearTimeout(toastTimerRef.current);
+    toastTimerRef.current = window.setTimeout(() => {
+      toastTimerRef.current = null;
+      setLivingToast(null);
+    }, 2400);
+  };
+
+  const handleLivingClick = (id: AtticLivingTargetId) => {
+    if (id === 'pillow-pine') {
+      playAtticAcousticCue('pillow-secret', soundEnabled);
+      onTriggerHiddenLetter?.();
+    } else if (id === 'pillow-burgundy-left' || id === 'pillow-burgundy-right') {
+      playAtticAcousticCue('pillow', soundEnabled, id === 'pillow-burgundy-left' ? 0.96 : 1.06);
+      showToast('丝绒抱枕 · 轻轻拍松了床头的靠枕');
+    } else if (id === 'wall-wreath') {
+      playAtticAcousticCue('wreath', soundEnabled);
+      showToast('圣诞花环 · 松枝在暖风中轻晃');
+    } else if (id === 'desk-lamp') {
+      setDeskLampOn((prev) => {
+        const next = !prev;
+        playAtticAcousticCue('lamp', soundEnabled, next ? 1.08 : 0.88);
+        showToast(next ? '黄铜台灯 · 暖光已点亮' : '黄铜台灯 · 调至柔和微光');
+        return next;
+      });
+    } else if (id === 'sill-lantern') {
+      setSillLanternOn((prev) => {
+        const next = !prev;
+        playAtticAcousticCue('lantern', soundEnabled, next ? 1.06 : 0.88);
+        showToast(next ? '窗台煤油灯 · 烛火柔和摇曳' : '窗台煤油灯 · 调至静谧微火');
+        return next;
+      });
+    } else if (id === 'jewelry-box') {
+      playAtticAcousticCue('music-box', soundEnabled);
+      showToast(getAtticLivingTargetById('jewelry-box').toastZh ?? '');
+    } else if (id === 'bench-book') {
+      playAtticAcousticCue('book', soundEnabled);
+      showToast(getAtticLivingTargetById('bench-book').toastZh ?? '');
+    } else if (id === 'window-view') {
+      playAtticAcousticCue('window', soundEnabled);
+      flurryUntilRef.current = performance.now() + 5000;
+      showToast(getAtticLivingTargetById('window-view').toastZh ?? '');
+    }
+  };
 
   const variant: AtticViewportVariant =
     viewport.w < 768 || viewport.w / Math.max(1, viewport.h) < 0.88 ? 'mobile' : 'desktop';
@@ -66,6 +135,10 @@ export function HiddenAttic25DScene({
 
   useEffect(() => {
     if (!activeTarget) return;
+    if (activeTarget === 'pillow-pine') {
+      setPanX(PRESET_PAN_X.bed);
+      return;
+    }
     const anchor = getAtticAnchorById(activeTarget);
     setPanX(PRESET_PAN_X[anchor.focusPreset]);
   }, [activeTarget]);
@@ -160,10 +233,12 @@ export function HiddenAttic25DScene({
 
       ctx.clearRect(0, 0, cw, ch);
       ctx.globalCompositeOperation = 'source-over';
+      const flurryMul = now < flurryUntilRef.current ? 2.15 : 1.0;
       for (const f of flakes) {
-        f.y = (f.y + f.vy * dt) % 1;
+        f.y = (f.y + f.vy * flurryMul * dt) % 1;
         const fx = (f.x + Math.sin(now * 0.0005 + f.phase) * 0.025 + 1) % 1;
-        ctx.fillStyle = 'rgba(222, 236, 255, 0.52)';
+        ctx.fillStyle =
+          flurryMul > 1 ? 'rgba(232, 242, 255, 0.78)' : 'rgba(222, 236, 255, 0.52)';
         ctx.beginPath();
         ctx.arc(fx * cw, f.y * ch, f.r, 0, Math.PI * 2);
         ctx.fill();
@@ -201,7 +276,11 @@ export function HiddenAttic25DScene({
   }, [ready, isLite, variant, activeTarget, interactionLocked, onTriggerCoreTarget]);
 
   const dragRef = useRef({ active: false, startX: 0, startPan: 0, dragged: false });
-  const hoveredDef = hoveredId ? getAtticAnchorById(hoveredId) : null;
+  const hoveredDef = hoveredId
+    ? isAtticLivingTarget(hoveredId)
+      ? getAtticLivingTargetById(hoveredId)
+      : getAtticAnchorById(hoveredId)
+    : null;
   const [wx0, wy0, wx1, wy1] = assets.windowRect;
 
   return (
@@ -262,6 +341,69 @@ export function HiddenAttic25DScene({
           }}
         />
 
+        {/* Subtle Desk Lamp & Sill Lantern Dimming Overlays in 2.5D Fallback */}
+        {!deskLampOn && (
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-0 transition-opacity duration-500"
+            style={{
+              background:
+                'radial-gradient(ellipse 36% 42% at 11% 56%, rgba(8, 5, 3, 0.44) 0%, transparent 72%)',
+            }}
+          />
+        )}
+        {!sillLanternOn && (
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-0 transition-opacity duration-500"
+            style={{
+              background:
+                'radial-gradient(ellipse 14% 18% at 57% 46%, rgba(8, 5, 3, 0.42) 0%, transparent 72%)',
+            }}
+          />
+        )}
+
+        {/* Living Light-Interaction Regions (window below foreground props) */}
+        {!interactionLocked &&
+          ATTIC_LIVING_TARGETS.map((living) => {
+            const [u0, v0, u1, v1] =
+              variant === 'mobile' ? living.mobileUvRect : living.desktopUvRect;
+            const isHovered = hoveredId === living.id;
+            return (
+              <button
+                key={living.id}
+                type="button"
+                data-attic-living={living.id}
+                onMouseEnter={() => setHoveredId(living.id)}
+                onMouseLeave={() => setHoveredId((prev) => (prev === living.id ? null : prev))}
+                onClick={(e) => {
+                  if (dragRef.current.dragged) return;
+                  e.stopPropagation();
+                  handleLivingClick(living.id);
+                }}
+                className="absolute min-w-[36px] min-h-[36px] cursor-pointer focus:outline-none"
+                style={{
+                  left: `${u0 * 100}%`,
+                  top: `${v0 * 100}%`,
+                  width: `${(u1 - u0) * 100}%`,
+                  height: `${(v1 - v0) * 100}%`,
+                  zIndex: living.isBackgroundSurface ? 1 : 2,
+                }}
+                aria-label={`${living.labelZh}：${living.hintZh}`}
+              >
+                <span
+                  className="pointer-events-none absolute inset-0 rounded-full transition-opacity duration-300"
+                  style={{
+                    opacity: isHovered ? (living.isBackgroundSurface ? 0.18 : 0.36) : 0,
+                    background:
+                      'radial-gradient(ellipse at center, rgba(255, 214, 134, 0.65) 0%, transparent 72%)',
+                    filter: 'blur(8px)',
+                  }}
+                />
+              </button>
+            );
+          })}
+
         {/* Interactive Anchors matching current viewport composition */}
         {!interactionLocked &&
           ATTIC_CORE_ANCHORS.map((anchor) => {
@@ -281,7 +423,7 @@ export function HiddenAttic25DScene({
                   e.stopPropagation();
                   onTriggerCoreTarget(anchor.id);
                 }}
-                className="absolute min-w-[44px] min-h-[44px] cursor-pointer focus:outline-none group"
+                className="absolute z-[3] min-w-[44px] min-h-[44px] cursor-pointer focus:outline-none group"
                 style={{
                   left: `${u0 * 100}%`,
                   top: `${v0 * 100}%`,
@@ -311,7 +453,7 @@ export function HiddenAttic25DScene({
       </div>
 
       {/* Hover Tooltip */}
-      {hoveredDef && !interactionLocked && !showHotspots && (
+      {hoveredDef && !interactionLocked && !showHotspots && !livingToast && (
         <div
           className="pointer-events-none fixed bottom-24 left-1/2 -translate-x-1/2 z-20 px-3.5 py-1.5 rounded-full border backdrop-blur-md shadow-[0_10px_28px_rgba(0,0,0,0.52)] animate-editorial-panel"
           style={{
@@ -324,6 +466,22 @@ export function HiddenAttic25DScene({
             <span>{hoveredDef.labelZh}</span>
             <span className="opacity-35">·</span>
             <span className="text-[#f4ebdc]/68">{hoveredDef.hintZh}</span>
+          </div>
+        </div>
+      )}
+
+      {livingToast && !interactionLocked && (
+        <div
+          data-attic-living-toast="true"
+          className="pointer-events-none fixed bottom-24 left-1/2 -translate-x-1/2 z-20 px-4 py-1.5 rounded-full border backdrop-blur-md shadow-[0_10px_28px_rgba(0,0,0,0.55)] animate-editorial-panel"
+          style={{
+            background: 'rgba(20, 12, 8, 0.84)',
+            borderColor: 'rgba(229, 197, 133, 0.44)',
+          }}
+        >
+          <div className="flex items-center gap-2 text-[11.5px] tracking-[0.1em] text-[#f6eee0] whitespace-nowrap">
+            <span className="w-1.5 h-1.5 rounded-full bg-[#e5c585] shadow-[0_0_8px_rgba(229,197,133,0.85)]" />
+            <span>{livingToast}</span>
           </div>
         </div>
       )}

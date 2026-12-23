@@ -32,6 +32,7 @@ interface VintageCabin25DSceneProps {
   onTriggerInteractiveTarget?: (target: CabinInteractiveTarget) => void;
   activeInteractionTarget?: CabinInteractiveTarget | null;
   interactionLocked?: boolean;
+  onExitToOutdoor?: () => void;
   onLoadProgress?: (state: CabinLoadState) => void;
   isLite: boolean;
 }
@@ -58,6 +59,7 @@ export function VintageCabin25DScene({
   showHotspots = false,
   onTriggerInteractiveTarget,
   interactionLocked = false,
+  onExitToOutdoor,
   onLoadProgress,
   isLite,
 }: VintageCabin25DSceneProps) {
@@ -276,18 +278,24 @@ export function VintageCabin25DScene({
 
   const handleHotspotClick = useCallback(
     (spot: Cabin25DHotspotDef) => {
-      if (spot.id === 'window' && onAmbiencePatch) {
-        onAmbiencePatch({
-          windowBackdrop:
-            ambience.windowBackdrop === 'aurora-night' ? 'classic-moon' : 'aurora-night',
-        });
+      if (spot.id === 'window') {
+        if (onExitToOutdoor) {
+          onExitToOutdoor();
+          return;
+        }
+        if (onAmbiencePatch) {
+          onAmbiencePatch({
+            windowBackdrop:
+              ambience.windowBackdrop === 'aurora-night' ? 'classic-moon' : 'aurora-night',
+          });
+        }
       }
       if (onSelectViewPreset) {
         const nextView = viewPreset === spot.focusPreset ? 'overview' : spot.focusPreset;
         onSelectViewPreset(nextView);
       }
     },
-    [ambience.windowBackdrop, onAmbiencePatch, onSelectViewPreset, viewPreset]
+    [ambience.windowBackdrop, onAmbiencePatch, onExitToOutdoor, onSelectViewPreset, viewPreset]
   );
 
   const wc = layout.windowCrop;
@@ -538,7 +546,7 @@ export function VintageCabin25DScene({
             className={`absolute inset-0 z-10 ${interactionLocked ? 'pointer-events-none' : ''}`}
             data-layer="06-interaction-hotspots"
           >
-            {/* Window backdrop quick-toggle hotspot (preserved) */}
+            {/* Window exit-to-outdoor portal hotspot (back to Midnight Glow snow night) */}
             {layout.hotspots
               .filter((spot) => spot.id === 'window')
               .map((spot) => {
@@ -547,10 +555,11 @@ export function VintageCabin25DScene({
                   <button
                     key={spot.id}
                     type="button"
+                    data-cabin-window-exit="true"
                     onClick={() => handleHotspotClick(spot)}
                     onMouseEnter={() => setHoveredHotspotId(spot.id)}
                     onMouseLeave={() => setHoveredHotspotId((cur) => (cur === spot.id ? null : cur))}
-                    aria-label={`${spot.zh} (${spot.en})`}
+                    aria-label={onExitToOutdoor ? '轻触雪窗，回到冬夜庭院' : `${spot.zh} (${spot.en})`}
                     className="absolute group cursor-pointer focus:outline-none"
                     style={{
                       left: `${(spot.rect.x * 100).toFixed(3)}%`,
@@ -560,11 +569,27 @@ export function VintageCabin25DScene({
                       border: debugHotspots
                         ? '1px dashed rgba(245, 199, 123, 0.85)'
                         : isHovered
-                          ? '1px solid rgba(185, 151, 91, 0.24)'
+                          ? '1px solid rgba(185, 151, 91, 0.34)'
                           : '1px solid transparent',
                       borderRadius: '2px',
                     }}
-                  />
+                  >
+                    {onExitToOutdoor && isHovered && (
+                      <span
+                        className="pointer-events-none absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 px-2.5 py-1 rounded-[2px] border backdrop-blur-md whitespace-nowrap text-[10.5px] tracking-[0.12em] shadow-[0_6px_20px_rgba(0,0,0,0.48)]"
+                        style={{
+                          backgroundColor: 'rgba(20, 13, 9, 0.86)',
+                          borderColor: 'rgba(216, 183, 123, 0.46)',
+                          color: '#F4EBDC',
+                        }}
+                      >
+                        <span className="font-cinzel text-[8px] uppercase tracking-[0.16em] mr-1.5 text-[#D8B77B]">
+                          Step Outside
+                        </span>
+                        <span>冬夜雪窗 · 回庭院</span>
+                      </span>
+                    )}
+                  </button>
                 );
               })}
 

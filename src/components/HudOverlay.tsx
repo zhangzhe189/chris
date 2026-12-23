@@ -33,6 +33,10 @@ import type {
   SceneState,
 } from '../types';
 
+// Temporarily keep visible HUD Attic buttons hidden while secret in-scene entrance is planned;
+// direct URL (`?space=attic` / `?attic=1`) and `onEnterAttic` routing remain 100% intact.
+const SHOW_ATTIC_BUTTON_ENTRANCE = false;
+
 interface CountdownState {
   days: number;
   hours: number;
@@ -747,8 +751,8 @@ export function HudOverlay({
             </>
           )}
 
-          {/* Secret Attic Upstairs Entrance (1F Vintage Noel only — discreet architectural cue) */}
-          {isVintageCabin && onEnterAttic && (
+          {/* Secret Attic Upstairs Entrance (temporarily hidden until spatial trigger is finalized) */}
+          {SHOW_ATTIC_BUTTON_ENTRANCE && isVintageCabin && onEnterAttic && (
             <>
               <span
                 className="hidden sm:inline-block w-px h-3 mx-4 md:mx-5"
@@ -2031,7 +2035,7 @@ export function HudOverlay({
               </>
             )}
 
-            {onEnterAttic && (
+            {SHOW_ATTIC_BUTTON_ENTRANCE && onEnterAttic && (
               <>
                 <span className="w-px h-3.5 bg-white/10 mx-0.5" aria-hidden="true" />
                 <button

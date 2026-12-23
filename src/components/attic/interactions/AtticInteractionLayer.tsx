@@ -38,7 +38,11 @@ export function AtticInteractionLayer({
   const close = () => onChangeInteraction(null);
 
   if (interaction.kind === 'letter') {
-    return <AtticLetterModal onClose={close} />;
+    return <AtticLetterModal variant="desk" onClose={close} />;
+  }
+
+  if (interaction.kind === 'hidden-letter') {
+    return <AtticLetterModal variant="hidden-pillow" onClose={close} />;
   }
 
   if (interaction.kind === 'gift') {

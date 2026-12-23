@@ -104,9 +104,25 @@ export const ATTIC_SAFE_CAMERA_LIMITS = {
 } as const;
 
 export function getAtticFocusPoseForTarget(
-  targetId: AtticCoreTargetId,
+  targetId: AtticCoreTargetId | 'pillow-pine',
   variant: AtticViewportVariant
 ): AtticCameraPresetPose {
+  if (targetId === 'pillow-pine') {
+    if (variant === 'mobile') {
+      return {
+        posFrac: [-0.018, -0.008, -0.12],
+        targetFrac: [-0.065, -0.025, -0.98],
+        overscan: 1.035,
+        parallaxScale: 0.25,
+      };
+    }
+    return {
+      posFrac: [-0.032, -0.008, -0.17],
+      targetFrac: [-0.105, -0.025, -0.98],
+      overscan: 1.055,
+      parallaxScale: 0.25,
+    };
+  }
   const anchor = getAtticAnchorById(targetId);
   const presets = variant === 'mobile' ? ATTIC_CAMERA_PRESETS_MOBILE : ATTIC_CAMERA_PRESETS_DESKTOP;
   const base = presets[anchor.focusPreset];

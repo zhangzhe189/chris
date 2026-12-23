@@ -15,6 +15,13 @@ import {
   type AtticViewPreset,
 } from './atticInteractiveData';
 import {
+  ATTIC_LIVING_TARGETS,
+  createAtticLivingController,
+  getAtticLivingTargetById,
+  isAtticLivingTarget,
+  type AtticLivingTargetId,
+} from './atticLivingFeedback';
+import {
   ATTIC_CAMERA_PRESETS_DESKTOP,
   ATTIC_CAMERA_PRESETS_MOBILE,
   ATTIC_SAFE_CAMERA_LIMITS,
@@ -342,9 +349,11 @@ export interface HiddenAtticGaussianSceneProps {
   onSelectViewPreset?: (preset: AtticViewPreset) => void;
   resetViewNonce: number;
   showHotspots: boolean;
-  activeTarget: AtticCoreTargetId | null;
+  activeTarget: AtticCoreTargetId | 'pillow-pine' | null;
   interactionLocked: boolean;
+  soundEnabled?: boolean;
   onTriggerCoreTarget: (targetId: AtticCoreTargetId) => void;
+  onTriggerHiddenLetter?: () => void;
   /** Reserved extension hook for future attic objects (bouquet, book, wreath, jewelry box, window) */
   onTriggerExtensionTarget?: (targetId: AtticExtensionTargetId) => void;
   onLoadProgress?: (state: CabinLoadState) => void;
@@ -375,13 +384,18 @@ export function HiddenAtticGaussianScene({
   showHotspots,
   activeTarget,
   interactionLocked,
+  soundEnabled = true,
   onTriggerCoreTarget,
+  onTriggerHiddenLetter,
   onLoadProgress,
   onFallbackTo25D,
   isLite,
 }: HiddenAtticGaussianSceneProps) {
   const containerRef = useRef<HTMLDivElement | null>(null);
-  const [hoveredTarget, setHoveredTarget] = useState<AtticCoreTargetId | null>(null);
+  const [hoveredTarget, setHoveredTarget] = useState<
+    AtticCoreTargetId | AtticLivingTargetId | null
+  >(null);
+  const [livingToast, setLivingToast] = useState<string | null>(null);
   const [projectedPins, setProjectedPins] = useState<ProjectedPin[]>([]);
   const [isReady, setIsReady] = useState(false);
 
@@ -393,8 +407,12 @@ export function HiddenAtticGaussianScene({
   activeTargetRef.current = activeTarget;
   const interactionLockedRef = useRef(interactionLocked);
   interactionLockedRef.current = interactionLocked;
+  const soundEnabledRef = useRef(soundEnabled);
+  soundEnabledRef.current = soundEnabled;
   const onTriggerRef = useRef(onTriggerCoreTarget);
   onTriggerRef.current = onTriggerCoreTarget;
+  const onTriggerHiddenLetterRef = useRef(onTriggerHiddenLetter);
+  onTriggerHiddenLetterRef.current = onTriggerHiddenLetter;
   const onLoadProgressRef = useRef(onLoadProgress);
   onLoadProgressRef.current = onLoadProgress;
   const onFallbackRef = useRef(onFallbackTo25D);
@@ -403,7 +421,7 @@ export function HiddenAtticGaussianScene({
   const controlApiRef = useRef<{
     applyPreset: (preset: AtticViewPreset) => void;
     resetView: () => void;
-    focusTarget: (id: AtticCoreTargetId | null) => void;
+    focusTarget: (id: AtticCoreTargetId | 'pillow-pine' | null) => void;
     burstGiftSparkles: (id: AtticCoreTargetId) => void;
   } | null>(null);
 
@@ -414,7 +432,7 @@ export function HiddenAtticGaussianScene({
   useEffect(() => {
     controlApiRef.current?.focusTarget(activeTarget);
     if (activeTarget && activeTarget.startsWith('gift-')) {
-      controlApiRef.current?.burstGiftSparkles(activeTarget);
+      controlApiRef.current?.burstGiftSparkles(activeTarget as AtticCoreTargetId);
     }
   }, [activeTarget]);
 
@@ -486,6 +504,20 @@ export function HiddenAtticGaussianScene({
     const defaultMeta =
       activeVariant === 'mobile' ? DEFAULT_ATTIC_META_MOBILE : DEFAULT_ATTIC_META_DESKTOP;
 
+    // Unified Living Feedback Controller (3 Bed Pillows + Wall Wreath + Lamp/Lantern Dimming + Music Box + Book + Window Flurry)
+    const livingCtrl = createAtticLivingController(activeVariant);
+    let hiddenLetterTimer: number | null = null;
+    let toastTimer: number | null = null;
+    const showWhisperToast = (msg: string) => {
+      if (!msg || disposed) return;
+      setLivingToast(msg);
+      if (toastTimer !== null) window.clearTimeout(toastTimer);
+      toastTimer = window.setTimeout(() => {
+        toastTimer = null;
+        if (!disposed) setLivingToast(null);
+      }, 2400);
+    };
+
     let sceneMeta: AtticGaussianMeta = defaultMeta;
     let artAspect = variantAssets.artAspect;
     // Bed-centered 3D orbital pivot depth (updated from SHARP's measured `bed-center` structural region!)
@@ -533,9 +565,9 @@ export function HiddenAtticGaussianScene({
       new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.0, depthWrite: false })
     );
     const colliderMap = new Map<AtticCoreTargetId, THREE.Mesh>();
-    const activePosMap = new Map<AtticCoreTargetId, [number, number, number]>();
+    const activePosMap = new Map<AtticCoreTargetId | AtticLivingTargetId, [number, number, number]>();
     const hoverAuraMap = new Map<
-      AtticCoreTargetId,
+      AtticCoreTargetId | AtticLivingTargetId,
       { mat: THREE.ShaderMaterial; mesh: THREE.Mesh; curOpacity: number }
     >();
     const raycastTargets: THREE.Object3D[] = [];
@@ -550,7 +582,7 @@ export function HiddenAtticGaussianScene({
       const box = new THREE.Mesh(track(new THREE.BoxGeometry(1, 1, 1)), proxyMat);
       box.position.set(...anchor.fallbackPos3);
       box.scale.set(...anchor.fallbackSize3);
-      box.userData = { targetId: anchor.id };
+      box.userData = { targetId: anchor.id, isBackgroundSurface: false };
       scene.add(box);
       colliderMap.set(anchor.id, box);
       activePosMap.set(anchor.id, anchor.fallbackPos3);
@@ -587,6 +619,49 @@ export function HiddenAtticGaussianScene({
       hoverAuraMap.set(anchor.id, { mat: auraMat, mesh: auraMesh, curOpacity: 0 });
     }
 
+    // Register 9 Attic Living Light-Interaction 3D Colliders & Restrained Hover Auras
+    for (const living of ATTIC_LIVING_TARGETS) {
+      const col = livingCtrl.profile.colliders[living.id];
+      if (!col) continue;
+      const box = new THREE.Mesh(track(new THREE.BoxGeometry(1, 1, 1)), proxyMat);
+      box.position.set(...col.pos3);
+      box.scale.set(...col.size3);
+      box.userData = {
+        targetId: living.id,
+        isBackgroundSurface: Boolean(living.isBackgroundSurface),
+      };
+      scene.add(box);
+      activePosMap.set(living.id, col.pos3);
+      raycastTargets.push(box);
+
+      const auraMat = track(
+        new THREE.ShaderMaterial({
+          vertexShader: SIMPLE_UV_VERT,
+          fragmentShader: RADIAL_GLOW_FRAG,
+          uniforms: {
+            uColor: { value: new THREE.Color(...living.auraColor) },
+            uOpacity: { value: 0.0 },
+          },
+          transparent: true,
+          depthTest: false,
+          depthWrite: false,
+          blending: THREE.AdditiveBlending,
+        })
+      );
+      const auraMesh = new THREE.Mesh(track(new THREE.PlaneGeometry(1, 1)), auraMat);
+      auraMesh.position.set(col.pos3[0], col.pos3[1], col.pos3[2] + 0.12);
+      const auraScaleMul = living.isBackgroundSurface ? 1.15 : 1.52;
+      auraMesh.scale.set(
+        Math.max(col.size3[0] * auraScaleMul, 0.32),
+        Math.max(col.size3[1] * auraScaleMul, 0.32),
+        1
+      );
+      auraMesh.renderOrder = 4;
+      auraMesh.visible = false;
+      scene.add(auraMesh);
+      hoverAuraMap.set(living.id, { mat: auraMat, mesh: auraMesh, curOpacity: 0 });
+    }
+
     // Subtle Gift-Open Warm Sparkle Burst Pool (20 gentle rising golden motes at clicked gift 3D anchor)
     const SPARKLE_COUNT = 20;
     const spPos = new Float32Array(SPARKLE_COUNT * 3);
@@ -618,11 +693,10 @@ export function HiddenAtticGaussianScene({
     giftSparklesPoints.frustumCulled = false;
     scene.add(giftSparklesPoints);
 
-    const triggerGiftSparklesAt = (targetId: AtticCoreTargetId) => {
-      const p = activePosMap.get(targetId);
-      if (!p) return;
-      for (let i = 0; i < SPARKLE_COUNT; i++) {
-        const ang = (i / SPARKLE_COUNT) * Math.PI * 2 + Math.random() * 0.5;
+    const triggerSparklesAtPos = (p: [number, number, number], count = SPARKLE_COUNT) => {
+      const n = Math.min(SPARKLE_COUNT, Math.max(4, count));
+      for (let i = 0; i < n; i++) {
+        const ang = (i / n) * Math.PI * 2 + Math.random() * 0.5;
         const rad = 0.03 + Math.random() * 0.14;
         spPos[i * 3] = p[0] + Math.cos(ang) * rad;
         spPos[i * 3 + 1] = p[1] + 0.03 + Math.random() * 0.06;
@@ -637,6 +711,12 @@ export function HiddenAtticGaussianScene({
       }
       if (giftSparklePosAttr) giftSparklePosAttr.needsUpdate = true;
       if (giftSparkleAlphaAttr) giftSparkleAlphaAttr.needsUpdate = true;
+    };
+
+    const triggerGiftSparklesAt = (targetId: AtticCoreTargetId) => {
+      const p = activePosMap.get(targetId);
+      if (!p) return;
+      triggerSparklesAtPos(p, SPARKLE_COUNT);
     };
 
     // Camera Rig State: True bed-centered 3D spherical orbit matching 1F Vintage Noel's tree-centered feel!
@@ -692,7 +772,7 @@ export function HiddenAtticGaussianScene({
       freeTarget.dolly = 0;
     };
 
-    const focusOnTarget = (targetId: AtticCoreTargetId | null) => {
+    const focusOnTarget = (targetId: AtticCoreTargetId | 'pillow-pine' | null) => {
       if (targetId) {
         if (!savedBeforeFocus) {
           savedBeforeFocus = {
@@ -811,10 +891,13 @@ export function HiddenAtticGaussianScene({
             const o = meta.structuralRegions3D[occKey];
             if (!o) continue;
             const occBox = new THREE.Mesh(track(new THREE.BoxGeometry(1, 1, 1)), proxyMat);
-            // Keep desk chair occluder cleanly below/right of the tabletop handwritten letter
+            // Keep desk chair occluder cleanly below/right of tabletop letter, and bed bench occluder cleanly below top bench book
             if (occKey === 'occ-desk-chair') {
               occBox.position.set(o.pos3[0] + o.size3[0] * 0.14, o.pos3[1] - o.size3[1] * 0.12, o.pos3[2] + 0.04);
               occBox.scale.set(o.size3[0] * 0.72, o.size3[1] * 0.74, Math.min(o.size3[2], 0.32));
+            } else if (occKey === 'occ-bed-bench') {
+              occBox.position.set(o.pos3[0], o.pos3[1] - o.size3[1] * 0.16, o.pos3[2] + 0.02);
+              occBox.scale.set(o.size3[0] * 0.88, o.size3[1] * 0.62, Math.min(o.size3[2], 0.28));
             } else {
               occBox.position.set(o.pos3[0], o.pos3[1], o.pos3[2] + 0.04);
               occBox.scale.set(o.size3[0] * 0.90, o.size3[1] * 0.88, Math.min(o.size3[2], 0.34));
@@ -846,6 +929,7 @@ export function HiddenAtticGaussianScene({
           fileBytes: spzBytes,
           fileType: SplatFileType.SPZ,
           fileName: assetUrl.split('/').pop() || 'attic_desktop_sharp.spz',
+          worldModifier: livingCtrl.worldModifier,
         });
         mesh.quaternion.set(1, 0, 0, 0);
         scene.add(mesh);
@@ -998,20 +1082,24 @@ export function HiddenAtticGaussianScene({
 
     loadAtticGaussian();
 
-    // Raycaster + Foreground Occlusion + Touch Proximity Assist
+    // Raycaster + Foreground Occlusion + Living Priority + Touch Proximity Assist
     const raycaster = new THREE.Raycaster();
     const pointerNdc = new THREE.Vector2();
     const projVec = new THREE.Vector3();
-    let hoveredCur: AtticCoreTargetId | null = null;
+    let hoveredCur: AtticCoreTargetId | AtticLivingTargetId | null = null;
 
-    const setHoveredState = (next: AtticCoreTargetId | null) => {
+    const setHoveredState = (next: AtticCoreTargetId | AtticLivingTargetId | null) => {
       if (hoveredCur !== next) {
         hoveredCur = next;
         setHoveredTarget(next);
       }
     };
 
-    const pickTargetAt = (clientX: number, clientY: number, isTouch = false): AtticCoreTargetId | null => {
+    const pickTargetAt = (
+      clientX: number,
+      clientY: number,
+      isTouch = false
+    ): AtticCoreTargetId | AtticLivingTargetId | null => {
       if (!isLoaded || interactionLockedRef.current) return null;
       const rect = renderer.domElement.getBoundingClientRect();
       if (rect.width <= 0 || rect.height <= 0) return null;
@@ -1022,7 +1110,8 @@ export function HiddenAtticGaussianScene({
       const hits = raycaster.intersectObjects(raycastTargets, false);
 
       let occDist = Infinity;
-      let best: { id: AtticCoreTargetId; dist: number } | null = null;
+      let bestFg: { id: AtticCoreTargetId | AtticLivingTargetId; dist: number } | null = null;
+      let bestBg: { id: AtticCoreTargetId | AtticLivingTargetId; dist: number } | null = null;
       for (let i = 0; i < hits.length; i++) {
         const hit = hits[i];
         const ud = hit.object.userData;
@@ -1031,19 +1120,27 @@ export function HiddenAtticGaussianScene({
           continue;
         }
         if (hit.distance > occDist) continue;
-        const tid = ud?.targetId as AtticCoreTargetId | undefined;
-        if (tid && (!best || hit.distance < best.dist)) {
-          best = { id: tid, dist: hit.distance };
+        const tid = ud?.targetId as AtticCoreTargetId | AtticLivingTargetId | undefined;
+        if (!tid) continue;
+        if (ud?.isBackgroundSurface) {
+          if (!bestBg || hit.distance < bestBg.dist) bestBg = { id: tid, dist: hit.distance };
+        } else if (!bestFg || hit.distance < bestFg.dist) {
+          bestFg = { id: tid, dist: hit.distance };
         }
       }
-      if (best) return best.id;
+      if (bestFg) return bestFg.id;
+      if (bestBg) return bestBg.id;
 
-      // Mobile touch 44px+ ergonomics: if touch finger lands within 30px of a visible, unoccluded anchor center
+      // Mobile touch 44px+ ergonomics: if touch finger lands within 30px of a visible foreground anchor
       if (isTouch) {
-        let nearestId: AtticCoreTargetId | null = null;
+        let nearestId: AtticCoreTargetId | AtticLivingTargetId | null = null;
         let nearestDistPx = 30;
-        for (const anchor of activeCoreAnchors) {
-          const p = activePosMap.get(anchor.id);
+        const touchCandidates: Array<AtticCoreTargetId | AtticLivingTargetId> = [
+          ...activeCoreAnchors.map((a) => a.id),
+          ...ATTIC_LIVING_TARGETS.filter((t) => !t.isBackgroundSurface).map((t) => t.id),
+        ];
+        for (const cid of touchCandidates) {
+          const p = activePosMap.get(cid);
           if (!p) continue;
           projVec.set(p[0], p[1], p[2]).project(camera);
           if (projVec.z < -1 || projVec.z > 1) continue;
@@ -1052,13 +1149,58 @@ export function HiddenAtticGaussianScene({
           const d = Math.hypot(clientX - sx, clientY - sy);
           if (d < nearestDistPx) {
             nearestDistPx = d;
-            nearestId = anchor.id;
+            nearestId = cid;
           }
         }
         return nearestId;
       }
 
       return null;
+    };
+
+    const handleSceneTargetClick = (hit: AtticCoreTargetId | AtticLivingTargetId) => {
+      if (interactionLockedRef.current || disposed) return;
+      if (isAtticLivingTarget(hit)) {
+        const sfxOn = soundEnabledRef.current;
+        if (hit === 'pillow-pine') {
+          livingCtrl.triggerPillow('pillow-pine', prefersReducedMotion, sfxOn);
+          triggerSparklesAtPos(livingCtrl.profile.colliders['pillow-pine'].pos3, 16);
+          if (hiddenLetterTimer !== null) window.clearTimeout(hiddenLetterTimer);
+          hiddenLetterTimer = window.setTimeout(
+            () => {
+              hiddenLetterTimer = null;
+              if (!disposed && !interactionLockedRef.current) {
+                onTriggerHiddenLetterRef.current?.();
+              }
+            },
+            prefersReducedMotion ? 40 : 460
+          );
+        } else if (hit === 'pillow-burgundy-left' || hit === 'pillow-burgundy-right') {
+          livingCtrl.triggerPillow(hit, prefersReducedMotion, sfxOn);
+        } else if (hit === 'wall-wreath') {
+          livingCtrl.triggerWreath(prefersReducedMotion, sfxOn);
+          triggerSparklesAtPos(livingCtrl.profile.colliders['wall-wreath'].pos3, 10);
+        } else if (hit === 'desk-lamp') {
+          const isNowOn = livingCtrl.toggleDeskLamp(prefersReducedMotion, sfxOn);
+          showWhisperToast(isNowOn ? '黄铜台灯 · 暖光已点亮' : '黄铜台灯 · 调至柔和微光');
+        } else if (hit === 'sill-lantern') {
+          const isNowOn = livingCtrl.toggleSillLantern(prefersReducedMotion, sfxOn);
+          showWhisperToast(isNowOn ? '窗台煤油灯 · 烛火柔和摇曳' : '窗台煤油灯 · 调至静谧微火');
+        } else if (hit === 'jewelry-box') {
+          livingCtrl.triggerMusicBox(sfxOn);
+          triggerSparklesAtPos(livingCtrl.profile.colliders['jewelry-box'].pos3, 14);
+          showWhisperToast(getAtticLivingTargetById('jewelry-box').toastZh ?? '');
+        } else if (hit === 'bench-book') {
+          livingCtrl.triggerBook(sfxOn);
+          triggerSparklesAtPos(livingCtrl.profile.colliders['bench-book'].pos3, 8);
+          showWhisperToast(getAtticLivingTargetById('bench-book').toastZh ?? '');
+        } else if (hit === 'window-view') {
+          livingCtrl.triggerWindowFlurry(sfxOn);
+          showWhisperToast(getAtticLivingTargetById('window-view').toastZh ?? '');
+        }
+        return;
+      }
+      onTriggerRef.current(hit);
     };
 
     // Mouse / Pointer controls (strict >6px drag vs click separation!)
@@ -1142,7 +1284,7 @@ export function HiddenAtticGaussianScene({
       if (wasClick) {
         const hit = pickTargetAt(e.clientX, e.clientY, false);
         if (hit) {
-          onTriggerRef.current(hit);
+          handleSceneTargetClick(hit);
         }
       }
     };
@@ -1251,7 +1393,7 @@ export function HiddenAtticGaussianScene({
           const hit = pickTargetAt(t.clientX, t.clientY, true);
           if (hit) {
             if (e.cancelable) e.preventDefault();
-            onTriggerRef.current(hit);
+            handleSceneTargetClick(hit);
           }
         }
         touchPinching = false;
@@ -1301,6 +1443,7 @@ export function HiddenAtticGaussianScene({
 
     let lastTime = performance.now();
     let elapsed = 0;
+    let snowElapsed = 0;
     let fpsFrames = 0;
     let fpsLast = performance.now();
     let currentFps = 60;
@@ -1323,6 +1466,7 @@ export function HiddenAtticGaussianScene({
         hoveredTarget: hoveredCur,
         activeTarget: activeTargetRef.current,
         locked: interactionLockedRef.current,
+        living: livingCtrl.getDebugState(),
       }),
       setOrbit: (yawRad: number, pitchRad: number, dollyFrac = 0) => {
         const lim = getLimits();
@@ -1349,8 +1493,26 @@ export function HiddenAtticGaussianScene({
         }
         return out;
       },
+      getLivingAnchorScreenPositions: () => {
+        const rect = renderer.domElement.getBoundingClientRect();
+        const out: Record<string, { x: number; y: number; visible: boolean }> = {};
+        for (const t of ATTIC_LIVING_TARGETS) {
+          const p = activePosMap.get(t.id);
+          if (!p) continue;
+          projVec.set(p[0], p[1], p[2]).project(camera);
+          out[t.id] = {
+            x: Math.round(rect.left + (projVec.x * 0.5 + 0.5) * rect.width),
+            y: Math.round(rect.top + (-projVec.y * 0.5 + 0.5) * rect.height),
+            visible: projVec.z >= -1 && projVec.z <= 1,
+          };
+        }
+        return out;
+      },
       triggerTarget: (id: AtticCoreTargetId) => {
         onTriggerRef.current(id);
+      },
+      triggerLivingTarget: (id: AtticLivingTargetId) => {
+        handleSceneTargetClick(id);
       },
     };
     (window as unknown as { __atticDebug?: typeof debugHandle }).__atticDebug = debugHandle;
@@ -1457,35 +1619,50 @@ export function HiddenAtticGaussianScene({
         camera.updateProjectionMatrix();
       }
 
+      // Update real-time GPU 3DGS living deformations (3 bed pillows + wall wreath + lamp/lantern dimming)
+      const ls = livingCtrl.update(dt);
+      if (isLoaded && splatMesh && ls.splatDirty) {
+        splatMesh.updateVersion();
+      }
+      if (!prefersReducedMotion) {
+        snowElapsed += dt * (1.0 + ls.windowFlurry * 1.45);
+      }
+
       // Update restrained atmospheric shaders
       if (fairyMat) {
         fairyMat.uniforms.uTime.value = elapsed;
       }
       if (windowSnowMat) {
-        windowSnowMat.uniforms.uTime.value = elapsed;
+        windowSnowMat.uniforms.uTime.value = snowElapsed;
+        const baseSnowOp = isLite ? 0.34 : 0.48;
+        windowSnowMat.uniforms.uOpacity.value = Math.min(0.9, baseSnowOp + ls.windowFlurry * 0.36);
       }
       for (let i = 0; i < lightHalos.length; i++) {
         const h = lightHalos[i];
         const flicker = prefersReducedMotion
           ? 0
           : Math.sin(elapsed * 2.6 + h.phase) * 0.6 + Math.sin(elapsed * 5.1 + h.phase * 1.4) * 0.4;
-        h.mat.uniforms.uOpacity.value = Math.max(0, h.baseOpacity + flicker * h.flickerAmp);
+        const dimMul =
+          h.id === 'desk-lamp'
+            ? 1 - ls.deskLampDim * 0.82
+            : h.id === 'sill-lantern'
+              ? 1 - ls.sillLanternDim * 0.82
+              : 1;
+        h.mat.uniforms.uOpacity.value = Math.max(0, (h.baseOpacity + flicker * h.flickerAmp) * dimMul);
       }
 
-      // Subtle warm hover aura updates
-      for (const anchor of activeCoreAnchors) {
-        const aura = hoverAuraMap.get(anchor.id);
-        if (!aura) continue;
+      // Subtle warm/cool hover aura updates (core targets + 9 living props)
+      hoverAuraMap.forEach((aura, id) => {
         const active =
           !interactionLockedRef.current &&
-          (hoveredCur === anchor.id || activeTargetRef.current === anchor.id);
-        const goal = active ? 0.34 : 0.0;
+          (hoveredCur === id || activeTargetRef.current === id);
+        const goal = active ? (id === 'window-view' ? 0.14 : 0.32) : 0.0;
         aura.curOpacity += (goal - aura.curOpacity) * (1 - Math.exp(-dt * 9.0));
         aura.mesh.visible = aura.curOpacity > 0.008;
         if (aura.mesh.visible) {
           aura.mat.uniforms.uOpacity.value = aura.curOpacity;
         }
-      }
+      });
 
       // Update gift-open rising golden sparkles if active
       let anySparkle = false;
@@ -1546,6 +1723,8 @@ export function HiddenAtticGaussianScene({
     return () => {
       disposed = true;
       loadAbort.abort();
+      if (hiddenLetterTimer !== null) window.clearTimeout(hiddenLetterTimer);
+      if (toastTimer !== null) window.clearTimeout(toastTimer);
       window.cancelAnimationFrame(rafId);
       window.cancelAnimationFrame(readyRaf1);
       window.cancelAnimationFrame(readyRaf2);
@@ -1582,7 +1761,11 @@ export function HiddenAtticGaussianScene({
     };
   }, [isLite]);
 
-  const hoveredDef = hoveredTarget ? getAtticAnchorById(hoveredTarget) : null;
+  const hoveredDef = hoveredTarget
+    ? isAtticLivingTarget(hoveredTarget)
+      ? getAtticLivingTargetById(hoveredTarget)
+      : getAtticAnchorById(hoveredTarget)
+    : null;
 
   return (
     <div
@@ -1625,7 +1808,7 @@ export function HiddenAtticGaussianScene({
       )}
 
       {/* Restrained Desktop Hover Tooltip (only when hovering a real 3D interactive object) */}
-      {hoveredDef && !interactionLocked && !showHotspots && (
+      {hoveredDef && !interactionLocked && !showHotspots && !livingToast && (
         <div
           className="pointer-events-none fixed bottom-24 left-1/2 -translate-x-1/2 z-20 px-3.5 py-1.5 rounded-full border backdrop-blur-md shadow-[0_10px_28px_rgba(0,0,0,0.52)] animate-editorial-panel"
           style={{
@@ -1638,6 +1821,23 @@ export function HiddenAtticGaussianScene({
             <span>{hoveredDef.labelZh}</span>
             <span className="opacity-35">·</span>
             <span className="text-[#f4ebdc]/68">{hoveredDef.hintZh}</span>
+          </div>
+        </div>
+      )}
+
+      {/* Subtle Whisper Feedback Toast for Living Interactions (lamp, music box, book, snow gust) */}
+      {livingToast && !interactionLocked && (
+        <div
+          data-attic-living-toast="true"
+          className="pointer-events-none fixed bottom-24 left-1/2 -translate-x-1/2 z-20 px-4 py-1.5 rounded-full border backdrop-blur-md shadow-[0_10px_28px_rgba(0,0,0,0.55)] animate-editorial-panel"
+          style={{
+            background: 'rgba(20, 12, 8, 0.84)',
+            borderColor: 'rgba(229, 197, 133, 0.44)',
+          }}
+        >
+          <div className="flex items-center gap-2 text-[11.5px] tracking-[0.1em] text-[#f6eee0] whitespace-nowrap">
+            <span className="w-1.5 h-1.5 rounded-full bg-[#e5c585] shadow-[0_0_8px_rgba(229,197,133,0.85)]" />
+            <span>{livingToast}</span>
           </div>
         </div>
       )}

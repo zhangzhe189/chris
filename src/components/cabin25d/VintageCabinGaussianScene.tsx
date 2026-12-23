@@ -618,6 +618,7 @@ interface VintageCabinGaussianSceneProps {
   activeInteractionTarget?: CabinInteractiveTarget | null;
   interactionLocked?: boolean;
   gestureFrameRef?: RefObject<CabinGestureFrame>;
+  onExitToOutdoor?: () => void;
   onLoadProgress?: (state: CabinLoadState) => void;
   onFallbackTo25D?: () => void;
   isLite: boolean;
@@ -650,6 +651,7 @@ export function VintageCabinGaussianScene({
   activeInteractionTarget = null,
   interactionLocked = false,
   gestureFrameRef,
+  onExitToOutdoor,
   onLoadProgress,
   onFallbackTo25D,
   isLite,
@@ -673,6 +675,8 @@ export function VintageCabinGaussianScene({
   ambienceRef.current = ambience;
   const onAmbiencePatchRef = useRef(onAmbiencePatch);
   onAmbiencePatchRef.current = onAmbiencePatch;
+  const onExitToOutdoorRef = useRef(onExitToOutdoor);
+  onExitToOutdoorRef.current = onExitToOutdoor;
   const viewPresetRef = useRef(viewPreset);
   viewPresetRef.current = viewPreset;
   const resetNonceRef = useRef(resetViewNonce);
@@ -917,6 +921,20 @@ export function VintageCabinGaussianScene({
           livingCtrl.triggerFireplace(prefersReducedMotion);
         } else if (id === 'snowy-window') {
           livingCtrl.triggerWindow(prefersReducedMotion);
+          if (onExitToOutdoorRef.current) {
+            if (pendingHandoffTimer !== null) {
+              window.clearTimeout(pendingHandoffTimer);
+            }
+            pendingHandoffTimer = window.setTimeout(
+              () => {
+                pendingHandoffTimer = null;
+                if (!disposed && !interactionLockedRef.current) {
+                  onExitToOutdoorRef.current?.();
+                }
+              },
+              prefersReducedMotion ? 40 : 240
+            );
+          }
         } else if (id === 'hot-cocoa') {
           livingCtrl.triggerHotCocoa(prefersReducedMotion);
         } else if (id === 'desk-lamp') {
