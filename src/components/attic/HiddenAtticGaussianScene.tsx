@@ -246,20 +246,32 @@ const FAIRY_BULB_VERT = /* glsl */ `
   attribute float aSize;
   attribute float aPhase;
   attribute float aStrength;
+  attribute float aOrder;
   uniform float uTime;
   uniform float uPixelRatio;
   uniform float uReducedMotion;
+  uniform float uBrightness;
+  uniform float uWaveStrength;
+  uniform float uPulseProgress;
   varying float vAlpha;
   void main() {
     vec4 mvPos = modelViewMatrix * vec4(position, 1.0);
     gl_Position = projectionMatrix * mvPos;
     float depthScale = clamp(3.4 / max(1.2, -mvPos.z), 0.55, 1.45);
-    // Gentle asynchronous breath (never strobing or flashing in unison)
+    // Gentle asynchronous breath (default) + optional dreamy traveling starlight chase wave
     float w1 = sin(uTime * 1.15 + aPhase);
     float w2 = sin(uTime * 2.05 + aPhase * 1.73);
-    float wave = mix(0.62 + 0.26 * w1 + 0.12 * w2, 0.72, uReducedMotion);
-    vAlpha = clamp(wave, 0.22, 1.0) * aStrength;
-    gl_PointSize = aSize * depthScale * uPixelRatio * (0.90 + 0.14 * wave);
+    float baseWave = mix(0.62 + 0.26 * w1 + 0.12 * w2, 0.72, uReducedMotion);
+    float chase = 0.50 + 0.50 * sin(uTime * 2.4 - aOrder * 9.5);
+    float wave = mix(baseWave, 0.34 + 0.88 * chase, uWaveStrength * (1.0 - uReducedMotion));
+    // Crisp left-to-right golden sweep pulse immediately on user click
+    float pulse = 0.0;
+    if (uPulseProgress >= 0.0 && uPulseProgress <= 1.0) {
+      float dOrder = abs(aOrder - uPulseProgress * 1.15 + 0.075);
+      pulse = exp(-dOrder * dOrder * 48.0) * 0.95;
+    }
+    vAlpha = clamp((wave * uBrightness) + pulse, 0.06, 1.65) * aStrength;
+    gl_PointSize = aSize * depthScale * uPixelRatio * (0.86 + 0.16 * wave + pulse * 0.32);
   }
 `;
 
@@ -619,7 +631,7 @@ export function HiddenAtticGaussianScene({
       hoverAuraMap.set(anchor.id, { mat: auraMat, mesh: auraMesh, curOpacity: 0 });
     }
 
-    // Register 9 Attic Living Light-Interaction 3D Colliders & Restrained Hover Auras
+    // Register Attic Living Light-Interaction 3D Colliders & Restrained Hover Auras
     for (const living of ATTIC_LIVING_TARGETS) {
       const col = livingCtrl.profile.colliders[living.id];
       if (!col) continue;
@@ -650,7 +662,7 @@ export function HiddenAtticGaussianScene({
       );
       const auraMesh = new THREE.Mesh(track(new THREE.PlaneGeometry(1, 1)), auraMat);
       auraMesh.position.set(col.pos3[0], col.pos3[1], col.pos3[2] + 0.12);
-      const auraScaleMul = living.isBackgroundSurface ? 1.15 : 1.52;
+      const auraScaleMul = living.isBackgroundSurface ? 1.15 : living.id === 'fairy-lights' ? 1.1 : 1.52;
       auraMesh.scale.set(
         Math.max(col.size3[0] * auraScaleMul, 0.32),
         Math.max(col.size3[1] * auraScaleMul, 0.32),
@@ -660,6 +672,16 @@ export function HiddenAtticGaussianScene({
       auraMesh.visible = false;
       scene.add(auraMesh);
       hoverAuraMap.set(living.id, { mat: auraMat, mesh: auraMesh, curOpacity: 0 });
+    }
+
+    // Extra invisible raycast spans along the A-frame fairy light strands so clicking any eave responds
+    for (const extra of livingCtrl.profile.fairyExtraColliders) {
+      const eBox = new THREE.Mesh(track(new THREE.BoxGeometry(1, 1, 1)), proxyMat);
+      eBox.position.set(...extra.pos3);
+      eBox.scale.set(...extra.size3);
+      eBox.userData = { targetId: 'fairy-lights', isBackgroundSurface: false };
+      scene.add(eBox);
+      raycastTargets.push(eBox);
     }
 
     // Subtle Gift-Open Warm Sparkle Burst Pool (20 gentle rising golden motes at clicked gift 3D anchor)
@@ -978,6 +1000,7 @@ export function HiddenAtticGaussianScene({
           const bSize = new Float32Array(n);
           const bPhase = new Float32Array(n);
           const bStr = new Float32Array(n);
+          const bOrder = new Float32Array(n);
           for (let i = 0; i < n; i++) {
             const b = meta.fairyBulbs3D[i];
             bPos[i * 3] = b.pos[0];
@@ -986,12 +1009,14 @@ export function HiddenAtticGaussianScene({
             bSize[i] = 11.5 + b.strength * 6.5;
             bPhase[i] = i * 2.39996 + b.pos[0] * 7.1;
             bStr[i] = b.strength;
+            bOrder[i] = THREE.MathUtils.clamp(b.uv[0], 0, 1);
           }
           const fairyGeo = track(new THREE.BufferGeometry());
           fairyGeo.setAttribute('position', new THREE.BufferAttribute(bPos, 3));
           fairyGeo.setAttribute('aSize', new THREE.BufferAttribute(bSize, 1));
           fairyGeo.setAttribute('aPhase', new THREE.BufferAttribute(bPhase, 1));
           fairyGeo.setAttribute('aStrength', new THREE.BufferAttribute(bStr, 1));
+          fairyGeo.setAttribute('aOrder', new THREE.BufferAttribute(bOrder, 1));
           fairyMat = track(
             new THREE.ShaderMaterial({
               vertexShader: FAIRY_BULB_VERT,
@@ -1000,6 +1025,9 @@ export function HiddenAtticGaussianScene({
                 uTime: { value: 0 },
                 uPixelRatio: { value: getDpr() },
                 uReducedMotion: { value: prefersReducedMotion ? 1 : 0 },
+                uBrightness: { value: 1.0 },
+                uWaveStrength: { value: 0.0 },
+                uPulseProgress: { value: -1.0 },
               },
               transparent: true,
               depthTest: false,
@@ -1162,9 +1190,10 @@ export function HiddenAtticGaussianScene({
       if (interactionLockedRef.current || disposed) return;
       if (isAtticLivingTarget(hit)) {
         const sfxOn = soundEnabledRef.current;
+        const pos = livingCtrl.profile.colliders[hit]?.pos3;
         if (hit === 'pillow-pine') {
           livingCtrl.triggerPillow('pillow-pine', prefersReducedMotion, sfxOn);
-          triggerSparklesAtPos(livingCtrl.profile.colliders['pillow-pine'].pos3, 16);
+          if (pos) triggerSparklesAtPos(pos, 16);
           if (hiddenLetterTimer !== null) window.clearTimeout(hiddenLetterTimer);
           hiddenLetterTimer = window.setTimeout(
             () => {
@@ -1179,20 +1208,44 @@ export function HiddenAtticGaussianScene({
           livingCtrl.triggerPillow(hit, prefersReducedMotion, sfxOn);
         } else if (hit === 'wall-wreath') {
           livingCtrl.triggerWreath(prefersReducedMotion, sfxOn);
-          triggerSparklesAtPos(livingCtrl.profile.colliders['wall-wreath'].pos3, 10);
+          if (pos) triggerSparklesAtPos(pos, 10);
+        } else if (hit === 'fairy-lights') {
+          const nextMode = livingCtrl.cycleFairyLights(prefersReducedMotion, sfxOn);
+          if (pos) triggerSparklesAtPos(pos, 12);
+          showWhisperToast(
+            nextMode === 'wave'
+              ? '暖黄灯带 · 切换为星光流波'
+              : nextMode === 'dim'
+                ? '暖黄灯带 · 调至静谧微亮'
+                : '暖黄灯带 · 恢复柔和呼吸'
+          );
         } else if (hit === 'desk-lamp') {
           const isNowOn = livingCtrl.toggleDeskLamp(prefersReducedMotion, sfxOn);
           showWhisperToast(isNowOn ? '黄铜台灯 · 暖光已点亮' : '黄铜台灯 · 调至柔和微光');
         } else if (hit === 'sill-lantern') {
           const isNowOn = livingCtrl.toggleSillLantern(prefersReducedMotion, sfxOn);
           showWhisperToast(isNowOn ? '窗台煤油灯 · 烛火柔和摇曳' : '窗台煤油灯 · 调至静谧微火');
+        } else if (
+          hit === 'sill-candle' ||
+          hit === 'left-nook-candle' ||
+          hit === 'right-lantern'
+        ) {
+          const isNowOn = livingCtrl.toggleCandle(hit, prefersReducedMotion, sfxOn);
+          if (pos) triggerSparklesAtPos(pos, isNowOn ? 12 : 6);
+          const label =
+            hit === 'sill-candle'
+              ? '窗台蜡烛'
+              : hit === 'left-nook-candle'
+                ? '壁龛暖烛'
+                : '柜角风灯';
+          showWhisperToast(isNowOn ? `${label} · 温暖烛火重新燃起` : `${label} · 轻吹熄灭烛火`);
         } else if (hit === 'jewelry-box') {
           livingCtrl.triggerMusicBox(sfxOn);
-          triggerSparklesAtPos(livingCtrl.profile.colliders['jewelry-box'].pos3, 14);
+          if (pos) triggerSparklesAtPos(pos, 14);
           showWhisperToast(getAtticLivingTargetById('jewelry-box').toastZh ?? '');
         } else if (hit === 'bench-book') {
           livingCtrl.triggerBook(sfxOn);
-          triggerSparklesAtPos(livingCtrl.profile.colliders['bench-book'].pos3, 8);
+          if (pos) triggerSparklesAtPos(pos, 8);
           showWhisperToast(getAtticLivingTargetById('bench-book').toastZh ?? '');
         } else if (hit === 'window-view') {
           livingCtrl.triggerWindowFlurry(sfxOn);
@@ -1631,6 +1684,9 @@ export function HiddenAtticGaussianScene({
       // Update restrained atmospheric shaders
       if (fairyMat) {
         fairyMat.uniforms.uTime.value = elapsed;
+        fairyMat.uniforms.uBrightness.value = ls.fairyBrightness;
+        fairyMat.uniforms.uWaveStrength.value = ls.fairyWaveStrength;
+        fairyMat.uniforms.uPulseProgress.value = ls.fairyPulseProgress;
       }
       if (windowSnowMat) {
         windowSnowMat.uniforms.uTime.value = snowElapsed;
@@ -1642,13 +1698,26 @@ export function HiddenAtticGaussianScene({
         const flicker = prefersReducedMotion
           ? 0
           : Math.sin(elapsed * 2.6 + h.phase) * 0.6 + Math.sin(elapsed * 5.1 + h.phase * 1.4) * 0.4;
-        const dimMul =
-          h.id === 'desk-lamp'
-            ? 1 - ls.deskLampDim * 0.82
-            : h.id === 'sill-lantern'
-              ? 1 - ls.sillLanternDim * 0.82
-              : 1;
-        h.mat.uniforms.uOpacity.value = Math.max(0, (h.baseOpacity + flicker * h.flickerAmp) * dimMul);
+        let dimMul = 1;
+        let surgeAdd = 0;
+        if (h.id === 'desk-lamp') {
+          dimMul = 1 - ls.deskLampDim * 0.82;
+        } else if (h.id === 'sill-lantern') {
+          dimMul = 1 - ls.sillLanternDim * 0.82;
+        } else if (h.id === 'sill-candle') {
+          dimMul = 1 - ls.sillCandleDim * 0.94;
+          surgeAdd = ls.sillCandleSurge * 0.24;
+        } else if (h.id === 'left-nook-candle') {
+          dimMul = 1 - ls.nookCandleDim * 0.94;
+          surgeAdd = ls.nookCandleSurge * 0.22;
+        } else if (h.id === 'right-lantern') {
+          dimMul = 1 - ls.rightLanternDim * 0.92;
+          surgeAdd = ls.rightLanternSurge * 0.22;
+        }
+        h.mat.uniforms.uOpacity.value = Math.max(
+          0,
+          (h.baseOpacity + flicker * h.flickerAmp) * dimMul + surgeAdd
+        );
       }
 
       // Subtle warm/cool hover aura updates (core targets + 9 living props)

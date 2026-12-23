@@ -16,6 +16,7 @@ import {
   getAtticLivingTargetById,
   isAtticLivingTarget,
   playAtticAcousticCue,
+  type AtticFairyLightMode,
   type AtticLivingTargetId,
 } from './atticLivingFeedback';
 import { computeAttic25DStage } from './atticLayout';
@@ -62,6 +63,10 @@ export function HiddenAttic25DScene({
   const [hoveredId, setHoveredId] = useState<AtticCoreTargetId | AtticLivingTargetId | null>(null);
   const [deskLampOn, setDeskLampOn] = useState(true);
   const [sillLanternOn, setSillLanternOn] = useState(true);
+  const [sillCandleOn, setSillCandleOn] = useState(true);
+  const [nookCandleOn, setNookCandleOn] = useState(true);
+  const [rightLanternOn, setRightLanternOn] = useState(true);
+  const [fairyMode, setFairyMode] = useState<AtticFairyLightMode>('breathe');
   const [livingToast, setLivingToast] = useState<string | null>(null);
   const [ready, setReady] = useState(false);
 
@@ -109,6 +114,45 @@ export function HiddenAttic25DScene({
         const next = !prev;
         playAtticAcousticCue('lantern', soundEnabled, next ? 1.06 : 0.88);
         showToast(next ? '窗台煤油灯 · 烛火柔和摇曳' : '窗台煤油灯 · 调至静谧微火');
+        return next;
+      });
+    } else if (id === 'sill-candle') {
+      setSillCandleOn((prev) => {
+        const next = !prev;
+        playAtticAcousticCue(next ? 'candle-on' : 'candle-off', soundEnabled, 1.04);
+        showToast(next ? '窗台蜡烛 · 温暖烛火重新燃起' : '窗台蜡烛 · 轻吹熄灭烛火');
+        return next;
+      });
+    } else if (id === 'left-nook-candle') {
+      setNookCandleOn((prev) => {
+        const next = !prev;
+        playAtticAcousticCue(next ? 'candle-on' : 'candle-off', soundEnabled, 0.94);
+        showToast(next ? '壁龛暖烛 · 温暖烛火重新燃起' : '壁龛暖烛 · 轻吹熄灭烛火');
+        return next;
+      });
+    } else if (id === 'right-lantern') {
+      setRightLanternOn((prev) => {
+        const next = !prev;
+        playAtticAcousticCue(next ? 'candle-on' : 'candle-off', soundEnabled, 0.88);
+        showToast(next ? '柜角风灯 · 温暖烛火重新燃起' : '柜角风灯 · 轻吹熄灭烛火');
+        return next;
+      });
+    } else if (id === 'fairy-lights') {
+      setFairyMode((prev) => {
+        const next: AtticFairyLightMode =
+          prev === 'breathe' ? 'wave' : prev === 'wave' ? 'dim' : 'breathe';
+        playAtticAcousticCue(
+          'fairy-lights',
+          soundEnabled,
+          next === 'wave' ? 1.08 : next === 'dim' ? 0.84 : 1.0
+        );
+        showToast(
+          next === 'wave'
+            ? '暖黄灯带 · 切换为星光流波'
+            : next === 'dim'
+              ? '暖黄灯带 · 调至静谧微亮'
+              : '暖黄灯带 · 恢复柔和呼吸'
+        );
         return next;
       });
     } else if (id === 'jewelry-box') {
@@ -362,12 +406,67 @@ export function HiddenAttic25DScene({
             }}
           />
         )}
+        {!sillCandleOn && (
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-0 transition-opacity duration-500"
+            style={{
+              background:
+                variant === 'mobile'
+                  ? 'radial-gradient(ellipse 12% 10% at 43.6% 55%, rgba(8, 5, 3, 0.44) 0%, transparent 72%)'
+                  : 'radial-gradient(ellipse 10% 14% at 45.1% 46.6%, rgba(8, 5, 3, 0.44) 0%, transparent 72%)',
+            }}
+          />
+        )}
+        {!nookCandleOn && (
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-0 transition-opacity duration-500"
+            style={{
+              background:
+                variant === 'mobile'
+                  ? 'radial-gradient(ellipse 12% 10% at 19.2% 52%, rgba(8, 5, 3, 0.44) 0%, transparent 72%)'
+                  : 'radial-gradient(ellipse 10% 14% at 25.5% 41.5%, rgba(8, 5, 3, 0.44) 0%, transparent 72%)',
+            }}
+          />
+        )}
+        {!rightLanternOn && variant === 'desktop' && (
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-0 transition-opacity duration-500"
+            style={{
+              background:
+                'radial-gradient(ellipse 12% 18% at 96.2% 64.8%, rgba(8, 5, 3, 0.44) 0%, transparent 72%)',
+            }}
+          />
+        )}
+        {fairyMode === 'dim' && (
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-0 transition-opacity duration-500"
+            style={{
+              background:
+                'linear-gradient(to bottom, rgba(10, 6, 4, 0.34) 0%, rgba(10, 6, 4, 0.14) 36%, transparent 56%)',
+            }}
+          />
+        )}
+        {fairyMode === 'wave' && (
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-0 animate-pulse"
+            style={{
+              background:
+                'radial-gradient(ellipse 58% 22% at 50% 22%, rgba(255, 214, 134, 0.14) 0%, transparent 72%)',
+            }}
+          />
+        )}
 
         {/* Living Light-Interaction Regions (window below foreground props) */}
         {!interactionLocked &&
           ATTIC_LIVING_TARGETS.map((living) => {
-            const [u0, v0, u1, v1] =
-              variant === 'mobile' ? living.mobileUvRect : living.desktopUvRect;
+            const rect = variant === 'mobile' ? living.mobileUvRect : living.desktopUvRect;
+            if (!rect) return null;
+            const [u0, v0, u1, v1] = rect;
             const isHovered = hoveredId === living.id;
             return (
               <button
