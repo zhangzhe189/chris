@@ -268,14 +268,18 @@ export function HiddenAttic25DScene({
     };
     maskImg.src = assets.windowMask;
 
-    const count = isLite ? 22 : 38;
-    const flakes = Array.from({ length: count }, (_, i) => ({
-      x: ((i * 73.1) % 100) / 100,
-      y: ((i * 41.7) % 100) / 100,
-      r: 0.9 + (i % 3) * 0.55,
-      vy: 0.045 + (i % 4) * 0.018,
-      phase: i * 1.7,
-    }));
+    const count = isLite ? 42 : 78;
+    const flakes = Array.from({ length: count }, (_, i) => {
+      const tier = i % 7 === 0 ? 2 : i % 3 === 0 ? 1 : 0;
+      return {
+        x: ((i * 73.1) % 100) / 100,
+        y: ((i * 41.7) % 100) / 100,
+        r: tier === 2 ? 2.7 + (i % 2) * 0.85 : tier === 1 ? 1.85 + (i % 2) * 0.45 : 1.25 + (i % 2) * 0.3,
+        vy: tier === 2 ? 0.115 + (i % 3) * 0.02 : tier === 1 ? 0.082 + (i % 3) * 0.018 : 0.052 + (i % 3) * 0.015,
+        alpha: tier === 2 ? 0.90 : tier === 1 ? 0.78 : 0.62,
+        phase: i * 1.7,
+      };
+    });
 
     const cw = 256;
     const ch = 256;
@@ -292,12 +296,12 @@ export function HiddenAttic25DScene({
 
       ctx.clearRect(0, 0, cw, ch);
       ctx.globalCompositeOperation = 'source-over';
-      const flurryMul = now < flurryUntilRef.current ? 2.15 : 1.0;
+      const flurryMul = now < flurryUntilRef.current ? 1.95 : 1.0;
       for (const f of flakes) {
         f.y = (f.y + f.vy * flurryMul * dt) % 1;
-        const fx = (f.x + Math.sin(now * 0.0005 + f.phase) * 0.025 + 1) % 1;
-        ctx.fillStyle =
-          flurryMul > 1 ? 'rgba(232, 242, 255, 0.78)' : 'rgba(222, 236, 255, 0.52)';
+        const fx = (f.x + Math.sin(now * 0.0006 + f.phase) * 0.032 + 1) % 1;
+        const a = Math.min(1, f.alpha * (flurryMul > 1 ? 1.15 : 1.0));
+        ctx.fillStyle = `rgba(232, 242, 255, ${a.toFixed(2)})`;
         ctx.beginPath();
         ctx.arc(fx * cw, f.y * ch, f.r, 0, Math.PI * 2);
         ctx.fill();
@@ -407,7 +411,7 @@ export function HiddenAttic25DScene({
             top: `${wy0 * 100}%`,
             width: `${(wx1 - wx0) * 100}%`,
             height: `${(wy1 - wy0) * 100}%`,
-            opacity: curtainsClosed ? 0 : 0.72,
+            opacity: curtainsClosed ? 0 : 0.9,
           }}
         />
 

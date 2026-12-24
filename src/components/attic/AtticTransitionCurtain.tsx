@@ -103,46 +103,34 @@ export function AtticTransitionCurtain({
     const toLine = (pts: Array<{ x: number; y: number }>) =>
       pts.map((p, i) => `${i === 0 ? 'M' : 'L'}${p.x.toFixed(1)},${p.y.toFixed(1)}`).join(' ');
 
-    // Inner torn paper channel polygon (starts smoothly inside the left U-shaped finger pull-tab notch!)
+    // Inner torn paper channel polygon starting flush at the far-left edge (x = 0) all the way to x = 1000
     const channelPath =
-      `M12,13 ` +
-      topOuter
-        .filter((p) => p.x >= 12)
-        .map((p) => `L${p.x.toFixed(1)},${p.y.toFixed(1)}`)
-        .join(' ') +
-      ` L1000,88 ` +
+      `M0,${topOuter[0].y.toFixed(1)} ` +
+      topOuter.map((p) => `L${p.x.toFixed(1)},${p.y.toFixed(1)}`).join(' ') +
+      ` L1000,${botOuter[botOuter.length - 1].y.toFixed(1)} ` +
       [...botOuter]
         .reverse()
-        .filter((p) => p.x >= 12)
         .map((p) => `L${p.x.toFixed(1)},${p.y.toFixed(1)}`)
         .join(' ') +
-      ` C2,80 2,20 12,13 Z`;
+      ' Z';
 
-    // Feathery outer white paper pulp fringe overhanging top & bottom of the channel
+    // Feathery outer white paper pulp fringe overhanging top & bottom from far-left edge (x = 0)
     const topFringePath =
-      `M12,14 ` +
-      topOuter
-        .filter((p) => p.x >= 12)
-        .map((p) => `L${p.x.toFixed(1)},${(p.y - 3.0).toFixed(1)}`)
-        .join(' ') +
-      ` L1000,19 ` +
+      `M0,${(topOuter[0].y - 3.0).toFixed(1)} ` +
+      topOuter.map((p) => `L${p.x.toFixed(1)},${(p.y - 3.0).toFixed(1)}`).join(' ') +
+      ` L1000,${(topFiber[topFiber.length - 1].y + 3.2).toFixed(1)} ` +
       [...topFiber]
         .reverse()
-        .filter((p) => p.x >= 12)
         .map((p) => `L${p.x.toFixed(1)},${(p.y + 3.2).toFixed(1)}`)
         .join(' ') +
       ' Z';
 
     const botFringePath =
-      `M12,86 ` +
-      botFiber
-        .filter((p) => p.x >= 12)
-        .map((p) => `L${p.x.toFixed(1)},${(p.y - 3.2).toFixed(1)}`)
-        .join(' ') +
-      ` L1000,92 ` +
+      `M0,${(botFiber[0].y - 3.2).toFixed(1)} ` +
+      botFiber.map((p) => `L${p.x.toFixed(1)},${(p.y - 3.2).toFixed(1)}`).join(' ') +
+      ` L1000,${(botOuter[botOuter.length - 1].y + 3.0).toFixed(1)} ` +
       [...botOuter]
         .reverse()
-        .filter((p) => p.x >= 12)
         .map((p) => `L${p.x.toFixed(1)},${(p.y + 3.0).toFixed(1)}`)
         .join(' ') +
       ' Z';
@@ -232,9 +220,7 @@ export function AtticTransitionCurtain({
     const FINISH_TEAR_MS = 430;
     const OPEN_DURATION_MS = 1280;
 
-    // Horizontal coordinate mapping: left U-tab sits at 4.5%, torn cream channel begins cleanly inside at 9.2%
-    const TAB_LEFT_PCT = 9.2;
-
+    // Tear begins flush at the far-left edge (0%) and rips cleanly off the far-right edge (100%+)
     const applyVisuals = (tearRatio: number, openRatio: number, nowMs: number) => {
       const clampedTear = Math.max(0, Math.min(1.08, tearRatio));
       const clampedOpen = Math.max(0, Math.min(1, openRatio));
@@ -244,22 +230,21 @@ export function AtticTransitionCurtain({
         rootRef.current.dataset.atticOpenProgress = clampedOpen.toFixed(3);
       }
 
-      const tearXPct = TAB_LEFT_PCT + clampedTear * (100 - TAB_LEFT_PCT);
+      const tearXPct = clampedTear * 100;
 
-      // Progressive left-to-right clip of the torn cream fibrous channel (container itself spans left 9.2% -> 100%)
+      // Progressive left-to-right clip starting flush from x = 0%
       if (tornChannelRef.current) {
-        const channelFrac = Math.max(0, Math.min(1, clampedTear));
-        const rightClipPct = Math.max(0, (1 - channelFrac) * 100);
+        const rightClipPct = Math.max(0, 100 - tearXPct);
         tornChannelRef.current.style.clipPath = `inset(0 ${rightClipPct.toFixed(2)}% 0 0)`;
       }
 
-      // Sculpted curled torn-back paper tongue rides smoothly right at the active tear head!
+      // Sculpted curled torn-back paper tongue enters right from x = 0% and rides the active tear head!
       if (curlTongueRef.current) {
-        const startRamp = Math.min(1, clampedTear / 0.10);
+        const startRamp = Math.min(1, clampedTear / 0.08);
         const exitFade = clampedTear > 0.96 ? Math.max(0, 1 - (clampedTear - 0.96) / 0.11) : 1;
         const flutterDeg = Math.sin(nowMs * 0.011) * 1.45;
-        const scaleX = 0.45 + 0.55 * startRamp;
-        const scaleY = 0.65 + 0.35 * startRamp;
+        const scaleX = 0.42 + 0.58 * startRamp;
+        const scaleY = 0.68 + 0.32 * startRamp;
         curlTongueRef.current.style.left = `${tearXPct.toFixed(2)}%`;
         curlTongueRef.current.style.opacity = (startRamp * exitFade * (1 - clampedOpen * 3)).toFixed(3);
         curlTongueRef.current.style.transform = `translate3d(-12px, -62%, 0) rotate(${flutterDeg.toFixed(2)}deg) scale(${scaleX.toFixed(3)}, ${scaleY.toFixed(3)})`;
@@ -532,24 +517,12 @@ export function AtticTransitionCurtain({
         aria-hidden="true"
         className="pointer-events-none absolute inset-x-0 top-1/2 -translate-y-1/2 z-20 h-[62px] sm:h-[76px]"
       >
-        {/* 1. INTACT DIE-CUT DOUBLE PERFORATION SLITS + LEFT U-NOTCH TAB
-            Carved directly into the forest-green paper — ZERO solid sticker on the right! */}
+        {/* 1. INTACT DIE-CUT DOUBLE PERFORATION SLITS SPANNING FULL EDGE-TO-EDGE (0% -> 100%)
+            Carved directly into the forest-green paper — ZERO left offset & ZERO solid sticker on right! */}
         <div className="absolute inset-0">
-          {/* Left semi-circular die-cut finger pull-tab notch (matches reference left tab cleanly!) */}
-          <div
-            className="absolute left-[4.4%] top-[6px] bottom-[6px] w-[5.8%] min-w-[38px] max-w-[106px] rounded-l-full"
-            style={{
-              borderLeft: '2px solid rgba(5, 16, 10, 0.82)',
-              borderTop: '2px solid rgba(5, 16, 10, 0.78)',
-              borderBottom: '2px solid rgba(5, 16, 10, 0.78)',
-              boxShadow:
-                'inset 1.5px 1.5px 0 rgba(182, 218, 194, 0.24), 0 0 8px rgba(4, 14, 9, 0.34)',
-            }}
-          />
-
           {/* Top horizontal die-cut zipper perforation track */}
           <div
-            className="absolute top-[6px] left-[9.8%] right-0 h-[3px]"
+            className="absolute top-[6px] inset-x-0 h-[3px]"
             style={{
               backgroundImage:
                 'repeating-linear-gradient(90deg, rgba(4, 14, 9, 0.84) 0px, rgba(4, 14, 9, 0.84) 15px, transparent 15px, transparent 22px)',
@@ -559,7 +532,7 @@ export function AtticTransitionCurtain({
 
           {/* Bottom horizontal die-cut zipper perforation track */}
           <div
-            className="absolute bottom-[6px] left-[9.8%] right-0 h-[3px]"
+            className="absolute bottom-[6px] inset-x-0 h-[3px]"
             style={{
               backgroundImage:
                 'repeating-linear-gradient(90deg, rgba(4, 14, 9, 0.84) 0px, rgba(4, 14, 9, 0.84) 15px, transparent 15px, transparent 22px)',
@@ -568,11 +541,11 @@ export function AtticTransitionCurtain({
           />
         </div>
 
-        {/* 2. ALREADY-TORN RECESSED CREAMY FIBROUS PAPER CHANNEL (nested right behind left finger tab!) */}
+        {/* 2. ALREADY-TORN RECESSED CREAMY FIBROUS PAPER CHANNEL (starts flush at far-left 0%!) */}
         <div
           ref={tornChannelRef}
-          className="absolute inset-y-0 left-[9.2%] right-0"
-          style={{ clipPath: 'inset(0 96% 0 0)' }}
+          className="absolute inset-y-0 inset-x-0"
+          style={{ clipPath: 'inset(0 98% 0 0)' }}
         >
           <svg
             viewBox="0 0 1000 100"
@@ -637,7 +610,7 @@ export function AtticTransitionCurtain({
           data-attic-zipper-curl="true"
           className="absolute top-1/2 w-[124px] h-[118px] sm:w-[172px] sm:h-[162px] origin-left will-change-transform"
           style={{
-            left: '11%',
+            left: '0%',
             transform: 'translate3d(-12px, -62%, 0)',
           }}
         >

@@ -1,7 +1,9 @@
 import { useEffect, useRef, useState } from 'react';
+import type { RefObject } from 'react';
 import * as THREE from 'three';
 import { SparkRenderer, SplatFileType, SplatMesh } from '@sparkjsdev/spark';
 import type { CabinLoadState } from '../cabin25d/VintageCabinPostcardLoader';
+import type { CabinGestureFrame } from '../cabin25d/cabinGestureTypes';
 import {
   detectAtticVariant,
   getAtticAssets,
@@ -328,12 +330,13 @@ const WINDOW_SNOW_FRAG = /* glsl */ `
   void main() {
     float mask = texture2D(uMaskTex, vUv).r;
     if (mask < 0.04) discard;
-    // Far fine sparse snowflakes + restrained medium flakes moving gently downward outside glass
-    float farFlakes = snowLayer(vUv, 26.0, 0.16, 0.18, 0.11, 0.68) * 0.52;
-    float midFlakes = snowLayer(vUv + vec2(0.37, 0.19), 15.0, 0.26, 0.24, 0.135, 0.76) * 0.80;
-    float snow = clamp(farFlakes + midFlakes, 0.0, 1.0) * mask * uOpacity;
+    // Rich 3-depth winter snowfall outside the attic panes: far fine snow + plump mid flakes + near soft bokeh flakes
+    float farFlakes = snowLayer(vUv, 21.0, 0.18, 0.20, 0.165, 0.54) * 0.62;
+    float midFlakes = snowLayer(vUv + vec2(0.37, 0.19), 11.5, 0.30, 0.26, 0.215, 0.60) * 0.92;
+    float nearFlakes = snowLayer(vUv + vec2(0.71, 0.53), 6.8, 0.44, 0.34, 0.255, 0.72) * 0.96;
+    float snow = clamp(farFlakes + midFlakes + nearFlakes, 0.0, 1.0) * mask * uOpacity;
     if (snow < 0.005) discard;
-    vec3 col = vec3(0.84, 0.91, 1.0);
+    vec3 col = vec3(0.91, 0.95, 1.0);
     gl_FragColor = vec4(col * snow, snow);
   }
 `;
@@ -429,6 +432,7 @@ export interface HiddenAtticGaussianSceneProps {
   showHotspots: boolean;
   activeTarget: AtticCoreTargetId | 'pillow-pine' | null;
   interactionLocked: boolean;
+  gestureFrameRef?: RefObject<CabinGestureFrame>;
   soundEnabled?: boolean;
   onTriggerCoreTarget: (targetId: AtticCoreTargetId) => void;
   onTriggerHiddenLetter?: () => void;
@@ -462,6 +466,7 @@ export function HiddenAtticGaussianScene({
   showHotspots,
   activeTarget,
   interactionLocked,
+  gestureFrameRef,
   soundEnabled = true,
   onTriggerCoreTarget,
   onTriggerHiddenLetter,
@@ -486,6 +491,8 @@ export function HiddenAtticGaussianScene({
   activeTargetRef.current = activeTarget;
   const interactionLockedRef = useRef(interactionLocked);
   interactionLockedRef.current = interactionLocked;
+  const gestureInputRef = useRef(gestureFrameRef);
+  gestureInputRef.current = gestureFrameRef;
   const soundEnabledRef = useRef(soundEnabled);
   soundEnabledRef.current = soundEnabled;
   const onTriggerRef = useRef(onTriggerCoreTarget);
@@ -1106,7 +1113,7 @@ export function HiddenAtticGaussianScene({
               uniforms: {
                 uMaskTex: { value: winMaskTex },
                 uTime: { value: 0 },
-                uOpacity: { value: isLite ? 0.34 : 0.48 },
+                uOpacity: { value: isLite ? 0.56 : 0.78 },
               },
               transparent: true,
               depthTest: false,
@@ -1702,6 +1709,121 @@ export function HiddenAtticGaussianScene({
     let anySparklePrev = false;
     let anyAuraSettlingPrev = false;
 
+    // Decoupled MediaPipe hand-gesture bridge state (mirrors 1F Vintage Noel: zero extra loops!)
+    let gestureWasActive = false;
+    let gestureHoverOwned = false;
+    let lastGestureTimestamp = 0;
+    let lastPinchSequence = 0;
+    let lastGestureHoverId: AtticCoreTargetId | AtticLivingTargetId | null = null;
+    let lastGestureHoverAt = 0;
+    let magnetTargetId: AtticCoreTargetId | AtticLivingTargetId | null = null;
+    const ATTIC_BG_SURFACE_IDS = new Set<string>(['window-view']);
+
+    const resolveAtticGestureTargetWithMagnet = (
+      localX: number,
+      localY: number,
+      rect: DOMRect
+    ): {
+      hitId: AtticCoreTargetId | AtticLivingTargetId | null;
+      snappedX: number;
+      snappedY: number;
+      isMagnetSnapped: boolean;
+    } => {
+      const rw = Math.max(1, rect.width);
+      const rh = Math.max(1, rect.height);
+      const directHit = pickTargetAt(rect.left + localX, rect.top + localY, false);
+      const directIsForeground = Boolean(directHit && !ATTIC_BG_SURFACE_IDS.has(directHit));
+
+      const projectAnchor = (id: AtticCoreTargetId | AtticLivingTargetId) => {
+        const p = activePosMap.get(id);
+        if (!p) return null;
+        projVec.set(p[0], p[1], p[2]).project(camera);
+        if (projVec.z < -1 || projVec.z > 1) return null;
+        return {
+          x: (projVec.x * 0.5 + 0.5) * rw,
+          y: (-projVec.y * 0.5 + 0.5) * rh,
+        };
+      };
+
+      const enterR = isMobileProfile ? 44 : 54;
+      const exitR = isMobileProfile ? 56 : 68;
+
+      if (directIsForeground && directHit) {
+        magnetTargetId = directHit;
+        const pos = projectAnchor(directHit);
+        if (pos) {
+          return {
+            hitId: directHit,
+            snappedX: (localX + (pos.x - localX) * 0.28) / rw,
+            snappedY: (localY + (pos.y - localY) * 0.28) / rh,
+            isMagnetSnapped: true,
+          };
+        }
+        return {
+          hitId: directHit,
+          snappedX: localX / rw,
+          snappedY: localY / rh,
+          isMagnetSnapped: false,
+        };
+      }
+
+      let bestId: AtticCoreTargetId | AtticLivingTargetId | null = null;
+      let bestDist = Infinity;
+      let bestX = localX;
+      let bestY = localY;
+      let bestLimit = enterR;
+
+      const consider = (id: AtticCoreTargetId | AtticLivingTargetId) => {
+        if (
+          livingCtrl.isCurtainClosed() &&
+          (id === 'sill-candle' || id === 'sill-lantern')
+        ) {
+          return;
+        }
+        const pos = projectAnchor(id);
+        if (!pos) return;
+        const limit = id === magnetTargetId ? exitR : enterR;
+        const d = Math.hypot(pos.x - localX, pos.y - localY);
+        if (d <= limit && d < bestDist) {
+          bestDist = d;
+          bestId = id;
+          bestX = pos.x;
+          bestY = pos.y;
+          bestLimit = limit;
+        }
+      };
+
+      for (let i = 0; i < activeCoreAnchors.length; i++) {
+        consider(activeCoreAnchors[i].id);
+      }
+      for (let i = 0; i < ATTIC_LIVING_TARGETS.length; i++) {
+        const liv = ATTIC_LIVING_TARGETS[i];
+        if (!liv.isBackgroundSurface) {
+          consider(liv.id);
+        }
+      }
+
+      if (bestId) {
+        magnetTargetId = bestId;
+        const closeness = 1 - Math.min(1, bestDist / Math.max(1, bestLimit));
+        const pull = 0.34 + 0.42 * closeness;
+        return {
+          hitId: bestId,
+          snappedX: (localX + (bestX - localX) * pull) / rw,
+          snappedY: (localY + (bestY - localY) * pull) / rh,
+          isMagnetSnapped: true,
+        };
+      }
+
+      magnetTargetId = null;
+      return {
+        hitId: directHit,
+        snappedX: localX / rw,
+        snappedY: localY / rh,
+        isMagnetSnapped: false,
+      };
+    };
+
     // Expose deterministic QA & thermal/power telemetry cleanly on window
     const debugHandle = {
       getStats: () => ({
@@ -1796,6 +1918,12 @@ export function HiddenAtticGaussianScene({
       }
 
       const locked = interactionLockedRef.current;
+      const gf = gestureInputRef.current?.current ?? null;
+      const gestureTrackingNow = Boolean(gf && gf.enabled && gf.isPresent && !locked && isLoaded);
+      if (gestureTrackingNow) {
+        markActive(350);
+      }
+
       const pxGoal = locked || prefersReducedMotion ? 0 : pointerTarget.nx;
       const pyGoal = locked || prefersReducedMotion ? 0 : pointerTarget.ny;
       const cameraSettling =
@@ -1848,6 +1976,106 @@ export function HiddenAtticGaussianScene({
       renderedFrames += 1;
       if (!prefersReducedMotion) {
         elapsed += dt;
+      }
+
+      // Consume decoupled local MediaPipe hand-gesture frame (Open Palm orbit, Point+Magnet hover, Pinch click)
+      const gestureActiveNow = Boolean(
+        gf && gf.enabled && gf.isPresent && !locked && isLoaded && now >= gf.sceneCooldownUntil
+      );
+      if (gestureActiveNow && gf) {
+        gestureWasActive = true;
+        const isNewSample = gf.timestamp !== lastGestureTimestamp;
+        lastGestureTimestamp = gf.timestamp;
+
+        if (gf.gesture === 'FIST' || gf.gesture === 'IDLE') {
+          if (gestureHoverOwned) {
+            setHoveredState(null);
+            gestureHoverOwned = false;
+          }
+          gf.hoveredTargetId = null;
+          gf.isMagnetSnapped = false;
+          magnetTargetId = null;
+        } else if (gf.gesture === 'OPEN_PALM') {
+          if (gestureHoverOwned) {
+            setHoveredState(null);
+            gestureHoverOwned = false;
+          }
+          gf.hoveredTargetId = null;
+          gf.isMagnetSnapped = false;
+          magnetTargetId = null;
+          if (isNewSample && !prefersReducedMotion) {
+            const limG = getLimits();
+            const yawSens = isMobileProfile ? 1.15 : 1.45;
+            const pitchSens = isMobileProfile ? 0.72 : 0.88;
+            freeTarget.yaw = THREE.MathUtils.clamp(
+              freeTarget.yaw - gf.palmDx * yawSens,
+              -limG.maxYawRad,
+              limG.maxYawRad
+            );
+            freeTarget.pitch = THREE.MathUtils.clamp(
+              freeTarget.pitch - gf.palmDy * pitchSens,
+              -limG.maxPitchRad,
+              limG.maxPitchRad
+            );
+          }
+          pointerTarget.nx *= 0.88;
+          pointerTarget.ny *= 0.88;
+        } else if (gf.gesture === 'POINT' || gf.gesture === 'PINCH') {
+          const rect = renderer.domElement.getBoundingClientRect();
+          if (gf.gesture === 'POINT') {
+            const res = resolveAtticGestureTargetWithMagnet(
+              gf.pointerX * rect.width,
+              gf.pointerY * rect.height,
+              rect
+            );
+            setHoveredState(res.hitId);
+            gestureHoverOwned = true;
+            gf.hoveredTargetId = res.hitId;
+            gf.snappedX = res.snappedX;
+            gf.snappedY = res.snappedY;
+            gf.isMagnetSnapped = res.isMagnetSnapped;
+            if (res.hitId) {
+              lastGestureHoverId = res.hitId;
+              lastGestureHoverAt = now;
+            }
+          }
+          if (gf.pinchSequence !== lastPinchSequence) {
+            lastPinchSequence = gf.pinchSequence;
+            if (gf.pinchSequence > gf.consumedPinchSequence) {
+              const pinchRes = resolveAtticGestureTargetWithMagnet(
+                gf.pinchX * rect.width,
+                gf.pinchY * rect.height,
+                rect
+              );
+              let pinchHit = pinchRes.hitId;
+              if (!pinchHit && lastGestureHoverId && now - lastGestureHoverAt < 280) {
+                pinchHit = lastGestureHoverId;
+              }
+              if (pinchHit) {
+                handleSceneTargetClick(pinchHit);
+              }
+            }
+          }
+        }
+      } else if (gestureWasActive) {
+        gestureWasActive = false;
+        freeTarget.yaw = freeCur.yaw;
+        freeTarget.pitch = freeCur.pitch;
+        if (gestureHoverOwned) {
+          setHoveredState(null);
+          gestureHoverOwned = false;
+        }
+        if (gf) {
+          gf.hoveredTargetId = null;
+          gf.isMagnetSnapped = false;
+          lastPinchSequence = gf.pinchSequence;
+        }
+        magnetTargetId = null;
+        lastGestureHoverId = null;
+      } else if (gf) {
+        gf.isMagnetSnapped = false;
+        magnetTargetId = null;
+        lastPinchSequence = gf.pinchSequence;
       }
 
       fpsFrames++;
@@ -1968,9 +2196,9 @@ export function HiddenAtticGaussianScene({
       }
       if (windowSnowMat) {
         windowSnowMat.uniforms.uTime.value = snowElapsed;
-        const baseSnowOp = isLite ? 0.34 : 0.48;
+        const baseSnowOp = isLite ? 0.56 : 0.78;
         windowSnowMat.uniforms.uOpacity.value =
-          Math.min(0.9, baseSnowOp + ls.windowFlurry * 0.36) * snowCurtainFade;
+          Math.min(1.0, baseSnowOp + ls.windowFlurry * 0.28) * snowCurtainFade;
       }
       for (let i = 0; i < lightHalos.length; i++) {
         const h = lightHalos[i];

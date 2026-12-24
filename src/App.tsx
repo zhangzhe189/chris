@@ -381,10 +381,12 @@ export function App() {
   );
   const [focusedPhotoId, setFocusedPhotoId] = useState<string | null>(null);
 
-  // Hand tracking state (Starlight themes) + Vintage Noel Gaussian local gesture control
+  // Hand tracking state (Starlight themes) + Vintage Noel 1F & 2F Hidden Attic local gesture control
   const [handTrackingEnabled, setHandTrackingEnabled] = useState(false);
   const [cabinGestureEnabled, setCabinGestureEnabled] = useState(false);
   const cabinGestureFrameRef = useRef<CabinGestureFrame>(createEmptyCabinGestureFrame(false));
+  const [atticGestureEnabled, setAtticGestureEnabled] = useState(false);
+  const atticGestureFrameRef = useRef<CabinGestureFrame>(createEmptyCabinGestureFrame(false));
   const [hudGesture, setHudGesture] = useState<GestureType>('IDLE');
   const [isHandPresent, setIsHandPresent] = useState(false);
 
@@ -512,14 +514,30 @@ export function App() {
     return () => window.clearTimeout(id);
   }, [appearance.capabilities.sceneType]);
 
-  // Automatically disengage & release camera when leaving Vintage Noel Gaussian cabin
+  // Automatically disengage & release camera when leaving Vintage Noel 1F or 2F Hidden Attic Gaussian scenes
   useEffect(() => {
     const canUseCabinGesture =
-      appearance.capabilities.sceneType === 'vintage-cabin' && cabinEngine === 'gaussian';
+      appearance.capabilities.sceneType === 'vintage-cabin' &&
+      cabinFloor === 'main' &&
+      cabinEngine === 'gaussian';
     if (!canUseCabinGesture && cabinGestureEnabled) {
       setCabinGestureEnabled(false);
     }
-  }, [appearance.capabilities.sceneType, cabinEngine, cabinGestureEnabled]);
+    const canUseAtticGesture =
+      appearance.capabilities.sceneType === 'vintage-cabin' &&
+      cabinFloor === 'attic' &&
+      atticEngine === 'gaussian';
+    if (!canUseAtticGesture && atticGestureEnabled) {
+      setAtticGestureEnabled(false);
+    }
+  }, [
+    appearance.capabilities.sceneType,
+    cabinFloor,
+    cabinEngine,
+    cabinGestureEnabled,
+    atticEngine,
+    atticGestureEnabled,
+  ]);
 
   const galleryPhotos = useMemo<GalleryPhoto[]>(() => {
     const activeDefaults = DEFAULT_POSTCARDS.filter((p) => !removedDefaultIds.includes(p.id));
@@ -720,6 +738,7 @@ export function App() {
 
   const handleExitAttic = useCallback(() => {
     setAtticInteraction(null);
+    setAtticGestureEnabled(false);
     setShowAtticHotspots(false);
     setCabinLoadState(INITIAL_CABIN_LOAD_STATE);
     setCabinLoadSessionKey((k) => k + 1);
@@ -1079,6 +1098,9 @@ export function App() {
           interaction={atticInteraction}
           onTriggerTarget={handleTriggerAtticTarget}
           onReturnDownstairs={handleExitAttic}
+          canUseGesture={atticEngine === 'gaussian'}
+          gestureEnabled={atticGestureEnabled}
+          onToggleGesture={() => setAtticGestureEnabled((prev) => !prev)}
           isPlaying={isPlaying}
           autoplayBlocked={autoplayBlocked}
           onTogglePlay={() => setIsPlaying((p) => !p)}
@@ -1092,6 +1114,15 @@ export function App() {
           interactionLocked={cabinInteractionLocked}
           onDismissModal={() => setCabinInteraction(null)}
           onClose={() => setCabinGestureEnabled(false)}
+        />
+      )}
+
+      {isHiddenAttic && atticEngine === 'gaussian' && atticGestureEnabled && (
+        <CabinGestureOverlay
+          gestureFrameRef={atticGestureFrameRef}
+          interactionLocked={atticInteractionLocked}
+          onDismissModal={() => setAtticInteraction(null)}
+          onClose={() => setAtticGestureEnabled(false)}
         />
       )}
 
@@ -1215,6 +1246,7 @@ export function App() {
                 showHotspots={showAtticHotspots}
                 activeTarget={activeAtticTarget}
                 interactionLocked={atticInteractionLocked}
+                gestureFrameRef={atticGestureFrameRef}
                 soundEnabled={interactiveSoundEnabled}
                 onTriggerCoreTarget={handleTriggerAtticTarget}
                 onTriggerHiddenLetter={() => setAtticInteraction({ kind: 'hidden-letter' })}

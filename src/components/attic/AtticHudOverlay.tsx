@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { ArrowDownLeft, Compass, Image as ImageIcon, Mail, Volume2 } from 'lucide-react';
+import { ArrowDownLeft, Compass, Hand, Image as ImageIcon, Mail, Volume2 } from 'lucide-react';
 import type { AtticCoreTargetId, AtticInteractionState, AtticViewPreset } from './atticInteractiveData';
 
 interface AtticHudOverlayProps {
@@ -10,6 +10,9 @@ interface AtticHudOverlayProps {
   interaction: AtticInteractionState;
   onTriggerTarget: (id: AtticCoreTargetId) => void;
   onReturnDownstairs: () => void;
+  canUseGesture?: boolean;
+  gestureEnabled?: boolean;
+  onToggleGesture?: () => void;
   isPlaying: boolean;
   autoplayBlocked: boolean;
   onTogglePlay: () => void;
@@ -33,6 +36,9 @@ export function AtticHudOverlay({
   interaction,
   onTriggerTarget,
   onReturnDownstairs,
+  canUseGesture = false,
+  gestureEnabled = false,
+  onToggleGesture,
   isPlaying,
   autoplayBlocked,
   onTogglePlay,
@@ -126,6 +132,30 @@ export function AtticHudOverlay({
               />
             </span>
           </button>
+
+          {canUseGesture && onToggleGesture && (
+            <button
+              type="button"
+              onClick={onToggleGesture}
+              data-attic-gesture-toggle="true"
+              data-active={gestureEnabled}
+              className="editorial-link font-cinzel inline-flex items-center gap-1.5 min-h-[32px] py-1 text-[10px] tracking-[0.22em] uppercase transition-colors cursor-pointer hover:text-white"
+              style={{
+                color: gestureEnabled ? '#E5C380' : 'rgba(244, 235, 220, 0.82)',
+              }}
+              title={gestureEnabled ? '关闭阁楼手势控制' : '开启阁楼手势控制'}
+              aria-label={gestureEnabled ? '关闭阁楼手势控制' : '开启阁楼手势控制'}
+            >
+              {gestureEnabled && (
+                <span
+                  className="w-1.5 h-1.5 rounded-full bg-[#E5C380] shadow-[0_0_8px_rgba(229,195,128,0.85)] shrink-0"
+                  aria-hidden="true"
+                />
+              )}
+              <Hand size={12} strokeWidth={1.5} style={{ color: '#D8B77B' }} />
+              <span>Gesture</span>
+            </button>
+          )}
         </nav>
       </header>
 

@@ -954,7 +954,7 @@ export function CabinGestureOverlay({
         data-cabin-gesture-panel="true"
         data-gesture-stage={stage}
         data-gesture-kind={gesture}
-        className="fixed z-30 sm:z-[55] pointer-events-auto flex flex-col items-end gap-1.5 right-3 sm:right-8 md:right-11 top-[166px] sm:top-[58px] animate-editorial-panel"
+        className="fixed z-30 sm:z-[55] pointer-events-auto flex flex-col items-end gap-1.5 right-3 sm:right-8 md:right-11 top-[166px] sm:top-[76px] animate-editorial-panel"
         style={{
           marginTop: 'env(safe-area-inset-top)',
         }}
