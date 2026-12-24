@@ -31,6 +31,11 @@ import { setCozyInteractionSoundEnabled } from './utils/cozyInteractionAudio';
 import { OutdoorStaticScene } from './components/scene/outdoorStatic/OutdoorStaticScene';
 import { HudOverlay } from './components/HudOverlay';
 import { HandTracker } from './components/HandTracker';
+import {
+  GestureGuideModal,
+  loadGestureGuideDismissed,
+  type GestureGuideMode,
+} from './components/GestureGuideModal';
 import { CabinInteractionLayer } from './components/cabin25d/interactions/CabinInteractionLayer';
 import { AtticFloorEnvelope } from './components/cabin25d/interactions/AtticFloorEnvelope';
 import { AtticSecretLetterModal } from './components/cabin25d/interactions/AtticSecretLetterModal';
@@ -391,6 +396,7 @@ export function App() {
     () => detectInitialAtticSpace() && detectAtticEngineMode(isLite) === 'gaussian'
   );
   const atticGestureFrameRef = useRef<CabinGestureFrame>(createEmptyCabinGestureFrame(false));
+  const [gestureGuideMode, setGestureGuideMode] = useState<GestureGuideMode | null>(null);
   const [hudGesture, setHudGesture] = useState<GestureType>('IDLE');
   const [isHandPresent, setIsHandPresent] = useState(false);
 
@@ -565,6 +571,7 @@ export function App() {
       setAtticSecretLetterOpen(false);
       atticRitualStepRef.current = 0;
       setCabinInteraction(null);
+      setGestureGuideMode(null);
       setOutdoorBenchMode(false);
       if (next.capabilities.sceneType === 'vintage-cabin') {
         setCabinLoadState(INITIAL_CABIN_LOAD_STATE);
@@ -689,6 +696,7 @@ export function App() {
     setAtticResetViewNonce((n) => n + 1);
     setAtticEngine(nextAtticEngine);
     setAtticGestureEnabled(nextAtticEngine === 'gaussian');
+    setGestureGuideMode(null);
     setAtticLoadState(INITIAL_ATTIC_LOAD_STATE);
     setAtticLoadSessionKey((k) => k + 1);
     setCabinFloor('attic');
@@ -742,6 +750,7 @@ export function App() {
   const handleExitAttic = useCallback(() => {
     setAtticInteraction(null);
     setAtticGestureEnabled(false);
+    setGestureGuideMode(null);
     setShowAtticHotspots(false);
     setCabinLoadState(INITIAL_CABIN_LOAD_STATE);
     setCabinLoadSessionKey((k) => k + 1);
@@ -985,10 +994,43 @@ export function App() {
     setIsHandPresent((prev) => (prev === data.isPresent ? prev : data.isPresent));
   }, []);
 
+  const maybeOpenGestureGuide = useCallback((mode: GestureGuideMode, force = false) => {
+    if (force || !loadGestureGuideDismissed()) {
+      setGestureGuideMode(mode);
+    }
+  }, []);
+
+  const handleToggleCabinGesture = useCallback(() => {
+    setCabinGestureEnabled((prev) => {
+      const next = !prev;
+      if (next) {
+        maybeOpenGestureGuide('cabin');
+      } else {
+        setGestureGuideMode(null);
+      }
+      return next;
+    });
+  }, [maybeOpenGestureGuide]);
+
+  const handleToggleAtticGesture = useCallback(() => {
+    setAtticGestureEnabled((prev) => {
+      const next = !prev;
+      if (next) {
+        maybeOpenGestureGuide('cabin');
+      } else {
+        setGestureGuideMode(null);
+      }
+      return next;
+    });
+  }, [maybeOpenGestureGuide]);
+
   const handleToggleHandTracking = useCallback(() => {
     setHandTrackingEnabled((prev) => {
       const next = !prev;
-      if (!next) {
+      if (next) {
+        maybeOpenGestureGuide('outdoor');
+      } else {
+        setGestureGuideMode(null);
         handDataRef.current = {
           x: 0.5,
           y: 0.5,
@@ -1004,7 +1046,7 @@ export function App() {
       }
       return next;
     });
-  }, []);
+  }, [maybeOpenGestureGuide]);
 
   const effectiveSceneState: SceneState = appearance.capabilities.supportsBloom
     ? sceneState
@@ -1022,7 +1064,8 @@ export function App() {
     if (atticInteraction.kind === 'memory') return atticInteraction.frameId;
     return null;
   }, [atticInteraction]);
-  const atticInteractionLocked = isHiddenAttic && atticInteraction !== null;
+  const atticInteractionLocked =
+    isHiddenAttic && (atticInteraction !== null || gestureGuideMode !== null);
   const activeCabinTarget: CabinInteractiveTarget | null = useMemo(() => {
     if (!cabinInteraction) return null;
     if (cabinInteraction.kind === 'gift') return cabinInteraction.id;
@@ -1033,7 +1076,8 @@ export function App() {
     return null;
   }, [cabinInteraction]);
   const cabinInteractionLocked =
-    isVintageCabin && (cabinInteraction !== null || atticSecretLetterOpen);
+    isVintageCabin &&
+    (cabinInteraction !== null || atticSecretLetterOpen || gestureGuideMode !== null);
   const interactiveSoundEnabled = isPlaying;
 
   useEffect(() => {
@@ -1092,7 +1136,7 @@ export function App() {
           handTrackingEnabled={effectiveHandTracking}
           onToggleHandTracking={handleToggleHandTracking}
           cabinGestureEnabled={cabinGestureEnabled}
-          onToggleCabinGesture={() => setCabinGestureEnabled((prev) => !prev)}
+          onToggleCabinGesture={handleToggleCabinGesture}
           atticUnlocked={atticUnlocked}
           onEnterAttic={handleEnterAttic}
           gesture={hudGesture}
@@ -1106,10 +1150,9 @@ export function App() {
           showHotspots={showAtticHotspots}
           onToggleHotspots={() => setShowAtticHotspots((prev) => !prev)}
           interaction={atticInteraction}
-          onTriggerTarget={handleTriggerAtticTarget}
           canUseGesture={atticEngine === 'gaussian'}
           gestureEnabled={atticGestureEnabled}
-          onToggleGesture={() => setAtticGestureEnabled((prev) => !prev)}
+          onToggleGesture={handleToggleAtticGesture}
           isPlaying={isPlaying}
           autoplayBlocked={autoplayBlocked}
           onTogglePlay={() => setIsPlaying((p) => !p)}
@@ -1121,8 +1164,18 @@ export function App() {
         <CabinGestureOverlay
           gestureFrameRef={cabinGestureFrameRef}
           interactionLocked={cabinInteractionLocked}
-          onDismissModal={() => setCabinInteraction(null)}
-          onClose={() => setCabinGestureEnabled(false)}
+          onDismissModal={() => {
+            if (gestureGuideMode !== null) {
+              setGestureGuideMode(null);
+            } else {
+              setCabinInteraction(null);
+            }
+          }}
+          onOpenGuide={() => maybeOpenGestureGuide('cabin', true)}
+          onClose={() => {
+            setCabinGestureEnabled(false);
+            setGestureGuideMode(null);
+          }}
         />
       )}
 
@@ -1130,8 +1183,25 @@ export function App() {
         <CabinGestureOverlay
           gestureFrameRef={atticGestureFrameRef}
           interactionLocked={atticInteractionLocked || atticLoadState.status !== 'ready'}
-          onDismissModal={() => setAtticInteraction(null)}
-          onClose={() => setAtticGestureEnabled(false)}
+          onDismissModal={() => {
+            if (gestureGuideMode !== null) {
+              setGestureGuideMode(null);
+            } else {
+              setAtticInteraction(null);
+            }
+          }}
+          onOpenGuide={() => maybeOpenGestureGuide('cabin', true)}
+          onClose={() => {
+            setAtticGestureEnabled(false);
+            setGestureGuideMode(null);
+          }}
+        />
+      )}
+
+      {gestureGuideMode && (
+        <GestureGuideModal
+          mode={gestureGuideMode}
+          onClose={() => setGestureGuideMode(null)}
         />
       )}
 
@@ -1204,6 +1274,7 @@ export function App() {
           onHandUpdate={handleHandUpdate}
           onRequestSceneState={handleSceneStateChange}
           onPointBurst={queueSnowBurst}
+          onOpenGuide={() => maybeOpenGestureGuide('outdoor', true)}
           accentColor={config.accentColor}
         />
       )}

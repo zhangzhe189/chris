@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { Camera, ChevronDown, ChevronUp } from 'lucide-react';
+import { BookOpen, Camera, ChevronDown, ChevronUp } from 'lucide-react';
 import type { GestureType, HandData, SceneState } from '../types';
 
 interface Landmark {
@@ -178,6 +178,7 @@ interface HandTrackerProps {
   onHandUpdate: (data: HandData) => void;
   onRequestSceneState: (state: SceneState) => void;
   onPointBurst: (nx: number, ny: number) => void;
+  onOpenGuide?: () => void;
   accentColor: string;
 }
 
@@ -202,6 +203,7 @@ export function HandTracker({
   onHandUpdate,
   onRequestSceneState,
   onPointBurst,
+  onOpenGuide,
   accentColor,
 }: HandTrackerProps) {
   const videoRef = useRef<HTMLVideoElement | null>(null);
@@ -711,39 +713,58 @@ export function HandTracker({
         )}
       </div>
 
-      <button
-        type="button"
-        onClick={() => setPreviewExpanded((prev) => !prev)}
-        className="flex items-center gap-2 px-3 py-1.5 rounded-[2px] border backdrop-blur-md transition-all cursor-pointer text-[10.5px] tracking-wider font-medium"
-        style={{
-          background: previewExpanded ? 'rgba(14, 20, 38, 0.85)' : 'rgba(8, 13, 27, 0.72)',
-          borderColor: previewExpanded ? `${accentColor}88` : `${accentColor}38`,
-          color: accentColor,
-        }}
-      >
-        <span
-          className={`w-1.5 h-1.5 rounded-full ${
-            stage === 'error'
-              ? 'bg-red-500'
-              : isLoading
-                ? 'bg-amber-400 animate-pulse'
-                : 'bg-emerald-400 animate-pulse'
-          }`}
-        />
-        <Camera size={12} strokeWidth={1.6} />
-        <span>
-          {stage === 'camera'
-            ? '开启摄像头…'
-            : stage === 'model'
-              ? '加载模型中…'
-              : stage === 'error'
-                ? '手势异常'
-                : previewExpanded
-                  ? '收起画面'
-                  : '手势画面'}
-        </span>
-        {previewExpanded ? <ChevronDown size={12} /> : <ChevronUp size={12} />}
-      </button>
+      <div className="flex items-center gap-1.5">
+        {onOpenGuide && (
+          <button
+            type="button"
+            onClick={onOpenGuide}
+            data-gesture-guide-open="true"
+            title="查看手势引导"
+            aria-label="查看手势引导"
+            className="flex items-center justify-center p-1.5 rounded-[2px] border backdrop-blur-md transition-all cursor-pointer"
+            style={{
+              background: 'rgba(8, 13, 27, 0.78)',
+              borderColor: `${accentColor}44`,
+              color: accentColor,
+            }}
+          >
+            <BookOpen size={12} strokeWidth={1.6} />
+          </button>
+        )}
+        <button
+          type="button"
+          onClick={() => setPreviewExpanded((prev) => !prev)}
+          className="flex items-center gap-2 px-3 py-1.5 rounded-[2px] border backdrop-blur-md transition-all cursor-pointer text-[10.5px] tracking-wider font-medium"
+          style={{
+            background: previewExpanded ? 'rgba(14, 20, 38, 0.85)' : 'rgba(8, 13, 27, 0.72)',
+            borderColor: previewExpanded ? `${accentColor}88` : `${accentColor}38`,
+            color: accentColor,
+          }}
+        >
+          <span
+            className={`w-1.5 h-1.5 rounded-full ${
+              stage === 'error'
+                ? 'bg-red-500'
+                : isLoading
+                  ? 'bg-amber-400 animate-pulse'
+                  : 'bg-emerald-400 animate-pulse'
+            }`}
+          />
+          <Camera size={12} strokeWidth={1.6} />
+          <span>
+            {stage === 'camera'
+              ? '开启摄像头…'
+              : stage === 'model'
+                ? '加载模型中…'
+                : stage === 'error'
+                  ? '手势异常'
+                  : previewExpanded
+                    ? '收起画面'
+                    : '手势画面'}
+          </span>
+          {previewExpanded ? <ChevronDown size={12} /> : <ChevronUp size={12} />}
+        </button>
+      </div>
     </div>
   );
 }

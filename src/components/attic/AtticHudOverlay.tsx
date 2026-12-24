@@ -1,6 +1,6 @@
 import { useState } from 'react';
-import { Compass, Hand, Mail, Volume2 } from 'lucide-react';
-import type { AtticCoreTargetId, AtticInteractionState, AtticViewPreset } from './atticInteractiveData';
+import { Compass, Hand, Volume2 } from 'lucide-react';
+import type { AtticInteractionState, AtticViewPreset } from './atticInteractiveData';
 
 interface AtticHudOverlayProps {
   viewPreset: AtticViewPreset;
@@ -8,7 +8,6 @@ interface AtticHudOverlayProps {
   showHotspots: boolean;
   onToggleHotspots: () => void;
   interaction: AtticInteractionState;
-  onTriggerTarget: (id: AtticCoreTargetId) => void;
   canUseGesture?: boolean;
   gestureEnabled?: boolean;
   onToggleGesture?: () => void;
@@ -33,7 +32,6 @@ export function AtticHudOverlay({
   showHotspots,
   onToggleHotspots,
   interaction,
-  onTriggerTarget,
   canUseGesture = false,
   gestureEnabled = false,
   onToggleGesture,
@@ -225,26 +223,9 @@ export function AtticHudOverlay({
           <div className="pointer-events-auto flex items-center justify-center">
             <button
               type="button"
-              data-attic-dock-letter="true"
-              onClick={() => onTriggerTarget('desk-letter')}
-              className="editorial-link group flex flex-col items-center justify-center min-h-[44px] px-3 sm:px-5 py-1 transition-colors cursor-pointer"
-            >
-              <span className="font-cinzel text-[7.5px] sm:text-[8.5px] tracking-[0.16em] uppercase text-[#F4EBDC]/58">
-                01 / Letter
-              </span>
-              <span className="mt-1 inline-flex items-center gap-1.5 text-[11.5px] sm:text-[13px] tracking-[0.1em] text-[#F4EBDC]/90 group-hover:text-white">
-                <Mail size={12} strokeWidth={1.45} style={{ color: '#D8B77B' }} />
-                <span>私人信件</span>
-              </span>
-            </button>
-
-            <span className="w-px h-6 bg-[#E8DCC4]/15 shrink-0" aria-hidden="true" />
-
-            <button
-              type="button"
               data-attic-dock-explore="true"
               onClick={() => setViewStripOpen((v) => !v)}
-              className="editorial-link group flex flex-col items-center justify-center min-h-[44px] px-3 sm:px-6 py-1 transition-colors cursor-pointer"
+              className="editorial-link group flex flex-col items-center justify-center min-h-[44px] px-4 sm:px-7 py-1 transition-colors cursor-pointer"
             >
               <span className="font-cinzel text-[7.5px] sm:text-[8.5px] tracking-[0.18em] uppercase text-[#D8B77B]">
                 {viewStripOpen ? 'Close Views' : 'Attic View'}

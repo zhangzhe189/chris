@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import type { RefObject } from 'react';
-import { Camera, ChevronDown, ChevronUp, Hand, RotateCcw, X } from 'lucide-react';
+import { BookOpen, Camera, ChevronDown, ChevronUp, Hand, RotateCcw, X } from 'lucide-react';
 import { CabinGestureClassifier } from './cabinGestureClassifier';
 import type {
   CabinGestureFrame,
@@ -197,6 +197,7 @@ interface CabinGestureOverlayProps {
   gestureFrameRef: RefObject<CabinGestureFrame>;
   interactionLocked: boolean;
   onDismissModal?: () => void;
+  onOpenGuide?: () => void;
   onClose: () => void;
 }
 
@@ -215,6 +216,7 @@ export function CabinGestureOverlay({
   gestureFrameRef,
   interactionLocked,
   onDismissModal,
+  onOpenGuide,
   onClose,
 }: CabinGestureOverlayProps) {
   const videoRef = useRef<HTMLVideoElement | null>(null);
@@ -1015,7 +1017,7 @@ export function CabinGestureOverlay({
         }}
       >
         <div
-          className="overflow-hidden rounded-[3px] border sm:backdrop-blur-xl shadow-[0_18px_48px_rgba(0,0,0,0.58)] transition-all duration-300 w-[124px] sm:w-[208px]"
+          className="overflow-hidden rounded-[3px] border sm:backdrop-blur-xl shadow-[0_18px_48px_rgba(0,0,0,0.58)] transition-all duration-300 w-[140px] sm:w-[208px]"
           style={{
             background: 'rgba(20, 14, 10, 0.88)',
             borderColor: 'rgba(216, 183, 123, 0.30)',
@@ -1048,6 +1050,18 @@ export function CabinGestureOverlay({
             </div>
 
             <div className="flex items-center gap-1 shrink-0">
+              {onOpenGuide && (
+                <button
+                  type="button"
+                  onClick={onOpenGuide}
+                  data-gesture-guide-open="true"
+                  className="p-0.5 text-[#D8B77B]/78 hover:text-[#FFF8EC] transition-colors cursor-pointer"
+                  title="查看手势引导"
+                  aria-label="查看手势引导"
+                >
+                  <BookOpen size={11.5} strokeWidth={1.6} />
+                </button>
+              )}
               <button
                 type="button"
                 onClick={() => setPreviewExpanded((v) => !v)}
