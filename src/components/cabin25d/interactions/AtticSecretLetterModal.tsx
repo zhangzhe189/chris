@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Camera, Delete, Hand, KeyRound, Sparkles, X } from 'lucide-react';
+import { Camera, Delete, X } from 'lucide-react';
 import type { HandLandmark21 } from '../cabinGestureTypes';
 import {
   ATTIC_SECRET_PASSCODE,
@@ -79,7 +79,7 @@ function isMobileDevice(): boolean {
 
 async function openFrontCamera(mobile: boolean): Promise<MediaStream> {
   if (!navigator.mediaDevices?.getUserMedia) {
-    throw new Error('当前浏览器暂不支持摄像头，可点击下方改用数字轻点');
+    throw new Error('当前浏览器暂不支持摄像头，可改用活字键入');
   }
   const attempts: MediaStreamConstraints[] = [
     {
@@ -107,22 +107,22 @@ async function openFrontCamera(mobile: boolean): Promise<MediaStream> {
   throw lastErr ?? new Error('无法打开摄像头');
 }
 
-/** Subtle SVG fractal-noise cotton-fiber overlay giving real tactile handmade paper grain */
-function CottonPaperFiberOverlay({ filterId }: { filterId: string }) {
+/** Whisper-subtle fine archival cotton-rag grain overlay */
+function ArchivalPaperGrain({ filterId }: { filterId: string }) {
   return (
     <svg
       aria-hidden="true"
-      className="pointer-events-none absolute inset-0 w-full h-full opacity-[0.17] mix-blend-multiply"
+      className="pointer-events-none absolute inset-0 w-full h-full opacity-[0.09] mix-blend-multiply"
     >
       <defs>
         <filter id={filterId} x="0%" y="0%" width="100%" height="100%">
           <feTurbulence
             type="fractalNoise"
-            baseFrequency="0.82"
-            numOctaves="4"
+            baseFrequency="0.92"
+            numOctaves="3"
             stitchTiles="stitch"
           />
-          <feColorMatrix type="saturate" values="0.18" />
+          <feColorMatrix type="saturate" values="0.12" />
         </filter>
       </defs>
       <rect width="100%" height="100%" filter={`url(#${filterId})`} />
@@ -135,30 +135,23 @@ export interface AtticSecretLetterModalProps {
   onUnlockSuccess: () => void;
 }
 
-type EnvelopeStage = 'drifting' | 'unsealing' | 'letter';
 type InputMode = 'gesture' | 'keypad';
 type LockStatus = 'entering' | 'wrong' | 'unlocked';
 
 /**
- * Drifting Wax-Sealed Envelope -> Minimalist Cotton-Paper Secret Passcode Note
+ * Editorial Magazine Luxury Stationery — Hidden Attic Secret Passcode Letter
  *
- * Beat 1 (`drifting`): A real wax-sealed cotton-rag envelope floats gently down along an S-curve
- *   from the upper cabin with warm floating stardust motes.
- * Beat 2 (`unsealing`): The crimson wax seal gleams and the triangular envelope flap opens cleanly.
- * Beat 3 (`letter`): A serene, tactile handmade cotton-paper card rises out — defaulting directly
- *   to live MediaPipe hand-gesture digit recognition (`5 · 1 · 4`), with an understated one-tap
- *   fallback to letterpress click numerals.
+ * Opened only after the user clicks the wax-sealed envelope that dropped from the 1F cabin
+ * ceiling onto the floor rug. Styled in Vintage Noel's quiet magazine editorial grammar:
+ * archival cream cotton stock, hairline champagne rules, Cormorant Garamond italic masthead,
+ * Cinzel micro-tracking metadata, Leica contact-sheet gesture viewfinder (default), and a
+ * crisp letterpress numeral grid fallback.
  */
 export function AtticSecretLetterModal({
   onClose,
   onUnlockSuccess,
 }: AtticSecretLetterModalProps) {
-  const prefersReducedMotion =
-    typeof window !== 'undefined' &&
-    Boolean(window.matchMedia?.('(prefers-reduced-motion: reduce)').matches);
-
-  const [stage, setStage] = useState<EnvelopeStage>(prefersReducedMotion ? 'letter' : 'drifting');
-  // Default to hand-gesture digit input as requested!
+  // Default directly to hand-gesture digit recognition (`5 · 1 · 4`)
   const [mode, setMode] = useState<InputMode>('gesture');
   const [code, setCode] = useState<string[]>([]);
   const [status, setStatus] = useState<LockStatus>('entering');
@@ -180,44 +173,9 @@ export function AtticSecretLetterModal({
   const onUnlockRef = useRef(onUnlockSuccess);
   onUnlockRef.current = onUnlockSuccess;
 
-  // Orchestrate Beat 1 (drifting envelope) -> Beat 2 (3D flap unsealing) -> Beat 3 (cotton letter)
+  // Play crisp stationery unfold sound when picked up from the cabin floor
   useEffect(() => {
-    if (prefersReducedMotion) return;
-    const tUnseal = window.setTimeout(() => {
-      setStage((cur) => {
-        if (cur !== 'drifting') return cur;
-        playCozyInteractionSfx('letter-unseal', undefined, 1.04);
-        return 'unsealing';
-      });
-    }, 1360);
-    const tLetter = window.setTimeout(() => {
-      setStage((cur) => {
-        if (cur === 'letter') return cur;
-        playCozyInteractionSfx('letter-unfold', undefined, 1.02);
-        return 'letter';
-      });
-    }, 1960);
-    return () => {
-      window.clearTimeout(tUnseal);
-      window.clearTimeout(tLetter);
-    };
-  }, [prefersReducedMotion]);
-
-  const handleTapEnvelope = useCallback(() => {
-    if (stage === 'drifting') {
-      playCozyInteractionSfx('letter-unseal', undefined, 1.04);
-      setStage('unsealing');
-      window.setTimeout(() => {
-        playCozyInteractionSfx('letter-unfold', undefined, 1.02);
-        setStage('letter');
-      }, 420);
-    } else if (stage === 'unsealing') {
-      playCozyInteractionSfx('letter-unfold', undefined, 1.02);
-      setStage('letter');
-    }
-  }, [stage]);
-
-  useEffect(() => {
+    playCozyInteractionSfx('letter-unfold', undefined, 1.03);
     return () => {
       if (unlockTimerRef.current !== null) window.clearTimeout(unlockTimerRef.current);
       if (wrongTimerRef.current !== null) window.clearTimeout(wrongTimerRef.current);
@@ -256,7 +214,7 @@ export function AtticSecretLetterModal({
         unlockTimerRef.current = window.setTimeout(() => {
           unlockTimerRef.current = null;
           onUnlockRef.current();
-        }, 980);
+        }, 940);
       } else {
         setStatus('wrong');
         statusRef.current = 'wrong';
@@ -265,7 +223,7 @@ export function AtticSecretLetterModal({
           wrongTimerRef.current = null;
           setCode([]);
           setStatus('entering');
-        }, 920);
+        }, 900);
       }
     }
   }, []);
@@ -281,7 +239,6 @@ export function AtticSecretLetterModal({
   }, []);
 
   useEffect(() => {
-    if (stage !== 'letter') return;
     const onKeyDown = (e: KeyboardEvent) => {
       if (statusRef.current === 'unlocked') return;
       if (/^[0-9]$/.test(e.key)) {
@@ -292,11 +249,11 @@ export function AtticSecretLetterModal({
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [stage, appendDigit, handleBackspace]);
+  }, [appendDigit, handleBackspace]);
 
-  // Local MediaPipe Hands 5 / 1 / 4 digit recognition (auto-starts once the letter unfolds!)
+  // Local MediaPipe Hands 5 / 1 / 4 digit recognition (auto-starts in default gesture mode)
   useEffect(() => {
-    if (stage !== 'letter' || mode !== 'gesture') {
+    if (mode !== 'gesture') {
       setCamStage('idle');
       setDetectedDigit(null);
       setHoldProgress(0);
@@ -338,8 +295,8 @@ export function AtticSecretLetterModal({
       ctx.save();
       ctx.translate(cw, 0);
       ctx.scale(-1, 1);
-      ctx.strokeStyle = digit !== null ? 'rgba(244, 214, 148, 0.90)' : 'rgba(245, 236, 220, 0.42)';
-      ctx.lineWidth = Math.max(1.5, cw / 190);
+      ctx.strokeStyle = digit !== null ? 'rgba(232, 200, 138, 0.88)' : 'rgba(246, 240, 228, 0.36)';
+      ctx.lineWidth = Math.max(1.3, cw / 210);
       ctx.beginPath();
       for (const [a, b] of HAND_CONNECTIONS) {
         ctx.moveTo(landmarks[a].x * cw, landmarks[a].y * ch);
@@ -349,9 +306,9 @@ export function AtticSecretLetterModal({
 
       for (let i = 0; i < landmarks.length; i++) {
         const isTip = i === 4 || i === 8 || i === 12 || i === 16 || i === 20;
-        ctx.fillStyle = isTip ? '#F5DC9F' : 'rgba(255, 246, 228, 0.72)';
+        ctx.fillStyle = isTip ? '#edd29a' : 'rgba(255, 249, 236, 0.68)';
         ctx.beginPath();
-        ctx.arc(landmarks[i].x * cw, landmarks[i].y * ch, isTip ? 3.6 : 1.9, 0, Math.PI * 2);
+        ctx.arc(landmarks[i].x * cw, landmarks[i].y * ch, isTip ? 3.2 : 1.7, 0, Math.PI * 2);
         ctx.fill();
       }
       ctx.restore();
@@ -529,7 +486,7 @@ export function AtticSecretLetterModal({
         v.srcObject = null;
       }
     };
-  }, [stage, mode, appendDigit]);
+  }, [mode, appendDigit]);
 
   const isUnlocked = status === 'unlocked';
   const isWrong = status === 'wrong';
@@ -538,231 +495,124 @@ export function AtticSecretLetterModal({
     <div
       role="dialog"
       aria-modal="true"
-      aria-label="飘落的阁楼密信"
+      aria-label="冬夜阁楼密笺"
       data-attic-secret-letter="true"
-      data-attic-secret-stage={stage}
+      data-attic-secret-stage="letter"
       data-attic-secret-mode={mode}
       data-attic-secret-status={status}
       className="fixed inset-0 z-50 flex items-center justify-center p-4 sm:p-6 overflow-y-auto animate-vintage-backdrop"
       style={{
         background:
-          'radial-gradient(ellipse at 50% 42%, rgba(26, 15, 10, 0.56) 0%, rgba(9, 5, 3, 0.82) 100%)',
-        backdropFilter: 'blur(7px)',
+          'radial-gradient(ellipse at 50% 42%, rgba(22, 14, 10, 0.56) 0%, rgba(7, 4, 3, 0.84) 100%)',
+        backdropFilter: 'blur(8px)',
       }}
       onClick={(e) => {
         if (e.target === e.currentTarget && !isUnlocked) onClose();
       }}
     >
-      {/* =====================================================================
-          BEAT 1 & 2: DRIFTING WAX-SEALED COTTON ENVELOPE (S-curve float-down)
-         ===================================================================== */}
-      {stage !== 'letter' && (
+      <article
+        className="editorial-stationery-card relative w-full max-w-[408px] rounded-[2px] border shadow-[0_38px_100px_rgba(0,0,0,0.78)] overflow-hidden animate-editorial-letter-unfold"
+        style={{ borderColor: 'rgba(170, 140, 96, 0.52)' }}
+      >
+        {/* Whisper-fine archival museum cotton-rag grain */}
+        <ArchivalPaperGrain filterId="attic-editorial-grain" />
+
+        {/* Architectural Hairline Inset Frame */}
         <div
-          className="relative flex flex-col items-center animate-envelope-drift"
-          style={{ perspective: '900px' }}
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-[9px] border"
+          style={{ borderColor: 'rgba(154, 121, 74, 0.24)' }}
+        />
+
+        {/* Editorial Masthead Bar */}
+        <header
+          className="relative z-10 flex items-center justify-between px-7 sm:px-8 pt-5 pb-3.5 border-b"
+          style={{ borderColor: 'rgba(154, 121, 74, 0.20)' }}
         >
-          {/* Subtle warm golden motes drifting softly around the descending envelope */}
-          <div aria-hidden="true" className="pointer-events-none absolute -inset-12">
-            {[
-              { l: '12%', t: '18%', d: '0ms' },
-              { l: '84%', t: '14%', d: '260ms' },
-              { l: '22%', t: '82%', d: '480ms' },
-              { l: '78%', t: '76%', d: '180ms' },
-            ].map((m, i) => (
-              <span
-                key={i}
-                className="absolute w-1.5 h-1.5 rounded-full bg-[#f4d799] animate-vintage-mote"
-                style={{
-                  left: m.l,
-                  top: m.t,
-                  animationDelay: m.d,
-                  boxShadow: '0 0 10px rgba(244, 215, 153, 0.85)',
-                }}
-              />
-            ))}
+          <div className="flex items-center gap-2.5">
+            <span
+              className="w-4 h-4 rounded-full flex items-center justify-center border shrink-0 transition-all duration-500"
+              style={{
+                background: isUnlocked
+                  ? 'radial-gradient(circle at 35% 30%, #e0b868 0%, #9f722c 100%)'
+                  : 'radial-gradient(circle at 35% 30%, #982b3b 0%, #5b1420 100%)',
+                borderColor: 'rgba(232, 198, 134, 0.55)',
+              }}
+              aria-hidden="true"
+            >
+              <span className="text-[7px] text-[#f9ebd0] leading-none">✦</span>
+            </span>
+            <span className="font-cinzel text-[8.5px] tracking-[0.28em] uppercase text-[#7f6342]">
+              No. 0514 · Private Dispatch
+            </span>
           </div>
 
-          <button
-            type="button"
-            data-attic-drifting-envelope="true"
-            onClick={handleTapEnvelope}
-            className="handmade-cotton-paper relative w-[296px] sm:w-[336px] h-[192px] sm:h-[214px] rounded-[3px] border shadow-[0_32px_84px_rgba(0,0,0,0.72)] cursor-pointer focus:outline-none overflow-visible"
-            style={{ borderColor: 'rgba(176, 138, 84, 0.62)' }}
-            aria-label="启封飘落的秘密信封"
-          >
-            <div className="absolute inset-0 overflow-hidden rounded-[3px]">
-              <CottonPaperFiberOverlay filterId="attic-env-fiber" />
-              {/* Inner envelope diagonal paper folds */}
-              <svg
-                aria-hidden="true"
-                viewBox="0 0 336 214"
-                preserveAspectRatio="none"
-                className="pointer-events-none absolute inset-0 w-full h-full"
-                fill="none"
-              >
-                <path
-                  d="M2 212 L132 108 M334 212 L204 108"
-                  stroke="rgba(130, 96, 58, 0.22)"
-                  strokeWidth="1.1"
-                />
-                <path
-                  d="M12 12 H324 V202 H12 Z"
-                  stroke="rgba(164, 126, 70, 0.22)"
-                  strokeWidth="0.9"
-                />
-              </svg>
-            </div>
-
-            {/* 3D Animated Top Triangular Envelope Flap */}
-            <div
-              aria-hidden="true"
-              className="pointer-events-none absolute inset-x-0 top-0 h-[58%] origin-top"
-              style={{
-                transformStyle: 'preserve-3d',
-                transform: stage === 'unsealing' ? 'rotateX(-162deg)' : 'rotateX(0deg)',
-                transition: 'transform 560ms cubic-bezier(0.22, 1, 0.36, 1)',
-              }}
-            >
-              <svg
-                viewBox="0 0 336 124"
-                preserveAspectRatio="none"
-                className="w-full h-full drop-shadow-[0_6px_12px_rgba(48,26,12,0.22)]"
-              >
-                <path
-                  d="M1 1 L168 118 L335 1 Z"
-                  fill="#efe3cc"
-                  stroke="rgba(160, 122, 70, 0.45)"
-                  strokeWidth="1.2"
-                />
-              </svg>
-            </div>
-
-            {/* Embossed Burgundy Wax Seal Resting at Flap Tip */}
-            <div
-              className="absolute left-1/2 top-[53%] -translate-x-1/2 -translate-y-1/2 w-12 h-12 rounded-full border flex items-center justify-center shadow-[0_8px_20px_rgba(68,14,22,0.52)] transition-all duration-400"
-              style={{
-                background:
-                  'radial-gradient(circle at 34% 30%, #a52e3f 0%, #6d1926 70%, #440d16 100%)',
-                borderColor: 'rgba(235, 202, 138, 0.56)',
-                opacity: stage === 'unsealing' ? 0 : 1,
-                transform:
-                  stage === 'unsealing'
-                    ? 'translate(-50%, -50%) scale(0.72)'
-                    : 'translate(-50%, -50%) scale(1)',
-              }}
-            >
-              <span className="font-cinzel text-[15px] text-[#f7e2b6]">✦</span>
-            </div>
-
-            {/* Minimal Handwritten Label on Lower Envelope */}
-            <div className="pointer-events-none absolute inset-x-0 bottom-5 text-center">
-              <div className="font-calligraphy text-[20px] tracking-[0.14em] text-[#4c2e1c]/88">
-                给特别的你
-              </div>
-              <div className="mt-0.5 font-editorial italic text-[11px] tracking-[0.18em] text-[#836243]/80">
-                {stage === 'unsealing' ? 'Unsealing…' : 'A Note from Upstairs'}
-              </div>
-            </div>
-          </button>
-        </div>
-      )}
-
-      {/* =====================================================================
-          BEAT 3: MINIMALIST HANDMADE COTTON-PAPER PASSCODE LETTER
-         ===================================================================== */}
-      {stage === 'letter' && (
-        <article
-          className="handmade-cotton-paper relative w-full max-w-[388px] rounded-[3px] border shadow-[0_34px_92px_rgba(0,0,0,0.74)] overflow-hidden animate-secret-letter-rise"
-          style={{ borderColor: 'rgba(178, 140, 86, 0.66)' }}
-        >
-          {/* Real handmade cotton paper fiber texture */}
-          <CottonPaperFiberOverlay filterId="attic-letter-fiber" />
-
-          {/* Delicate double-hairline stationery frame + corner flourishes */}
-          <div
-            aria-hidden="true"
-            className="pointer-events-none absolute inset-[8px] rounded-[2px] border"
-            style={{ borderColor: 'rgba(154, 118, 68, 0.28)' }}
-          />
-          <div
-            aria-hidden="true"
-            className="pointer-events-none absolute inset-[11px] rounded-[1px] border"
-            style={{ borderColor: 'rgba(154, 118, 68, 0.12)' }}
-          />
-
-          {/* Quiet Close Button */}
           {!isUnlocked && (
             <button
               type="button"
               onClick={onClose}
-              aria-label="收起密信"
-              className="absolute top-3.5 right-3.5 z-20 w-8 h-8 rounded-full flex items-center justify-center text-[#75573a]/70 hover:text-[#2a180d] hover:bg-[#8a6c4c]/10 transition-colors cursor-pointer"
+              aria-label="折回信笺"
+              className="p-1 -mr-1 text-[#7d6245]/75 hover:text-[#1f130c] transition-colors cursor-pointer"
             >
-              <X size={15} strokeWidth={1.6} />
+              <X size={15} strokeWidth={1.4} />
             </button>
           )}
+        </header>
 
-          <div className="relative z-10 px-7 sm:px-8 pt-6 pb-6 text-[#2a180d]">
-            {/* Minimalist Wax Seal & Calligraphic Header */}
-            <div className="flex flex-col items-center text-center">
-              <div
-                className="w-9 h-9 rounded-full flex items-center justify-center border shadow-[0_5px_14px_rgba(88,20,30,0.34)] transition-all duration-500"
-                style={{
-                  background: isUnlocked
-                    ? 'radial-gradient(circle at 34% 30%, #e6c174 0%, #b58436 72%, #7d561b 100%)'
-                    : 'radial-gradient(circle at 34% 30%, #a22d3e 0%, #6d1926 72%, #470e17 100%)',
-                  borderColor: isUnlocked ? '#fff2cc' : 'rgba(232, 198, 134, 0.62)',
-                  transform: isUnlocked ? 'scale(1.12)' : 'scale(1)',
-                }}
-              >
-                {isUnlocked ? (
-                  <Sparkles size={15} className="text-[#fff9ea]" strokeWidth={1.8} />
-                ) : (
-                  <span className="font-cinzel text-[13px] text-[#f6dfae]">✦</span>
-                )}
-              </div>
-
-              <h3 className="mt-2.5 font-calligraphy text-[30px] sm:text-[32px] leading-none tracking-[0.12em] text-[#28160c]">
-                {isUnlocked ? '阁楼已启' : '阁楼暗号'}
-              </h3>
-              <p className="mt-1 font-editorial italic text-[13px] tracking-[0.14em] text-[#7c5c3e]">
-                {isUnlocked ? 'Opening the Hidden Attic…' : 'Whisper Three Numbers'}
-              </p>
+        <div className="relative z-10 px-7 sm:px-9 pt-6 pb-6 text-[#1f140d]">
+          {/* Editorial Magazine Typography Lockup */}
+          <div className="text-center">
+            <h3 className="font-editorial italic font-normal text-[33px] sm:text-[36px] leading-[1.04] tracking-[0.02em] text-[#1c120b]">
+              {isUnlocked ? 'Upstairs Awaits' : 'The Secret Attic'}
+            </h3>
+            <div className="mt-2.5 flex items-center justify-center gap-3">
+              <span className="w-7 h-px bg-[#9a794a]/35" aria-hidden="true" />
+              <span className="text-[11px] font-light tracking-[0.34em] text-[#6d5239]">
+                {isUnlocked ? '阁 楼 密 笺 已 启' : '冬 夜 阁 楼 密 笺'}
+              </span>
+              <span className="w-7 h-px bg-[#9a794a]/35" aria-hidden="true" />
             </div>
+          </div>
 
-            {/* Minimalist Ink-on-Paper Three-Digit Underline Slots */}
-            <div
-              className="mt-5 flex items-center justify-center gap-5"
-              style={{
-                animation: isWrong ? 'editorial-shake 360ms ease-in-out' : undefined,
-              }}
-            >
-              {[0, 1, 2].map((idx) => {
-                const val = code[idx];
-                const isCurrent = !isUnlocked && !isWrong && code.length === idx;
-                return (
+          {/* Architectural Three-Column Passcode Display */}
+          <div
+            className="mt-6 flex items-center justify-center"
+            style={{
+              animation: isWrong ? 'editorial-shake 360ms ease-in-out' : undefined,
+            }}
+          >
+            {[0, 1, 2].map((idx) => {
+              const val = code[idx];
+              const isCurrent = !isUnlocked && !isWrong && code.length === idx;
+              return (
+                <div key={idx} className="flex items-center">
+                  {idx > 0 && (
+                    <span
+                      aria-hidden="true"
+                      className="mx-3.5 w-px h-7 bg-[#9a794a]/24"
+                    />
+                  )}
                   <div
-                    key={idx}
                     data-passcode-slot={idx}
-                    className="relative w-[48px] h-[52px] flex items-center justify-center border-b-[1.5px] transition-all duration-300"
+                    className="relative w-[54px] h-[54px] flex items-center justify-center border-b transition-colors duration-300"
                     style={{
                       borderColor: isUnlocked
-                        ? '#b8832c'
+                        ? '#a47426'
                         : isWrong
-                          ? '#a42b3a'
+                          ? '#9a2433'
                           : isCurrent
-                            ? '#7d202e'
+                            ? '#6d1c28'
                             : val
-                              ? 'rgba(138, 102, 58, 0.72)'
-                              : 'rgba(146, 114, 74, 0.34)',
+                              ? 'rgba(128, 96, 56, 0.55)'
+                              : 'rgba(154, 121, 74, 0.28)',
                     }}
                   >
                     <span
-                      className={`font-editorial text-[34px] leading-none transition-all duration-200 ${
-                        val ? 'scale-100 opacity-100' : 'scale-75 opacity-22'
+                      className={`font-editorial font-light text-[38px] leading-none transition-all duration-200 ${
+                        val ? 'scale-100 opacity-100' : 'scale-75 opacity-20'
                       }`}
                       style={{
-                        color: isUnlocked ? '#8d5b13' : isWrong ? '#9e2534' : '#4a1720',
+                        color: isUnlocked ? '#8d5d14' : isWrong ? '#9a2433' : '#26140c',
                       }}
                     >
                       {val ?? '·'}
@@ -770,34 +620,36 @@ export function AtticSecretLetterModal({
                     {isCurrent && (
                       <span
                         aria-hidden="true"
-                        className="absolute -bottom-[2px] inset-x-1 h-[2px] bg-[#7d202e] animate-pulse rounded-full"
+                        className="absolute -bottom-[1.5px] inset-x-2 h-[1.5px] bg-[#6d1c28] animate-pulse"
                       />
                     )}
                   </div>
-                );
-              })}
-            </div>
+                </div>
+              );
+            })}
+          </div>
 
-            {/* Single Quiet Whisper Feedback Line */}
-            <div className="mt-2.5 h-[18px] text-center text-[11.5px] tracking-[0.1em]">
-              {isWrong ? (
-                <span className="text-[#9e2534]">暗号差了一点，再试一次</span>
-              ) : isUnlocked ? (
-                <span className="text-[#8a5812]">✦ 正在为你拉开阁楼暗门 ✦</span>
-              ) : mode === 'gesture' ? (
-                <span className="text-[#6f5236]">向镜头比出数字，保持片刻即自动落笔</span>
-              ) : (
-                <span className="text-[#6f5236]">轻点下方铅字，依次填入三枚数字</span>
-              )}
-            </div>
+          {/* Quiet Editorial Caption Line */}
+          <p className="mt-3 h-[18px] text-center text-[11px] font-light tracking-[0.14em]">
+            {isWrong ? (
+              <span className="text-[#9a2433]">暗号有误，请再试一次</span>
+            ) : isUnlocked ? (
+              <span className="text-[#8a5b14]">✦ 暗号已契合 · 正在拉开阁楼礼物纸 ✦</span>
+            ) : mode === 'gesture' ? (
+              <span className="text-[#785e43]">向镜头比出数字，停顿片刻即自动落笔</span>
+            ) : (
+              <span className="text-[#785e43]">轻点下方铅字，依次填入三位数字</span>
+            )}
+          </p>
 
-            {/* MODE A (DEFAULT): Refined Vintage-Framed Hand-Gesture Viewfinder */}
-            {!isUnlocked && mode === 'gesture' && (
-              <div className="mt-4">
-                <div
-                  className="relative w-full aspect-[4/3] rounded-[3px] overflow-hidden border bg-[#19100b] shadow-[inset_0_0_24px_rgba(0,0,0,0.45)]"
-                  style={{ borderColor: 'rgba(154, 118, 68, 0.55)' }}
-                >
+          {/* MODE A (DEFAULT): Editorial Contact-Sheet Hand-Gesture Frame */}
+          {!isUnlocked && mode === 'gesture' && (
+            <div className="mt-5">
+              <div
+                className="p-2 border bg-[#f1eadc]/80"
+                style={{ borderColor: 'rgba(154, 121, 74, 0.28)' }}
+              >
+                <div className="relative w-full aspect-[4/3] overflow-hidden bg-[#17100b]">
                   <video
                     ref={videoRef}
                     muted
@@ -810,53 +662,65 @@ export function AtticSecretLetterModal({
                     className="pointer-events-none absolute inset-0 w-full h-full"
                   />
 
-                  {/* Subtle warm paper-mount inner vignette */}
-                  <div
+                  {/* Subtle Leica / Editorial Corner Crop Hairlines */}
+                  <span
                     aria-hidden="true"
-                    className="pointer-events-none absolute inset-0"
-                    style={{ boxShadow: 'inset 0 0 26px rgba(16, 9, 5, 0.45)' }}
+                    className="pointer-events-none absolute top-2.5 left-2.5 w-3 h-3 border-t border-l border-[#e6c88a]/55"
+                  />
+                  <span
+                    aria-hidden="true"
+                    className="pointer-events-none absolute top-2.5 right-2.5 w-3 h-3 border-t border-r border-[#e6c88a]/55"
+                  />
+                  <span
+                    aria-hidden="true"
+                    className="pointer-events-none absolute bottom-2.5 left-2.5 w-3 h-3 border-b border-l border-[#e6c88a]/55"
+                  />
+                  <span
+                    aria-hidden="true"
+                    className="pointer-events-none absolute bottom-2.5 right-2.5 w-3 h-3 border-b border-r border-[#e6c88a]/55"
                   />
 
                   {camStage !== 'ready' && (
-                    <div className="absolute inset-0 flex flex-col items-center justify-center px-5 text-center bg-[#180f0a]/86 text-[#f2e6cf]">
-                      <Camera size={20} className="text-[#dfc082] mb-2 opacity-80" strokeWidth={1.5} />
+                    <div className="absolute inset-0 flex flex-col items-center justify-center px-6 text-center bg-[#160f0a]/90 text-[#f3ead9]">
+                      <Camera
+                        size={17}
+                        className="text-[#d9b87a] mb-2.5 opacity-80"
+                        strokeWidth={1.3}
+                      />
                       {camStage === 'error' ? (
                         <>
-                          <p className="text-[12px] text-[#f0c7c7]">{camError}</p>
+                          <p className="text-[11.5px] font-light tracking-[0.1em] text-[#ecd0cf]">
+                            {camError}
+                          </p>
                           <button
                             type="button"
                             onClick={() => setMode('keypad')}
-                            className="mt-2.5 text-[11.5px] tracking-[0.14em] text-[#ecd092] border-b border-[#ecd092]/50 pb-0.5 hover:text-white cursor-pointer"
+                            className="mt-3 font-cinzel text-[10px] tracking-[0.22em] uppercase text-[#e7ca8e] border-b border-[#e7ca8e]/55 pb-0.5 hover:text-white cursor-pointer"
                           >
-                            改用数字轻点
+                            Switch to Keypad · 改用键入
                           </button>
                         </>
                       ) : (
-                        <p className="text-[11.5px] tracking-[0.12em] text-[#f2e6cf]/80">
-                          正在轻启镜头与手势识别…
+                        <p className="text-[11px] font-light tracking-[0.14em] text-[#efe5d2]/78">
+                          正在开启镜头与手势识别…
                         </p>
                       )}
                     </div>
                   )}
 
-                  {/* Minimalist live readout pill + hairline hold progress along bottom edge */}
                   {camStage === 'ready' && (
                     <>
-                      <div className="pointer-events-none absolute left-1/2 -translate-x-1/2 bottom-3 px-3 py-1 rounded-full bg-[#150d09]/74 border border-[#e3c07d]/36 backdrop-blur-sm text-[11px] tracking-[0.12em] text-[#f5ead6] whitespace-nowrap">
-                        {detectedDigit !== null ? (
-                          <span>
-                            手势数字{' '}
-                            <strong className="font-editorial text-[14px] text-[#f4d794] ml-0.5">
-                              {detectedDigit}
-                            </strong>
-                          </span>
-                        ) : (
-                          <span className="opacity-80">伸出手比出数字</span>
-                        )}
+                      <div className="pointer-events-none absolute left-3 top-2.5 font-cinzel text-[8px] tracking-[0.24em] uppercase text-[#f4e4c2]/75">
+                        Fig. 01 · Gesture
                       </div>
-                      <div className="pointer-events-none absolute inset-x-0 bottom-0 h-[3px] bg-white/10">
+                      {detectedDigit !== null && (
+                        <div className="pointer-events-none absolute right-3.5 bottom-3 font-editorial italic text-[32px] leading-none text-[#f4da9b] drop-shadow-[0_2px_10px_rgba(0,0,0,0.85)]">
+                          {detectedDigit}
+                        </div>
+                      )}
+                      <div className="pointer-events-none absolute inset-x-0 bottom-0 h-[2px] bg-white/12">
                         <div
-                          className="h-full bg-[#efc97a] transition-[width] duration-75"
+                          className="h-full bg-[#e6c37a] transition-[width] duration-75"
                           style={{ width: `${Math.round(holdProgress * 100)}%` }}
                         />
                       </div>
@@ -864,74 +728,72 @@ export function AtticSecretLetterModal({
                   )}
                 </div>
               </div>
-            )}
+            </div>
+          )}
 
-            {/* MODE B: Minimalist Letterpress-on-Paper Click Numerals */}
-            {!isUnlocked && mode === 'keypad' && (
-              <div className="mt-4 pt-1">
-                <div className="grid grid-cols-5 gap-y-2.5 gap-x-2">
-                  {KEYPAD_DIGITS.map((d) => (
-                    <button
-                      key={d}
-                      type="button"
-                      data-keypad-digit={d}
-                      onClick={() => appendDigit(d)}
-                      className="h-[44px] rounded-full font-editorial text-[24px] text-[#3a1f12] hover:bg-[#7d2431] hover:text-[#faf1df] active:scale-95 transition-all cursor-pointer flex items-center justify-center border border-transparent hover:border-[#7d2431]"
-                      style={{ backgroundColor: 'rgba(138, 106, 68, 0.08)' }}
-                    >
-                      {d}
-                    </button>
-                  ))}
-                </div>
-              </div>
-            )}
-
-            {/* Quiet Minimalist Footer Bar: Switch Gesture <-> Click & Backspace */}
-            {!isUnlocked && (
+          {/* MODE B: Architectural Letterpress Hairline Grid Keypad */}
+          {!isUnlocked && mode === 'keypad' && (
+            <div className="mt-5">
               <div
-                className="mt-5 pt-3.5 border-t flex items-center justify-between text-[11.5px] text-[#6d4f34]"
-                style={{ borderColor: 'rgba(148, 114, 72, 0.24)' }}
+                className="grid grid-cols-5 border-t border-l"
+                style={{ borderColor: 'rgba(154, 121, 74, 0.28)' }}
               >
-                <button
-                  type="button"
-                  data-secret-mode={mode === 'gesture' ? 'keypad' : 'gesture'}
-                  onClick={() => setMode((m) => (m === 'gesture' ? 'keypad' : 'gesture'))}
-                  className="inline-flex items-center gap-1.5 text-[#5b3822] hover:text-[#7d202e] transition-colors cursor-pointer"
-                >
-                  {mode === 'gesture' ? (
-                    <>
-                      <KeyRound size={12.5} strokeWidth={1.6} />
-                      <span>改用数字轻点</span>
-                    </>
-                  ) : (
-                    <>
-                      <Hand size={12.5} strokeWidth={1.6} />
-                      <span>切回手势比划</span>
-                    </>
-                  )}
-                </button>
-
-                <button
-                  type="button"
-                  onClick={handleBackspace}
-                  disabled={code.length === 0}
-                  className="inline-flex items-center gap-1 text-[#6d4f34] hover:text-[#2a180d] disabled:opacity-35 transition-colors cursor-pointer disabled:cursor-default"
-                >
-                  <Delete size={12.5} strokeWidth={1.6} />
-                  <span>退格</span>
-                </button>
+                {KEYPAD_DIGITS.map((d) => (
+                  <button
+                    key={d}
+                    type="button"
+                    data-keypad-digit={d}
+                    onClick={() => appendDigit(d)}
+                    className="h-[48px] border-r border-b font-editorial font-light text-[25px] text-[#26160d] hover:bg-[#24150e] hover:text-[#f8f3e9] active:bg-[#6c1d28] active:text-[#f8f3e9] transition-colors duration-200 cursor-pointer flex items-center justify-center"
+                    style={{ borderColor: 'rgba(154, 121, 74, 0.28)' }}
+                  >
+                    {d}
+                  </button>
+                ))}
               </div>
-            )}
-          </div>
-        </article>
-      )}
+            </div>
+          )}
+
+          {/* Quiet Editorial Magazine Colophon Footer */}
+          {!isUnlocked && (
+            <footer
+              className="mt-6 pt-3.5 border-t flex items-center justify-between"
+              style={{ borderColor: 'rgba(154, 121, 74, 0.20)' }}
+            >
+              <button
+                type="button"
+                data-secret-mode={mode === 'gesture' ? 'keypad' : 'gesture'}
+                onClick={() => setMode((m) => (m === 'gesture' ? 'keypad' : 'gesture'))}
+                className="editorial-link inline-flex items-baseline gap-2 text-[#5c432c] hover:text-[#1f130c] transition-colors cursor-pointer"
+              >
+                <span className="font-cinzel text-[8.5px] tracking-[0.22em] uppercase text-[#937146]">
+                  {mode === 'gesture' ? 'Manual' : 'Camera'}
+                </span>
+                <span className="text-[11.5px] font-light tracking-[0.12em]">
+                  {mode === 'gesture' ? '改用数字键入' : '切回手势比划'}
+                </span>
+              </button>
+
+              <button
+                type="button"
+                onClick={handleBackspace}
+                disabled={code.length === 0}
+                className="inline-flex items-center gap-1.5 text-[11px] font-light tracking-[0.14em] text-[#7a6045] hover:text-[#1f130c] disabled:opacity-30 transition-colors cursor-pointer disabled:cursor-default"
+              >
+                <Delete size={12} strokeWidth={1.4} />
+                <span>退格</span>
+              </button>
+            </footer>
+          )}
+        </div>
+      </article>
 
       <style>{`
         @keyframes editorial-shake {
           0%, 100% { transform: translateX(0); }
-          22% { transform: translateX(-7px); }
-          48% { transform: translateX(6px); }
-          74% { transform: translateX(-4px); }
+          22% { transform: translateX(-6px); }
+          48% { transform: translateX(5px); }
+          74% { transform: translateX(-3px); }
         }
       `}</style>
     </div>

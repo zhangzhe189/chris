@@ -16,6 +16,7 @@
 
 export type CozyInteractionSfxKind =
   | 'gift-unbox'
+  | 'letter-drop'
   | 'letter-unseal'
   | 'letter-unfold'
   | 'paper-tear'
@@ -259,6 +260,16 @@ export function playCozyInteractionSfx(
       chord.forEach((hz, i) => {
         playTone(hz * pitchMul, 0.42 + i * 0.068, 0.13 - i * 0.015, 0.68, 'sine');
       });
+    } else if (kind === 'letter-drop') {
+      // Soft cotton envelope fluttering down through warm cabin air -> gentle landing pat on woven rug
+      playFilteredNoise(0.05, 0.36, 1380 * pitchMul, 0.9, 0.16, 'bandpass', 920 * pitchMul);
+      playFilteredNoise(0.55, 0.30, 1180 * pitchMul, 1.0, 0.13, 'bandpass', 820 * pitchMul);
+      // Gentle cushioned envelope landing tap on hearth carpet (~1.22s)
+      playTone(185 * pitchMul, 1.20, 0.22, 0.085, 'sine', 78 * pitchMul);
+      playFilteredNoise(1.19, 0.12, 680 * pitchMul, 0.9, 0.28, 'bandpass', 420 * pitchMul);
+      // Subtle magic shimmer inviting the user to pick it up
+      playTone(1318.51 * pitchMul, 1.24, 0.07, 0.52, 'sine');
+      playTone(1760.0 * pitchMul, 1.33, 0.055, 0.56, 'sine');
     } else if (kind === 'letter-unseal') {
       // Crisp wax-seal soft snap + envelope flap lifting
       playTone(1240 * pitchMul, 0.0, 0.12, 0.055, 'triangle', 640 * pitchMul);
@@ -270,12 +281,13 @@ export function playCozyInteractionSfx(
       playFilteredNoise(0.10, 0.24, 1580 * pitchMul, 1.0, 0.30, 'bandpass', 960 * pitchMul);
       playTone(1046.5 * pitchMul, 0.07, 0.085, 0.46, 'sine');
     } else if (kind === 'paper-tear') {
-      // Tactile Christmas wrapping-paper rip across center seam + soft vertical unfold whoosh + warm bell
-      playFilteredNoise(0.0, 0.28, 2400 * pitchMul, 1.35, 0.38, 'bandpass', 1150 * pitchMul);
-      playFilteredNoise(0.06, 0.24, 3400 * pitchMul, 1.8, 0.24, 'bandpass', 1900 * pitchMul);
-      playFilteredNoise(0.24, 0.34, 920 * pitchMul, 0.85, 0.30, 'bandpass', 1480 * pitchMul);
-      [1046.5, 1318.51, 1567.98].forEach((hz, i) => {
-        playTone(hz * pitchMul, 0.28 + i * 0.075, 0.095, 0.58, 'sine');
+      // Tactile corrugated/wrapping-paper zipper pull-strip rip + crisp fibrous snap + vertical parting + attic chord
+      playFilteredNoise(0.0, 0.34, 2650 * pitchMul, 1.45, 0.40, 'bandpass', 1280 * pitchMul);
+      playFilteredNoise(0.05, 0.30, 3900 * pitchMul, 2.0, 0.24, 'bandpass', 2100 * pitchMul);
+      playTone(620 * pitchMul, 0.26, 0.11, 0.05, 'triangle', 340 * pitchMul);
+      playFilteredNoise(0.30, 0.36, 980 * pitchMul, 0.85, 0.30, 'bandpass', 1520 * pitchMul);
+      [1046.5, 1318.51, 1567.98, 2093.0].forEach((hz, i) => {
+        playTone(hz * pitchMul, 0.32 + i * 0.072, 0.095 - i * 0.01, 0.64, 'sine');
       });
     } else if (kind === 'attic-hatch') {
       // 1) Crisp antique brass spring-latch unbolting click-clack

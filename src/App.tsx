@@ -31,6 +31,7 @@ import { OutdoorStaticScene } from './components/scene/outdoorStatic/OutdoorStat
 import { HudOverlay } from './components/HudOverlay';
 import { HandTracker } from './components/HandTracker';
 import { CabinInteractionLayer } from './components/cabin25d/interactions/CabinInteractionLayer';
+import { AtticFloorEnvelope } from './components/cabin25d/interactions/AtticFloorEnvelope';
 import { AtticSecretLetterModal } from './components/cabin25d/interactions/AtticSecretLetterModal';
 import { CabinGestureOverlay } from './components/cabin25d/CabinGestureOverlay';
 import type { CabinLivingTargetId } from './components/cabin25d/cabinLivingFeedback';
@@ -324,6 +325,9 @@ export function App() {
   const [atticLoadState, setAtticLoadState] = useState<CabinLoadState>(INITIAL_ATTIC_LOAD_STATE);
   const [atticLoadSessionKey, setAtticLoadSessionKey] = useState(0);
   const [atticUnlocked, setAtticUnlocked] = useState<boolean>(() => loadAtticUnlocked());
+  const [atticFloorEnvelope, setAtticFloorEnvelope] = useState<'hidden' | 'dropping' | 'resting'>(
+    'hidden'
+  );
   const [atticSecretLetterOpen, setAtticSecretLetterOpen] = useState(false);
   const atticRitualStepRef = useRef(0);
   const atticRitualLastAtRef = useRef(0);
@@ -535,6 +539,7 @@ export function App() {
       saveAppearanceId(next.id);
       setCabinFloor('main');
       setAtticInteraction(null);
+      setAtticFloorEnvelope('hidden');
       setAtticSecretLetterOpen(false);
       atticRitualStepRef.current = 0;
       setCabinInteraction(null);
@@ -653,6 +658,7 @@ export function App() {
 
   const handleEnterAttic = useCallback(() => {
     setCabinInteraction(null);
+    setAtticFloorEnvelope('hidden');
     setAtticSecretLetterOpen(false);
     setCabinGestureEnabled(false);
     setAtticInteraction(null);
@@ -688,8 +694,11 @@ export function App() {
         atticSecretDropTimerRef.current = window.setTimeout(() => {
           atticSecretDropTimerRef.current = null;
           setCabinInteraction(null);
-          setAtticSecretLetterOpen(true);
-        }, 420);
+          setAtticSecretLetterOpen(false);
+          // Drop the wax-sealed envelope from the cabin ceiling onto the floor rug;
+          // it unfolds into the editorial magazine letter only after the user clicks it!
+          setAtticFloorEnvelope('dropping');
+        }, 360);
       }
     } else if (targetId === ATTIC_RITUAL_SEQUENCE[0]) {
       // Restart cleanly at step 1 if user taps fireplace again
@@ -704,6 +713,7 @@ export function App() {
   const handleSecretAtticUnlock = useCallback(() => {
     persistAtticUnlocked();
     setAtticUnlocked(true);
+    setAtticFloorEnvelope('hidden');
     setAtticSecretLetterOpen(false);
     handleEnterAttic();
   }, [handleEnterAttic]);
@@ -1102,6 +1112,22 @@ export function App() {
           onDeleteWish={handleDeleteWish}
         />
       )}
+
+      {isVintageCabin &&
+        !isHiddenAttic &&
+        !atticSecretLetterOpen &&
+        atticFloorEnvelope !== 'hidden' && (
+          <AtticFloorEnvelope
+            animateDrop={atticFloorEnvelope === 'dropping'}
+            onLanded={() =>
+              setAtticFloorEnvelope((cur) => (cur === 'dropping' ? 'resting' : cur))
+            }
+            onPickUp={() => {
+              setAtticFloorEnvelope('resting');
+              setAtticSecretLetterOpen(true);
+            }}
+          />
+        )}
 
       {isVintageCabin && !isHiddenAttic && atticSecretLetterOpen && (
         <AtticSecretLetterModal

@@ -377,62 +377,110 @@
 }
 
 /* =====================================================================
-   DRIFTING SECRET ATTIC ENVELOPE & HANDMADE COTTON PAPER TEXTURE
+   EDITORIAL MAGAZINE ARCHIVAL STATIONERY & CEILING-DROP FLOOR ENVELOPE
    ===================================================================== */
 .handmade-cotton-paper {
   background-color: #f3ead8;
   background-image:
     radial-gradient(ellipse 92% 88% at 50% 45%, rgba(252, 247, 236, 0.78) 0%, rgba(242, 230, 208, 0.25) 62%, rgba(182, 146, 98, 0.32) 100%),
     radial-gradient(circle at 14% 12%, rgba(255, 253, 246, 0.62) 0%, transparent 44%),
-    radial-gradient(circle at 88% 90%, rgba(190, 152, 102, 0.24) 0%, transparent 48%),
-    linear-gradient(180deg, transparent 49.4%, rgba(124, 90, 52, 0.085) 50%, rgba(255, 252, 244, 0.22) 50.6%, transparent 51.4%);
+    radial-gradient(circle at 88% 90%, rgba(190, 152, 102, 0.24) 0%, transparent 48%);
 }
 
-@keyframes envelope-drift-down {
+.editorial-stationery-card {
+  background-color: #f8f4ec;
+  background-image:
+    radial-gradient(ellipse 110% 90% at 50% 18%, rgba(255, 254, 250, 0.88) 0%, rgba(246, 240, 229, 0.42) 64%, rgba(226, 214, 194, 0.42) 100%),
+    linear-gradient(180deg, rgba(255, 255, 255, 0.38) 0%, transparent 18%, transparent 86%, rgba(164, 138, 104, 0.08) 100%);
+}
+
+/* Natural paper-flutter drop from cabin ceiling down onto the 3D hearth rug */
+@keyframes attic-envelope-ceiling-drop {
   0% {
     opacity: 0;
-    transform: translate3d(-44px, -58vh, 0) rotate(-15deg) scale(0.84);
+    transform: translate3d(-42px, -78vh, 0) perspective(760px) rotateX(14deg) rotateY(-18deg) rotateZ(-22deg) scale(0.76);
   }
-  28% {
+  12% {
     opacity: 1;
-    transform: translate3d(30px, -28vh, 0) rotate(8.5deg) scale(0.93);
   }
-  58% {
-    opacity: 1;
-    transform: translate3d(-18px, -8vh, 0) rotate(-5.2deg) scale(0.98);
+  30% {
+    transform: translate3d(38px, -50vh, 0) perspective(760px) rotateX(24deg) rotateY(15deg) rotateZ(12deg) scale(0.84);
   }
-  82% {
-    opacity: 1;
-    transform: translate3d(6px, 4px, 0) rotate(1.8deg) scale(1.01);
+  56% {
+    transform: translate3d(-24px, -23vh, 0) perspective(760px) rotateX(34deg) rotateY(-10deg) rotateZ(-11deg) scale(0.92);
+  }
+  80% {
+    transform: translate3d(10px, -6vh, 0) perspective(760px) rotateX(40deg) rotateY(4deg) rotateZ(2deg) scale(0.98);
+  }
+  92% {
+    transform: translate3d(-2px, 2px, 0) perspective(760px) rotateX(55deg) rotateY(0deg) rotateZ(-9deg) scale(1.012);
   }
   100% {
     opacity: 1;
-    transform: translate3d(0, 0, 0) rotate(0deg) scale(1);
+    transform: translate3d(0, 0, 0) perspective(760px) rotateX(54deg) rotateY(0deg) rotateZ(-8deg) scale(1);
   }
 }
 
-.animate-envelope-drift {
-  animation: envelope-drift-down 1320ms cubic-bezier(0.25, 0.78, 0.32, 1) both;
+.animate-attic-ceiling-drop {
+  animation: attic-envelope-ceiling-drop 1480ms cubic-bezier(0.28, 0.68, 0.32, 1) both;
 }
 
-@keyframes secret-letter-rise {
+@keyframes attic-envelope-shadow-drop {
   0% {
     opacity: 0;
-    transform: translate3d(0, 22px, 0) scale(0.95);
+    transform: translateX(-50%) scale(1.75);
+  }
+  55% {
+    opacity: 0.18;
+    transform: translateX(-50%) scale(1.38);
+  }
+  85% {
+    opacity: 0.62;
+    transform: translateX(-50%) scale(1.08);
+  }
+  100% {
+    opacity: 0.92;
+    transform: translateX(-50%) scale(1);
+  }
+}
+
+.animate-attic-shadow-drop {
+  animation: attic-envelope-shadow-drop 1480ms cubic-bezier(0.28, 0.68, 0.32, 1) both;
+}
+
+@keyframes editorial-letter-unfold {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, 26px, 0) perspective(1100px) rotateX(8deg) scale(0.95);
   }
   100% {
     opacity: 1;
-    transform: translate3d(0, 0, 0) scale(1);
+    transform: translate3d(0, 0, 0) perspective(1100px) rotateX(0deg) scale(1);
   }
 }
 
-.animate-secret-letter-rise {
-  animation: secret-letter-rise 560ms cubic-bezier(0.22, 1, 0.36, 1) both;
+.animate-editorial-letter-unfold {
+  animation: editorial-letter-unfold 480ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+@keyframes attic-seal-glint {
+  0%, 100% {
+    box-shadow: 0 3px 10px rgba(52, 10, 18, 0.58), 0 0 0 0 rgba(235, 200, 130, 0.0);
+  }
+  50% {
+    box-shadow: 0 3px 12px rgba(52, 10, 18, 0.64), 0 0 18px 3px rgba(242, 208, 138, 0.52);
+  }
+}
+
+.animate-attic-seal-glint {
+  animation: attic-seal-glint 3.2s ease-in-out infinite;
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .animate-envelope-drift,
-  .animate-secret-letter-rise {
+  .animate-attic-ceiling-drop,
+  .animate-attic-shadow-drop,
+  .animate-editorial-letter-unfold,
+  .animate-attic-seal-glint {
     animation: none !important;
   }
 }

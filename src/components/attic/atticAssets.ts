@@ -88,10 +88,19 @@ export function detectAtticEngineMode(isLite: boolean): AtticEngineMode {
 }
 
 let preloadedAtticVariant: AtticViewportVariant | null = null;
+let preloadedWrappingTile = false;
 
-/** Quietly warms ONLY the viewport-matching attic loading preview card */
+export const ATTIC_WRAPPING_PAPER_TILE = './scenes/attic/wrapping_paper_forest_tile.webp';
+
+/** Quietly warms ONLY the viewport-matching attic loading preview card + seamless wrapping paper tile */
 export function preloadAtticPostcard(): void {
   if (typeof window === 'undefined') return;
+  if (!preloadedWrappingTile) {
+    preloadedWrappingTile = true;
+    const tileImg = new Image();
+    tileImg.decoding = 'async';
+    tileImg.src = ATTIC_WRAPPING_PAPER_TILE;
+  }
   const variant = detectAtticVariant();
   if (preloadedAtticVariant === variant) return;
   preloadedAtticVariant = variant;
