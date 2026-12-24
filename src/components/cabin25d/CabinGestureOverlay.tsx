@@ -402,10 +402,10 @@ export function CabinGestureOverlay({
       ) {
         return directBtn;
       }
-      // Subtle 14px proximity assist for small buttons inside modal cards (never steals outer backdrop close!)
+      // Generous 36px magnetic proximity assist for buttons inside modal cards (never steals outer backdrop close!)
       const candidates = dialog.querySelectorAll('button, a, label, [role="button"]');
       let best: HTMLElement | null = null;
-      let bestDist = 14;
+      let bestDist = 36;
       for (let i = 0; i < candidates.length; i++) {
         const el = candidates[i] as HTMLElement;
         if (el.hasAttribute('disabled')) continue;
@@ -449,8 +449,8 @@ export function CabinGestureOverlay({
       let drawPxX = (useSceneMagnet ? gf.snappedX : px) * vw;
       let drawPxY = (useSceneMagnet ? gf.snappedY : py) * vh;
       if (interactionLockedRef.current && modalSnapPx) {
-        drawPxX = px * vw + (modalSnapPx.x - px * vw) * 0.35;
-        drawPxY = py * vh + (modalSnapPx.y - py * vh) * 0.35;
+        drawPxX = px * vw + (modalSnapPx.x - px * vw) * 0.74;
+        drawPxY = py * vh + (modalSnapPx.y - py * vh) * 0.74;
       }
 
       wrap.style.transform = `translate3d(${drawPxX.toFixed(1)}px, ${drawPxY.toFixed(1)}px, 0)`;
@@ -464,14 +464,25 @@ export function CabinGestureOverlay({
       const isLockedIntent = lockPhase === 'LOCKED';
       const isPinchedActive = lockPhase === 'PINCHED' || kind === 'PINCH';
 
+      const isMagnet = useSceneMagnet || Boolean(modalSnapPx);
       if (cursorCoreRef.current) {
-        const scale = isPinchedActive ? 0.76 : isLockedIntent ? 1.12 : hovering ? 1.24 : 1.0;
+        const scale = isPinchedActive
+          ? 0.78
+          : isLockedIntent
+            ? 1.18
+            : isMagnet
+              ? 1.38
+              : hovering
+                ? 1.24
+                : 1.0;
         cursorCoreRef.current.style.transform = `translate(-50%, -50%) scale(${scale})`;
         cursorCoreRef.current.style.backgroundColor = isPinchedActive
           ? '#FFF4D2'
-          : isLockedIntent
-            ? '#FFFDF6'
-            : '#FFF9EE';
+          : isMagnet
+            ? '#FFEAB8'
+            : isLockedIntent
+              ? '#FFFDF6'
+              : '#FFF9EE';
       }
       if (cursorLockRingRef.current) {
         const ring = cursorLockRingRef.current;
@@ -481,10 +492,16 @@ export function CabinGestureOverlay({
           ring.style.borderColor = 'rgba(255, 242, 204, 0.98)';
           ring.style.boxShadow = '0 0 14px rgba(255, 236, 180, 0.78)';
         } else if (isLockedIntent) {
-          ring.style.opacity = '0.94';
+          ring.style.opacity = '0.96';
           ring.style.transform = 'translate(-50%, -50%) scale(1.0)';
-          ring.style.borderColor = 'rgba(232, 201, 136, 0.90)';
-          ring.style.boxShadow = '0 0 10px rgba(229, 195, 128, 0.45)';
+          ring.style.borderColor = 'rgba(232, 201, 136, 0.94)';
+          ring.style.boxShadow = '0 0 12px rgba(229, 195, 128, 0.55)';
+        } else if (isMagnet) {
+          // Subtle warm-gold magnetic acquisition halo so the user instantly sees lock-on!
+          ring.style.opacity = '0.68';
+          ring.style.transform = 'translate(-50%, -50%) scale(1.16)';
+          ring.style.borderColor = 'rgba(232, 201, 136, 0.72)';
+          ring.style.boxShadow = '0 0 12px rgba(229, 195, 128, 0.38)';
         } else {
           ring.style.opacity = '0';
           ring.style.transform = 'translate(-50%, -50%) scale(1.38)';

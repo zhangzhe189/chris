@@ -1722,7 +1722,8 @@ export function HiddenAtticGaussianScene({
     const resolveAtticGestureTargetWithMagnet = (
       localX: number,
       localY: number,
-      rect: DOMRect
+      rect: DOMRect,
+      holdCurrentLock = false
     ): {
       hitId: AtticCoreTargetId | AtticLivingTargetId | null;
       snappedX: number;
@@ -1731,8 +1732,6 @@ export function HiddenAtticGaussianScene({
     } => {
       const rw = Math.max(1, rect.width);
       const rh = Math.max(1, rect.height);
-      const directHit = pickTargetAt(rect.left + localX, rect.top + localY, false);
-      const directIsForeground = Boolean(directHit && !ATTIC_BG_SURFACE_IDS.has(directHit));
 
       const projectAnchor = (id: AtticCoreTargetId | AtticLivingTargetId) => {
         const p = activePosMap.get(id);
@@ -1745,8 +1744,24 @@ export function HiddenAtticGaussianScene({
         };
       };
 
-      const enterR = isMobileProfile ? 44 : 54;
-      const exitR = isMobileProfile ? 56 : 68;
+      // Hard-lock the already-magnetized target while thumb & index close together so clicks never slip off!
+      if (holdCurrentLock && magnetTargetId) {
+        const lockedPos = projectAnchor(magnetTargetId);
+        if (lockedPos) {
+          return {
+            hitId: magnetTargetId,
+            snappedX: (localX + (lockedPos.x - localX) * 0.84) / rw,
+            snappedY: (localY + (lockedPos.y - localY) * 0.84) / rh,
+            isMagnetSnapped: true,
+          };
+        }
+      }
+
+      const directHit = pickTargetAt(rect.left + localX, rect.top + localY, false);
+      const directIsForeground = Boolean(directHit && !ATTIC_BG_SURFACE_IDS.has(directHit));
+
+      const enterR = isMobileProfile ? 68 : Math.round(Math.max(92, Math.min(124, rw * 0.058)));
+      const exitR = isMobileProfile ? 94 : Math.round(enterR * 1.38);
 
       if (directIsForeground && directHit) {
         magnetTargetId = directHit;
@@ -1754,8 +1769,8 @@ export function HiddenAtticGaussianScene({
         if (pos) {
           return {
             hitId: directHit,
-            snappedX: (localX + (pos.x - localX) * 0.28) / rw,
-            snappedY: (localY + (pos.y - localY) * 0.28) / rh,
+            snappedX: (localX + (pos.x - localX) * 0.62) / rw,
+            snappedY: (localY + (pos.y - localY) * 0.62) / rh,
             isMagnetSnapped: true,
           };
         }
@@ -1806,7 +1821,7 @@ export function HiddenAtticGaussianScene({
       if (bestId) {
         magnetTargetId = bestId;
         const closeness = 1 - Math.min(1, bestDist / Math.max(1, bestLimit));
-        const pull = 0.34 + 0.42 * closeness;
+        const pull = 0.58 + 0.34 * closeness;
         return {
           hitId: bestId,
           snappedX: (localX + (bestX - localX) * pull) / rw,
@@ -2026,7 +2041,8 @@ export function HiddenAtticGaussianScene({
             const res = resolveAtticGestureTargetWithMagnet(
               gf.pointerX * rect.width,
               gf.pointerY * rect.height,
-              rect
+              rect,
+              gf.pinchLockPhase !== 'FREE'
             );
             setHoveredState(res.hitId);
             gestureHoverOwned = true;
@@ -2045,10 +2061,11 @@ export function HiddenAtticGaussianScene({
               const pinchRes = resolveAtticGestureTargetWithMagnet(
                 gf.pinchX * rect.width,
                 gf.pinchY * rect.height,
-                rect
+                rect,
+                true
               );
               let pinchHit = pinchRes.hitId;
-              if (!pinchHit && lastGestureHoverId && now - lastGestureHoverAt < 280) {
+              if (!pinchHit && lastGestureHoverId && now - lastGestureHoverAt < 460) {
                 pinchHit = lastGestureHoverId;
               }
               if (pinchHit) {
