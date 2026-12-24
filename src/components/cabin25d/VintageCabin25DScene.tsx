@@ -14,6 +14,7 @@ import { CabinLivingDetailsCanvas } from './CabinLivingDetailsCanvas';
 import { CabinTreeLightsCanvas } from './CabinTreeLightsCanvas';
 import { CabinWindowCanvas } from './CabinWindowCanvas';
 import { CABIN_INTERACTIVE_ANCHORS } from './cabinInteractiveData';
+import { playCozyAcousticCue, type CabinLivingTargetId } from './cabinLivingFeedback';
 import { playCozyInteractionSfx } from '../../utils/cozyInteractionAudio';
 import type { Cabin25DHotspotDef, Cabin25DHotspotId } from './types';
 import type { CabinLoadState } from './VintageCabinPostcardLoader';
@@ -31,6 +32,7 @@ interface VintageCabin25DSceneProps {
   onSelectViewPreset?: (view: CabinViewPreset) => void;
   showHotspots?: boolean;
   onTriggerInteractiveTarget?: (target: CabinInteractiveTarget) => void;
+  onLivingInteract?: (target: CabinLivingTargetId) => void;
   activeInteractionTarget?: CabinInteractiveTarget | null;
   interactionLocked?: boolean;
   onExitToOutdoor?: () => void;
@@ -59,6 +61,7 @@ export function VintageCabin25DScene({
   onSelectViewPreset,
   showHotspots = false,
   onTriggerInteractiveTarget,
+  onLivingInteract,
   interactionLocked = false,
   onExitToOutdoor,
   onLoadProgress,
@@ -548,6 +551,61 @@ export function VintageCabin25DScene({
             className={`absolute inset-0 z-10 ${interactionLocked ? 'pointer-events-none' : ''}`}
             data-layer="06-interaction-hotspots"
           >
+            {/* Subtle 2.5D living interaction hotspots supporting the 3-step Secret Attic Ritual */}
+            {[
+              {
+                id: 'fireplace-hearth' as CabinLivingTargetId,
+                label: '壁炉暖火',
+                rect:
+                  layoutVariant === 'mobile'
+                    ? [0.005, 0.448, 0.242, 0.148]
+                    : [0.218, 0.515, 0.110, 0.228],
+              },
+              {
+                id: 'teddy-bear' as CabinLivingTargetId,
+                label: '圣诞泰迪熊',
+                rect:
+                  layoutVariant === 'mobile'
+                    ? [0.352, 0.556, 0.110, 0.088]
+                    : [0.422, 0.692, 0.056, 0.102],
+              },
+              {
+                id: 'desk-lamp' as CabinLivingTargetId,
+                label: '书桌台灯',
+                rect:
+                  layoutVariant === 'mobile'
+                    ? [0.858, 0.415, 0.125, 0.082]
+                    : [0.888, 0.432, 0.085, 0.132],
+              },
+            ].map((liv) => (
+              <button
+                key={liv.id}
+                type="button"
+                data-cabin-25d-living={liv.id}
+                onClick={() => {
+                  if (interactionLocked) return;
+                  if (liv.id === 'desk-lamp') {
+                    const nextOn = !ambience.deskLampOn;
+                    onAmbiencePatch?.({ deskLampOn: nextOn });
+                    playCozyAcousticCue('lamp', nextOn ? 1.08 : 0.88);
+                  } else if (liv.id === 'fireplace-hearth') {
+                    playCozyAcousticCue('fireplace');
+                  } else if (liv.id === 'teddy-bear') {
+                    playCozyAcousticCue('teddy');
+                  }
+                  onLivingInteract?.(liv.id);
+                }}
+                aria-label={liv.label}
+                className="absolute cursor-pointer focus:outline-none min-w-[44px] min-h-[44px]"
+                style={{
+                  left: `${(liv.rect[0] * 100).toFixed(3)}%`,
+                  top: `${(liv.rect[1] * 100).toFixed(3)}%`,
+                  width: `${(liv.rect[2] * 100).toFixed(3)}%`,
+                  height: `${(liv.rect[3] * 100).toFixed(3)}%`,
+                }}
+              />
+            ))}
+
             {/* Window exit-to-outdoor portal hotspot (back to Midnight Glow snow night) */}
             {layout.hotspots
               .filter((spot) => spot.id === 'window')

@@ -615,6 +615,7 @@ interface VintageCabinGaussianSceneProps {
   resetViewNonce?: number;
   showHotspots?: boolean;
   onTriggerInteractiveTarget?: (target: CabinInteractiveTarget) => void;
+  onLivingInteract?: (target: CabinLivingTargetId) => void;
   activeInteractionTarget?: CabinInteractiveTarget | null;
   interactionLocked?: boolean;
   gestureFrameRef?: RefObject<CabinGestureFrame>;
@@ -648,6 +649,7 @@ export function VintageCabinGaussianScene({
   resetViewNonce = 0,
   showHotspots = false,
   onTriggerInteractiveTarget,
+  onLivingInteract,
   activeInteractionTarget = null,
   interactionLocked = false,
   gestureFrameRef,
@@ -685,6 +687,8 @@ export function VintageCabinGaussianScene({
   showHotspotsRef.current = showHotspots;
   const onTriggerRef = useRef(onTriggerInteractiveTarget);
   onTriggerRef.current = onTriggerInteractiveTarget;
+  const onLivingInteractRef = useRef(onLivingInteract);
+  onLivingInteractRef.current = onLivingInteract;
   const triggerTargetRef = useRef<(id: CabinInteractiveTarget | CabinLivingTargetId) => void>(
     (id) => {
       if (!isLivingTarget(id)) {
@@ -945,6 +949,9 @@ export function VintageCabinGaussianScene({
           }
         } else if (isCandleTarget(id)) {
           livingCtrl.triggerCandle(candleIdToIndex(id), prefersReducedMotion);
+        }
+        if (id !== 'snowy-window') {
+          onLivingInteractRef.current?.(id);
         }
         return;
       }

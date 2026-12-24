@@ -8,6 +8,7 @@ import {
   Flame,
   Hand,
   Image as ImageIcon,
+  KeyRound,
   Plus,
   RotateCcw,
   Sparkles,
@@ -33,9 +34,8 @@ import type {
   SceneState,
 } from '../types';
 
-// Temporarily keep visible HUD Attic buttons hidden while secret in-scene entrance is planned;
-// direct URL (`?space=attic` / `?attic=1`) and `onEnterAttic` routing remain 100% intact.
-const SHOW_ATTIC_BUTTON_ENTRANCE = false;
+// Hidden Attic entry remains invisible until the user unlocks it once via the 1F secret ritual + 5-1-4 letter;
+// direct URL (`?space=attic` / `?attic=1`) and `onEnterAttic` routing remain intact.
 
 interface CountdownState {
   days: number;
@@ -305,6 +305,7 @@ interface HudOverlayProps {
   onToggleHandTracking: () => void;
   cabinGestureEnabled?: boolean;
   onToggleCabinGesture?: () => void;
+  atticUnlocked?: boolean;
   onEnterAttic?: () => void;
   gesture: GestureType;
   isHandPresent: boolean;
@@ -358,6 +359,7 @@ export function HudOverlay({
   onToggleHandTracking,
   cabinGestureEnabled = false,
   onToggleCabinGesture,
+  atticUnlocked = false,
   onEnterAttic,
   gesture,
   isHandPresent,
@@ -751,8 +753,8 @@ export function HudOverlay({
             </>
           )}
 
-          {/* Secret Attic Upstairs Entrance (temporarily hidden until spatial trigger is finalized) */}
-          {SHOW_ATTIC_BUTTON_ENTRANCE && isVintageCabin && onEnterAttic && (
+          {/* Discreet Brass-Key Attic Revisit Shortcut (appears ONLY after first secret unlock!) */}
+          {atticUnlocked && isVintageCabin && onEnterAttic && (
             <>
               <span
                 className="hidden sm:inline-block w-px h-3 mx-4 md:mx-5"
@@ -766,11 +768,11 @@ export function HudOverlay({
                   onEnterAttic();
                 }}
                 data-enter-attic-nav="true"
-                title="前往二楼秘密阁楼"
+                title="已获得阁楼钥匙 · 前往秘密阁楼"
                 className="editorial-link font-cinzel inline-flex items-center gap-1.5 min-h-[32px] sm:min-h-0 py-1 sm:py-0 text-[10px] sm:text-[10.5px] tracking-[0.2em] sm:tracking-[0.22em] uppercase transition-colors duration-250 cursor-pointer active:opacity-75"
                 style={{ color: ui.accent }}
               >
-                <span className="opacity-70">✧</span>
+                <KeyRound size={11.5} strokeWidth={1.65} className="opacity-85 shrink-0" />
                 <span className="hover:text-white transition-colors duration-200">Attic</span>
                 <span className="hidden md:inline font-sans text-[10.5px] tracking-[0.1em] opacity-85">
                   阁楼
@@ -2035,7 +2037,7 @@ export function HudOverlay({
               </>
             )}
 
-            {SHOW_ATTIC_BUTTON_ENTRANCE && onEnterAttic && (
+            {atticUnlocked && onEnterAttic && (
               <>
                 <span className="w-px h-3.5 bg-white/10 mx-0.5" aria-hidden="true" />
                 <button
@@ -2052,7 +2054,7 @@ export function HudOverlay({
                     color: ui.ivory,
                   }}
                 >
-                  <span style={{ color: ui.accent }}>✧</span>
+                  <KeyRound size={11.5} strokeWidth={1.65} style={{ color: ui.accent }} />
                   <span className="tracking-wider">上阁楼</span>
                 </button>
               </>

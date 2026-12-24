@@ -31,7 +31,15 @@ import { OutdoorStaticScene } from './components/scene/outdoorStatic/OutdoorStat
 import { HudOverlay } from './components/HudOverlay';
 import { HandTracker } from './components/HandTracker';
 import { CabinInteractionLayer } from './components/cabin25d/interactions/CabinInteractionLayer';
+import { AtticSecretLetterModal } from './components/cabin25d/interactions/AtticSecretLetterModal';
 import { CabinGestureOverlay } from './components/cabin25d/CabinGestureOverlay';
+import type { CabinLivingTargetId } from './components/cabin25d/cabinLivingFeedback';
+import {
+  ATTIC_RITUAL_SEQUENCE,
+  loadAtticUnlocked,
+  persistAtticUnlocked,
+  playSecretRitualStepCue,
+} from './utils/atticSecretVault';
 import {
   INITIAL_CABIN_LOAD_STATE,
   preloadVintagePostcard,
@@ -315,6 +323,11 @@ export function App() {
   const [atticOpenedGiftIds, setAtticOpenedGiftIds] = useState<AtticGiftId[]>([]);
   const [atticLoadState, setAtticLoadState] = useState<CabinLoadState>(INITIAL_ATTIC_LOAD_STATE);
   const [atticLoadSessionKey, setAtticLoadSessionKey] = useState(0);
+  const [atticUnlocked, setAtticUnlocked] = useState<boolean>(() => loadAtticUnlocked());
+  const [atticSecretLetterOpen, setAtticSecretLetterOpen] = useState(false);
+  const atticRitualStepRef = useRef(0);
+  const atticRitualLastAtRef = useRef(0);
+  const atticSecretDropTimerRef = useRef<number | null>(null);
   const [sceneState, setSceneState] = useState<SceneState>('QUIET');
   const [outdoorBenchMode, setOutdoorBenchMode] = useState(false);
   const [sceneTransition, setSceneTransition] = useState<SceneTransitionState | null>(null);
@@ -435,6 +448,10 @@ export function App() {
       }
       transitionTimersRef.current.forEach((id) => window.clearTimeout(id));
       transitionTimersRef.current = [];
+      if (atticSecretDropTimerRef.current !== null) {
+        window.clearTimeout(atticSecretDropTimerRef.current);
+        atticSecretDropTimerRef.current = null;
+      }
     };
   }, []);
 
@@ -518,6 +535,8 @@ export function App() {
       saveAppearanceId(next.id);
       setCabinFloor('main');
       setAtticInteraction(null);
+      setAtticSecretLetterOpen(false);
+      atticRitualStepRef.current = 0;
       setCabinInteraction(null);
       setOutdoorBenchMode(false);
       if (next.capabilities.sceneType === 'vintage-cabin') {
@@ -634,6 +653,7 @@ export function App() {
 
   const handleEnterAttic = useCallback(() => {
     setCabinInteraction(null);
+    setAtticSecretLetterOpen(false);
     setCabinGestureEnabled(false);
     setAtticInteraction(null);
     setAtticView('overview');
@@ -643,6 +663,50 @@ export function App() {
     setAtticLoadSessionKey((k) => k + 1);
     setCabinFloor('attic');
   }, [isLite]);
+
+  const handleCabinLivingInteract = useCallback((targetId: CabinLivingTargetId) => {
+    const now = performance.now();
+    // Reset stale partial sequence after 22 seconds of inactivity
+    if (atticRitualStepRef.current > 0 && now - atticRitualLastAtRef.current > 22_000) {
+      atticRitualStepRef.current = 0;
+    }
+
+    const expected = ATTIC_RITUAL_SEQUENCE[atticRitualStepRef.current];
+    if (targetId === expected) {
+      const completedStep = atticRitualStepRef.current;
+      atticRitualStepRef.current = completedStep + 1;
+      atticRitualLastAtRef.current = now;
+      playSecretRitualStepCue(completedStep);
+
+      if (atticRitualStepRef.current >= ATTIC_RITUAL_SEQUENCE.length) {
+        atticRitualStepRef.current = 0;
+        // Release 1F camera gesture cleanly if open so the secret letter can use camera without conflict
+        setCabinGestureEnabled(false);
+        if (atticSecretDropTimerRef.current !== null) {
+          window.clearTimeout(atticSecretDropTimerRef.current);
+        }
+        atticSecretDropTimerRef.current = window.setTimeout(() => {
+          atticSecretDropTimerRef.current = null;
+          setCabinInteraction(null);
+          setAtticSecretLetterOpen(true);
+        }, 420);
+      }
+    } else if (targetId === ATTIC_RITUAL_SEQUENCE[0]) {
+      // Restart cleanly at step 1 if user taps fireplace again
+      atticRitualStepRef.current = 1;
+      atticRitualLastAtRef.current = now;
+      playSecretRitualStepCue(0);
+    } else {
+      atticRitualStepRef.current = 0;
+    }
+  }, []);
+
+  const handleSecretAtticUnlock = useCallback(() => {
+    persistAtticUnlocked();
+    setAtticUnlocked(true);
+    setAtticSecretLetterOpen(false);
+    handleEnterAttic();
+  }, [handleEnterAttic]);
 
   const handleExitAttic = useCallback(() => {
     setAtticInteraction(null);
@@ -929,7 +993,8 @@ export function App() {
     if (cabinInteraction.kind === 'wishes') return 'tree-star';
     return null;
   }, [cabinInteraction]);
-  const cabinInteractionLocked = isVintageCabin && cabinInteraction !== null;
+  const cabinInteractionLocked =
+    isVintageCabin && (cabinInteraction !== null || atticSecretLetterOpen);
   const interactiveSoundEnabled = isPlaying;
 
   useEffect(() => {
@@ -989,6 +1054,7 @@ export function App() {
           onToggleHandTracking={handleToggleHandTracking}
           cabinGestureEnabled={cabinGestureEnabled}
           onToggleCabinGesture={() => setCabinGestureEnabled((prev) => !prev)}
+          atticUnlocked={atticUnlocked}
           onEnterAttic={handleEnterAttic}
           gesture={hudGesture}
           isHandPresent={isHandPresent}
@@ -1034,6 +1100,13 @@ export function App() {
           onAddWish={handleAddWish}
           onUpdateWish={handleUpdateWish}
           onDeleteWish={handleDeleteWish}
+        />
+      )}
+
+      {isVintageCabin && !isHiddenAttic && atticSecretLetterOpen && (
+        <AtticSecretLetterModal
+          onClose={() => setAtticSecretLetterOpen(false)}
+          onUnlockSuccess={handleSecretAtticUnlock}
         />
       )}
 
@@ -1149,6 +1222,7 @@ export function App() {
                 resetViewNonce={cabinResetViewNonce}
                 showHotspots={showCabinHotspots}
                 onTriggerInteractiveTarget={handleTriggerCabinTarget}
+                onLivingInteract={handleCabinLivingInteract}
                 activeInteractionTarget={activeCabinTarget}
                 interactionLocked={cabinInteractionLocked}
                 gestureFrameRef={cabinGestureFrameRef}
@@ -1167,6 +1241,7 @@ export function App() {
                 onSelectViewPreset={handleSelectCabinView}
                 showHotspots={showCabinHotspots}
                 onTriggerInteractiveTarget={handleTriggerCabinTarget}
+                onLivingInteract={handleCabinLivingInteract}
                 activeInteractionTarget={activeCabinTarget}
                 interactionLocked={cabinInteractionLocked}
                 onExitToOutdoor={() => handleSelectAppearance('midnight-glow')}
