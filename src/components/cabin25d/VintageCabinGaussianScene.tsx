@@ -2341,8 +2341,7 @@ export function VintageCabinGaussianScene({
     const resolveGestureTargetWithMagnet = (
       localX: number,
       localY: number,
-      rect: DOMRect,
-      holdCurrentLock = false
+      rect: DOMRect
     ): {
       hitId: CabinInteractiveTarget | CabinLivingTargetId | null;
       snappedX: number;
@@ -2351,25 +2350,11 @@ export function VintageCabinGaussianScene({
     } => {
       const rw = Math.max(1, rect.width);
       const rh = Math.max(1, rect.height);
-
-      // While thumb & index are closing (Pinch Lock), keep the currently magnetized target hard-locked!
-      if (holdCurrentLock && magnetTargetId) {
-        const lockedPos = screenPositionsCache[magnetTargetId];
-        if (lockedPos && lockedPos.visible) {
-          return {
-            hitId: magnetTargetId,
-            snappedX: (localX + (lockedPos.x - localX) * 0.84) / rw,
-            snappedY: (localY + (lockedPos.y - localY) * 0.84) / rh,
-            isMagnetSnapped: true,
-          };
-        }
-      }
-
       const directHit = pickInteractiveTarget(rect.left + localX, rect.top + localY);
       const directIsForeground = Boolean(directHit && !BACKGROUND_LIVING_IDS.has(directHit));
 
-      const enterR = isMobileProfile ? 66 : Math.round(Math.max(88, Math.min(118, rw * 0.056)));
-      const exitR = isMobileProfile ? 92 : Math.round(enterR * 1.38);
+      const enterR = isMobileProfile ? 42 : 52;
+      const exitR = isMobileProfile ? 54 : 66;
 
       if (directIsForeground && directHit) {
         magnetTargetId = directHit;
@@ -2377,8 +2362,8 @@ export function VintageCabinGaussianScene({
         if (pos && pos.visible) {
           return {
             hitId: directHit,
-            snappedX: (localX + (pos.x - localX) * 0.62) / rw,
-            snappedY: (localY + (pos.y - localY) * 0.62) / rh,
+            snappedX: (localX + (pos.x - localX) * 0.28) / rw,
+            snappedY: (localY + (pos.y - localY) * 0.28) / rh,
             isMagnetSnapped: true,
           };
         }
@@ -2422,7 +2407,7 @@ export function VintageCabinGaussianScene({
       if (bestId) {
         magnetTargetId = bestId;
         const closeness = 1 - Math.min(1, bestDist / Math.max(1, bestLimit));
-        const pull = 0.58 + 0.34 * closeness;
+        const pull = 0.34 + 0.42 * closeness;
         return {
           hitId: bestId,
           snappedX: (localX + (bestX - localX) * pull) / rw,
@@ -2754,8 +2739,7 @@ export function VintageCabinGaussianScene({
             const res = resolveGestureTargetWithMagnet(
               gf.pointerX * rect.width,
               gf.pointerY * rect.height,
-              rect,
-              gf.pinchLockPhase !== 'FREE'
+              rect
             );
             setHoveredTargetState(res.hitId);
             gestureHoverOwned = true;
@@ -2775,11 +2759,10 @@ export function VintageCabinGaussianScene({
               const pinchRes = resolveGestureTargetWithMagnet(
                 gf.pinchX * rect.width,
                 gf.pinchY * rect.height,
-                rect,
-                true
+                rect
               );
               let pinchHit = pinchRes.hitId;
-              if (!pinchHit && lastGestureHoverId && now - lastGestureHoverAt < 460) {
+              if (!pinchHit && lastGestureHoverId && now - lastGestureHoverAt < 280) {
                 pinchHit = lastGestureHoverId;
               }
               if (pinchHit) {

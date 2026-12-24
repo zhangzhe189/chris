@@ -349,7 +349,7 @@ export const CHRISTMAS_LETTER_CONTENT: ChristmasLetterConfig = {
   closing: '在雪夜与炉火旁，致以最真诚的祝福',
   signature: 'Your Christmas Cabin',
   postscript:
-    'P.S. 听说给壁炉添一把暖火、轻轻拍拍树下的小熊，再按一下书桌上的台灯，会有一封秘密信件悄悄飘落。',
+    'P.S. 听说给壁炉添一把暖火、点亮摇曳的圣诞树灯，再轻轻拍拍树下的小熊，会有一封秘密信件悄悄飘落。',
   waxSealMonogram: 'N',
 };
 

@@ -20,7 +20,8 @@ export type AtticLivingTargetId =
   | 'fairy-lights'
   | 'jewelry-box'
   | 'bench-book'
-  | 'window-view';
+  | 'window-view'
+  | 'floor-exit';
 
 export type AtticFairyLightMode = 'breathe' | 'wave' | 'dim';
 
@@ -162,6 +163,16 @@ export const ATTIC_LIVING_TARGETS: AtticLivingTargetDef[] = [
     auraColor: [0.92, 0.56, 0.62],
     isBackgroundSurface: true,
   },
+  {
+    id: 'floor-exit',
+    labelZh: '地板暗门',
+    labelEn: 'Downstairs',
+    hintZh: '向下走 · 返回一楼客厅',
+    desktopUvRect: [0.340, 0.862, 0.462, 0.958],
+    mobileUvRect: [0.320, 0.785, 0.680, 0.895],
+    auraColor: [0.98, 0.84, 0.54],
+    isBackgroundSurface: true,
+  },
 ];
 
 export function isAtticLivingTarget(id: string): id is AtticLivingTargetId {
@@ -243,6 +254,7 @@ export const ATTIC_LIVING_3D_PROFILES: Record<AtticViewportVariant, AtticLiving3
       'jewelry-box': { pos3: [1.378, -0.278, -2.751], size3: [0.25, 0.18, 0.38] },
       'bench-book': { pos3: [0.594, -0.530, -3.425], size3: [0.35, 0.16, 0.34] },
       'window-view': { pos3: [0.008, 0.560, -5.56], size3: [1.66, 1.48, 0.48] },
+      'floor-exit': { pos3: [-0.39, -0.90, -3.15], size3: [0.46, 0.22, 0.36] },
     },
     fairyExtraColliders: [
       { pos3: [-1.10, 0.98, -4.90], size3: [0.78, 0.26, 0.56] },
@@ -308,6 +320,7 @@ export const ATTIC_LIVING_3D_PROFILES: Record<AtticViewportVariant, AtticLiving3
       'jewelry-box': { pos3: [1.586, -0.827, -4.876], size3: [0.28, 0.24, 0.46] },
       'bench-book': { pos3: [0.692, -1.188, -5.594], size3: [0.42, 0.22, 0.46] },
       'window-view': { pos3: [0.003, 0.055, -8.96], size3: [2.05, 2.02, 0.56] },
+      'floor-exit': { pos3: [0.0, -1.72, -3.96], size3: [0.98, 0.56, 0.54] },
     },
     fairyExtraColliders: [
       { pos3: [0.0, 1.02, -8.95], size3: [1.75, 0.44, 0.56] },
@@ -572,7 +585,8 @@ export type AtticSoundKind =
   | 'window'
   | 'curtain-close'
   | 'curtain-open'
-  | 'door';
+  | 'door'
+  | 'floor-exit';
 
 export function playAtticAcousticCue(kind: AtticSoundKind, enabled = true, pitchMul = 1.0): void {
   if (!enabled) return;
@@ -703,6 +717,12 @@ export function playAtticAcousticCue(kind: AtticSoundKind, enabled = true, pitch
       playSoftNoise(0.0, 0.09, 440, 0.28, 0.9, 'lowpass');
       playTone(659.25, 0.05, 0.12, 0.48, 'sine');
       playTone(987.77, 0.12, 0.11, 0.56, 'sine');
+    } else if (kind === 'floor-exit') {
+      // Soft muffled wooden floor-hatch step + gentle descending warm bell back to 1F
+      playSoftNoise(0.0, 0.12, 340, 0.24, 0.9, 'lowpass');
+      playTone(220, 0.0, 0.16, 0.16, 'triangle', 110);
+      playTone(880.0, 0.06, 0.095, 0.44, 'sine');
+      playTone(659.25, 0.16, 0.10, 0.54, 'sine');
     }
   });
 }

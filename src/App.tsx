@@ -387,7 +387,9 @@ export function App() {
   const [handTrackingEnabled, setHandTrackingEnabled] = useState(false);
   const [cabinGestureEnabled, setCabinGestureEnabled] = useState(false);
   const cabinGestureFrameRef = useRef<CabinGestureFrame>(createEmptyCabinGestureFrame(false));
-  const [atticGestureEnabled, setAtticGestureEnabled] = useState(false);
+  const [atticGestureEnabled, setAtticGestureEnabled] = useState(
+    () => detectInitialAtticSpace() && detectAtticEngineMode(isLite) === 'gaussian'
+  );
   const atticGestureFrameRef = useRef<CabinGestureFrame>(createEmptyCabinGestureFrame(false));
   const [hudGesture, setHudGesture] = useState<GestureType>('IDLE');
   const [isHandPresent, setIsHandPresent] = useState(false);
@@ -677,6 +679,7 @@ export function App() {
   }, []);
 
   const handleEnterAttic = useCallback(() => {
+    const nextAtticEngine = detectAtticEngineMode(isLite);
     setCabinInteraction(null);
     setAtticFloorEnvelope('hidden');
     setAtticSecretLetterOpen(false);
@@ -684,7 +687,8 @@ export function App() {
     setAtticInteraction(null);
     setAtticView('overview');
     setAtticResetViewNonce((n) => n + 1);
-    setAtticEngine(detectAtticEngineMode(isLite));
+    setAtticEngine(nextAtticEngine);
+    setAtticGestureEnabled(nextAtticEngine === 'gaussian');
     setAtticLoadState(INITIAL_ATTIC_LOAD_STATE);
     setAtticLoadSessionKey((k) => k + 1);
     setCabinFloor('attic');
@@ -1103,7 +1107,6 @@ export function App() {
           onToggleHotspots={() => setShowAtticHotspots((prev) => !prev)}
           interaction={atticInteraction}
           onTriggerTarget={handleTriggerAtticTarget}
-          onReturnDownstairs={handleExitAttic}
           canUseGesture={atticEngine === 'gaussian'}
           gestureEnabled={atticGestureEnabled}
           onToggleGesture={() => setAtticGestureEnabled((prev) => !prev)}
@@ -1126,7 +1129,7 @@ export function App() {
       {isHiddenAttic && atticEngine === 'gaussian' && atticGestureEnabled && (
         <CabinGestureOverlay
           gestureFrameRef={atticGestureFrameRef}
-          interactionLocked={atticInteractionLocked}
+          interactionLocked={atticInteractionLocked || atticLoadState.status !== 'ready'}
           onDismissModal={() => setAtticInteraction(null)}
           onClose={() => setAtticGestureEnabled(false)}
         />
@@ -1271,6 +1274,7 @@ export function App() {
                 onTriggerCoreTarget={handleTriggerAtticTarget}
                 onTriggerHiddenLetter={() => setAtticInteraction({ kind: 'hidden-letter' })}
                 onCycleSoundtrack={handleCycleSoundtrack}
+                onReturnDownstairs={handleExitAttic}
                 onLoadProgress={setAtticLoadState}
                 onFallbackTo25D={() => setAtticEngine('2.5d')}
                 isLite={isLite}
@@ -1286,6 +1290,7 @@ export function App() {
                 onTriggerCoreTarget={handleTriggerAtticTarget}
                 onTriggerHiddenLetter={() => setAtticInteraction({ kind: 'hidden-letter' })}
                 onCycleSoundtrack={handleCycleSoundtrack}
+                onReturnDownstairs={handleExitAttic}
                 onLoadProgress={setAtticLoadState}
                 isLite={isLite}
               />

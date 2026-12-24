@@ -13,7 +13,7 @@ export interface AtticFloorEnvelopeProps {
 /**
  * Physical Wax-Sealed Envelope That Drops From the 1F Cabin Ceiling & Rests on the Floor Rug.
  *
- * Triggered after the 3-step winter cipher (`fireplace-hearth -> teddy-bear -> desk-lamp`):
+ * Triggered after the 3-step winter cipher (`fireplace-hearth -> tree-lights -> teddy-bear`):
  * 1. Flutters gently down from the ceiling along a natural S-curve with air-banking tilt and
  *    a synchronized floor contact shadow tightening underneath.
  * 2. Lands quietly in perspective on the woven hearth rug (safely above the bottom editorial HUD,

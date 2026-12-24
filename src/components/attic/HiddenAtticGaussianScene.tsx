@@ -21,6 +21,7 @@ import {
   createAtticLivingController,
   getAtticLivingTargetById,
   isAtticLivingTarget,
+  playAtticAcousticCue,
   type AtticLivingTargetId,
 } from './atticLivingFeedback';
 import {
@@ -438,6 +439,8 @@ export interface HiddenAtticGaussianSceneProps {
   onTriggerHiddenLetter?: () => void;
   /** Cycles the global background holiday soundtrack when user interacts with the attic music box */
   onCycleSoundtrack?: () => string;
+  /** Returns downstairs to the 1F Vintage Noel cabin via the bed-front Persian rug floor hatch */
+  onReturnDownstairs?: () => void;
   /** Reserved extension hook for future attic objects (bouquet, book, wreath, jewelry box, window) */
   onTriggerExtensionTarget?: (targetId: AtticExtensionTargetId) => void;
   onLoadProgress?: (state: CabinLoadState) => void;
@@ -446,7 +449,7 @@ export interface HiddenAtticGaussianSceneProps {
 }
 
 interface ProjectedPin {
-  id: AtticCoreTargetId;
+  id: AtticCoreTargetId | 'floor-exit';
   x: number;
   y: number;
   visible: boolean;
@@ -474,6 +477,7 @@ export function HiddenAtticGaussianScene({
   onTriggerCoreTarget,
   onTriggerHiddenLetter,
   onCycleSoundtrack,
+  onReturnDownstairs,
   onLoadProgress,
   onFallbackTo25D,
   isLite,
@@ -482,6 +486,7 @@ export function HiddenAtticGaussianScene({
   const [hoveredTarget, setHoveredTarget] = useState<
     AtticCoreTargetId | AtticLivingTargetId | null
   >(null);
+  const [floorExitGlowVisible, setFloorExitGlowVisible] = useState(false);
   const [curtainsClosedUi, setCurtainsClosedUi] = useState(false);
   const [livingToast, setLivingToast] = useState<string | null>(null);
   const [projectedPins, setProjectedPins] = useState<ProjectedPin[]>([]);
@@ -507,6 +512,8 @@ export function HiddenAtticGaussianScene({
   onTriggerHiddenLetterRef.current = onTriggerHiddenLetter;
   const onCycleSoundtrackRef = useRef(onCycleSoundtrack);
   onCycleSoundtrackRef.current = onCycleSoundtrack;
+  const onReturnDownstairsRef = useRef(onReturnDownstairs);
+  onReturnDownstairsRef.current = onReturnDownstairs;
   const onLoadProgressRef = useRef(onLoadProgress);
   onLoadProgressRef.current = onLoadProgress;
   const onFallbackRef = useRef(onFallbackTo25D);
@@ -1291,10 +1298,26 @@ export function HiddenAtticGaussianScene({
     const pointerNdc = new THREE.Vector2();
     const projVec = new THREE.Vector3();
     let hoveredCur: AtticCoreTargetId | AtticLivingTargetId | null = null;
+    const FLOOR_EXIT_DWELL_MS = 680;
+    let floorExitHoverStartMs = 0;
+    let floorExitGlowShown = false;
 
     const setHoveredState = (next: AtticCoreTargetId | AtticLivingTargetId | null) => {
       if (hoveredCur !== next) {
         hoveredCur = next;
+        if (next === 'floor-exit') {
+          floorExitHoverStartMs = performance.now();
+          if (floorExitGlowShown) {
+            floorExitGlowShown = false;
+            setFloorExitGlowVisible(false);
+          }
+        } else {
+          floorExitHoverStartMs = 0;
+          if (floorExitGlowShown) {
+            floorExitGlowShown = false;
+            setFloorExitGlowVisible(false);
+          }
+        }
         setHoveredTarget(next);
       }
     };
@@ -1451,6 +1474,9 @@ export function HiddenAtticGaussianScene({
               ? '酒红窗帘 · 轻轻合上，阁楼更显私密温暖'
               : '酒红窗帘 · 缓缓拉开，窗外冬夜飞雪静谧'
           );
+        } else if (hit === 'floor-exit') {
+          playAtticAcousticCue('floor-exit', sfxOn);
+          onReturnDownstairsRef.current?.();
         }
         return;
       }
@@ -1741,13 +1767,12 @@ export function HiddenAtticGaussianScene({
       bed: '窗前床榻',
       memories: '礼物与相框',
     };
-    const ATTIC_BG_SURFACE_IDS = new Set<string>(['window-view']);
+    const ATTIC_BG_SURFACE_IDS = new Set<string>(['window-view', 'floor-exit']);
 
     const resolveAtticGestureTargetWithMagnet = (
       localX: number,
       localY: number,
-      rect: DOMRect,
-      holdCurrentLock = false
+      rect: DOMRect
     ): {
       hitId: AtticCoreTargetId | AtticLivingTargetId | null;
       snappedX: number;
@@ -1756,6 +1781,8 @@ export function HiddenAtticGaussianScene({
     } => {
       const rw = Math.max(1, rect.width);
       const rh = Math.max(1, rect.height);
+      const directHit = pickTargetAt(rect.left + localX, rect.top + localY, false);
+      const directIsForeground = Boolean(directHit && !ATTIC_BG_SURFACE_IDS.has(directHit));
 
       const projectAnchor = (id: AtticCoreTargetId | AtticLivingTargetId) => {
         const p = activePosMap.get(id);
@@ -1768,24 +1795,8 @@ export function HiddenAtticGaussianScene({
         };
       };
 
-      // Hard-lock the already-magnetized target while thumb & index close together so clicks never slip off!
-      if (holdCurrentLock && magnetTargetId) {
-        const lockedPos = projectAnchor(magnetTargetId);
-        if (lockedPos) {
-          return {
-            hitId: magnetTargetId,
-            snappedX: (localX + (lockedPos.x - localX) * 0.84) / rw,
-            snappedY: (localY + (lockedPos.y - localY) * 0.84) / rh,
-            isMagnetSnapped: true,
-          };
-        }
-      }
-
-      const directHit = pickTargetAt(rect.left + localX, rect.top + localY, false);
-      const directIsForeground = Boolean(directHit && !ATTIC_BG_SURFACE_IDS.has(directHit));
-
-      const enterR = isMobileProfile ? 68 : Math.round(Math.max(92, Math.min(124, rw * 0.058)));
-      const exitR = isMobileProfile ? 94 : Math.round(enterR * 1.38);
+      const enterR = isMobileProfile ? 44 : 54;
+      const exitR = isMobileProfile ? 56 : 68;
 
       if (directIsForeground && directHit) {
         magnetTargetId = directHit;
@@ -1793,8 +1804,8 @@ export function HiddenAtticGaussianScene({
         if (pos) {
           return {
             hitId: directHit,
-            snappedX: (localX + (pos.x - localX) * 0.62) / rw,
-            snappedY: (localY + (pos.y - localY) * 0.62) / rh,
+            snappedX: (localX + (pos.x - localX) * 0.28) / rw,
+            snappedY: (localY + (pos.y - localY) * 0.28) / rh,
             isMagnetSnapped: true,
           };
         }
@@ -1845,7 +1856,7 @@ export function HiddenAtticGaussianScene({
       if (bestId) {
         magnetTargetId = bestId;
         const closeness = 1 - Math.min(1, bestDist / Math.max(1, bestLimit));
-        const pull = 0.58 + 0.34 * closeness;
+        const pull = 0.34 + 0.42 * closeness;
         return {
           hitId: bestId,
           snappedX: (localX + (bestX - localX) * pull) / rw,
@@ -2126,8 +2137,7 @@ export function HiddenAtticGaussianScene({
             const res = resolveAtticGestureTargetWithMagnet(
               gf.pointerX * rect.width,
               gf.pointerY * rect.height,
-              rect,
-              gf.pinchLockPhase !== 'FREE'
+              rect
             );
             setHoveredState(res.hitId);
             gestureHoverOwned = true;
@@ -2146,11 +2156,10 @@ export function HiddenAtticGaussianScene({
               const pinchRes = resolveAtticGestureTargetWithMagnet(
                 gf.pinchX * rect.width,
                 gf.pinchY * rect.height,
-                rect,
-                true
+                rect
               );
               let pinchHit = pinchRes.hitId;
-              if (!pinchHit && lastGestureHoverId && now - lastGestureHoverAt < 460) {
+              if (!pinchHit && lastGestureHoverId && now - lastGestureHoverAt < 280) {
                 pinchHit = lastGestureHoverId;
               }
               if (pinchHit) {
@@ -2334,13 +2343,38 @@ export function HiddenAtticGaussianScene({
         );
       }
 
+      // Delayed warm micro-glow on the bed-front Persian rug floor exit (emerges ONLY after dwelling >= 680ms!)
+      if (!interactionLockedRef.current && hoveredCur === 'floor-exit') {
+        markActive(250);
+        if (
+          !floorExitGlowShown &&
+          floorExitHoverStartMs > 0 &&
+          now - floorExitHoverStartMs >= FLOOR_EXIT_DWELL_MS
+        ) {
+          floorExitGlowShown = true;
+          setFloorExitGlowVisible(true);
+        }
+      } else if (floorExitGlowShown) {
+        floorExitGlowShown = false;
+        setFloorExitGlowVisible(false);
+      }
+
       // Subtle warm/cool hover aura updates (aggressively culled via visible=false when idle!)
       let anyAuraSettling = false;
       hoverAuraMap.forEach((aura, id) => {
+        const isFloorExit = id === 'floor-exit';
         const active =
           !interactionLockedRef.current &&
-          (hoveredCur === id || activeTargetRef.current === id);
-        const goal = active ? (id === 'window-view' ? 0.14 : 0.32) : 0.0;
+          (isFloorExit
+            ? floorExitGlowShown
+            : hoveredCur === id || activeTargetRef.current === id);
+        const goal = active
+          ? isFloorExit
+            ? 0.24 + (prefersReducedMotion ? 0 : Math.sin(elapsed * 2.4) * 0.04)
+            : id === 'window-view'
+              ? 0.14
+              : 0.32
+          : 0.0;
         if (goal === 0 && aura.curOpacity <= 0.008) {
           if (aura.mesh.visible) {
             aura.curOpacity = 0;
@@ -2349,7 +2383,7 @@ export function HiddenAtticGaussianScene({
           }
           return;
         }
-        aura.curOpacity += (goal - aura.curOpacity) * (1 - Math.exp(-dt * 9.0));
+        aura.curOpacity += (goal - aura.curOpacity) * (1 - Math.exp(-dt * (isFloorExit ? 4.5 : 9.0)));
         if (Math.abs(goal - aura.curOpacity) > 0.01) {
           anyAuraSettling = true;
         }
@@ -2412,6 +2446,25 @@ export function HiddenAtticGaussianScene({
             visible,
           });
         }
+        const floorPos = activePosMap.get('floor-exit');
+        if (floorPos) {
+          projVec.set(floorPos[0], floorPos[1], floorPos[2]).project(camera);
+          const rawX = (projVec.x * 0.5 + 0.5) * rect.width;
+          const rawY = (-projVec.y * 0.5 + 0.5) * rect.height;
+          const visible =
+            projVec.z >= -1 &&
+            projVec.z <= 1 &&
+            rawX >= -26 &&
+            rawX <= rect.width + 26 &&
+            rawY >= padY &&
+            rawY <= rect.height - 28;
+          nextPins.push({
+            id: 'floor-exit',
+            x: Math.max(padX, Math.min(rect.width - padX, rawX)),
+            y: Math.max(padY, Math.min(rect.height - 44, rawY)),
+            visible,
+          });
+        }
         setProjectedPins(nextPins);
       }
     };
@@ -2459,17 +2512,20 @@ export function HiddenAtticGaussianScene({
     };
   }, [isLite]);
 
-  const hoveredDef = hoveredTarget
-    ? hoveredTarget === 'window-view'
+  const effectiveHoveredTarget =
+    hoveredTarget === 'floor-exit' && !floorExitGlowVisible ? null : hoveredTarget;
+
+  const hoveredDef = effectiveHoveredTarget
+    ? effectiveHoveredTarget === 'window-view'
       ? {
           ...getAtticLivingTargetById('window-view'),
           hintZh: curtainsClosedUi
             ? '拉开酒红窗帘，重赏冬夜雪林'
             : '轻拉酒红窗帘，收起冬夜雪景',
         }
-      : isAtticLivingTarget(hoveredTarget)
-        ? getAtticLivingTargetById(hoveredTarget)
-        : getAtticAnchorById(hoveredTarget)
+      : isAtticLivingTarget(effectiveHoveredTarget)
+        ? getAtticLivingTargetById(effectiveHoveredTarget)
+        : getAtticAnchorById(effectiveHoveredTarget)
     : null;
 
   return (
@@ -2478,10 +2534,11 @@ export function HiddenAtticGaussianScene({
       data-attic-scene="gaussian"
       data-attic-variant={detectAtticVariant()}
       data-attic-ready={isReady}
+      data-attic-floor-exit-glow={floorExitGlowVisible ? 'true' : 'false'}
       className="relative w-full h-full overflow-hidden select-none"
       style={{
         backgroundColor: '#120a07',
-        cursor: hoveredTarget && !interactionLocked ? 'pointer' : 'grab',
+        cursor: effectiveHoveredTarget && !interactionLocked ? 'pointer' : 'grab',
       }}
     >
       {/* Optional Discreet 3D-Projected Hotspot Pins (ONLY rendered when user toggles Hints on!) */}
@@ -2489,12 +2546,22 @@ export function HiddenAtticGaussianScene({
         <div className="pointer-events-none absolute inset-0 z-10 overflow-hidden">
           {projectedPins.map((pin) => {
             if (!pin.visible) return null;
-            const def = getAtticAnchorById(pin.id);
+            const isFloorExitPin = pin.id === 'floor-exit';
+            const def = isFloorExitPin
+              ? getAtticLivingTargetById('floor-exit')
+              : getAtticAnchorById(pin.id as AtticCoreTargetId);
             return (
               <button
                 key={pin.id}
                 type="button"
-                onClick={() => onTriggerCoreTarget(pin.id)}
+                onClick={() => {
+                  if (isFloorExitPin) {
+                    playAtticAcousticCue('floor-exit', soundEnabled);
+                    onReturnDownstairs?.();
+                  } else {
+                    onTriggerCoreTarget(pin.id as AtticCoreTargetId);
+                  }
+                }}
                 data-attic-pin={pin.id}
                 className="pointer-events-auto absolute -translate-x-1/2 -translate-y-1/2 group flex items-center gap-1.5 min-w-[44px] min-h-[44px] justify-center cursor-pointer"
                 style={{ left: `${pin.x}px`, top: `${pin.y}px` }}
@@ -2503,7 +2570,7 @@ export function HiddenAtticGaussianScene({
                 <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full border backdrop-blur-md shadow-[0_6px_18px_rgba(0,0,0,0.55)] transition-transform duration-200 group-hover:scale-105 bg-[#1b100b]/78 border-[#d8b77b]/48 text-[#f4ebdc]">
                   <span className="w-1.5 h-1.5 rounded-full bg-[#e6c585] shadow-[0_0_8px_rgba(230,197,133,0.9)]" />
                   <span className="text-[10.5px] tracking-[0.1em] whitespace-nowrap">
-                    {def.labelZh}
+                    {isFloorExitPin ? '返回一楼' : def.labelZh}
                   </span>
                 </span>
               </button>

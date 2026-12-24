@@ -30,6 +30,7 @@ interface HiddenAttic25DSceneProps {
   onTriggerCoreTarget: (targetId: AtticCoreTargetId) => void;
   onTriggerHiddenLetter?: () => void;
   onCycleSoundtrack?: () => string;
+  onReturnDownstairs?: () => void;
   onLoadProgress?: (state: CabinLoadState) => void;
   isLite: boolean;
 }
@@ -54,6 +55,7 @@ export function HiddenAttic25DScene({
   onTriggerCoreTarget,
   onTriggerHiddenLetter,
   onCycleSoundtrack,
+  onReturnDownstairs,
   onLoadProgress,
   isLite,
 }: HiddenAttic25DSceneProps) {
@@ -63,6 +65,7 @@ export function HiddenAttic25DScene({
   }));
   const [panX, setPanX] = useState(() => PRESET_PAN_X[viewPreset]);
   const [hoveredId, setHoveredId] = useState<AtticCoreTargetId | AtticLivingTargetId | null>(null);
+  const [floorExitGlowVisible, setFloorExitGlowVisible] = useState(false);
   const [deskLampOn, setDeskLampOn] = useState(true);
   const [sillLanternOn, setSillLanternOn] = useState(true);
   const [sillCandleOn, setSillCandleOn] = useState(true);
@@ -84,6 +87,15 @@ export function HiddenAttic25DScene({
       if (toastTimerRef.current !== null) window.clearTimeout(toastTimerRef.current);
     };
   }, []);
+
+  useEffect(() => {
+    if (hoveredId !== 'floor-exit' || interactionLocked) {
+      setFloorExitGlowVisible(false);
+      return;
+    }
+    const timer = window.setTimeout(() => setFloorExitGlowVisible(true), 680);
+    return () => window.clearTimeout(timer);
+  }, [hoveredId, interactionLocked]);
 
   const showToast = (msg: string) => {
     if (!msg) return;
@@ -187,6 +199,9 @@ export function HiddenAttic25DScene({
         );
         return next;
       });
+    } else if (id === 'floor-exit') {
+      playAtticAcousticCue('floor-exit', soundEnabled);
+      onReturnDownstairs?.();
     }
   };
 
@@ -348,17 +363,19 @@ export function HiddenAttic25DScene({
   }, [ready, isLite, variant, activeTarget, interactionLocked, curtainsClosed, onTriggerCoreTarget]);
 
   const dragRef = useRef({ active: false, startX: 0, startPan: 0, dragged: false });
-  const hoveredDef = hoveredId
-    ? hoveredId === 'window-view'
+  const effectiveHoveredId =
+    hoveredId === 'floor-exit' && !floorExitGlowVisible ? null : hoveredId;
+  const hoveredDef = effectiveHoveredId
+    ? effectiveHoveredId === 'window-view'
       ? {
           ...getAtticLivingTargetById('window-view'),
           hintZh: curtainsClosed
             ? '拉开酒红窗帘，重赏冬夜雪林'
             : '轻拉酒红窗帘，收起冬夜雪景',
         }
-      : isAtticLivingTarget(hoveredId)
-        ? getAtticLivingTargetById(hoveredId)
-        : getAtticAnchorById(hoveredId)
+      : isAtticLivingTarget(effectiveHoveredId)
+        ? getAtticLivingTargetById(effectiveHoveredId)
+        : getAtticAnchorById(effectiveHoveredId)
     : null;
   const [wx0, wy0, wx1, wy1] = assets.windowRect;
   const [cx0, cy0, cx1, cy1] = assets.curtainRect;
@@ -547,7 +564,8 @@ export function HiddenAttic25DScene({
             const rect = variant === 'mobile' ? living.mobileUvRect : living.desktopUvRect;
             if (!rect) return null;
             const [u0, v0, u1, v1] = rect;
-            const isHovered = hoveredId === living.id;
+            const isFloorExit = living.id === 'floor-exit';
+            const isHovered = isFloorExit ? floorExitGlowVisible : hoveredId === living.id;
             return (
               <button
                 key={living.id}
@@ -560,7 +578,9 @@ export function HiddenAttic25DScene({
                   e.stopPropagation();
                   handleLivingClick(living.id);
                 }}
-                className="absolute min-w-[36px] min-h-[36px] cursor-pointer focus:outline-none"
+                className={`absolute min-w-[36px] min-h-[36px] focus:outline-none ${
+                  isFloorExit && !floorExitGlowVisible ? 'cursor-grab' : 'cursor-pointer'
+                }`}
                 style={{
                   left: `${u0 * 100}%`,
                   top: `${v0 * 100}%`,
@@ -571,14 +591,26 @@ export function HiddenAttic25DScene({
                 aria-label={`${living.labelZh}：${living.hintZh}`}
               >
                 <span
-                  className="pointer-events-none absolute inset-0 rounded-full transition-opacity duration-300"
+                  className="pointer-events-none absolute inset-0 rounded-full transition-opacity duration-500"
                   style={{
-                    opacity: isHovered ? (living.isBackgroundSurface ? 0.18 : 0.36) : 0,
+                    opacity: isHovered
+                      ? isFloorExit
+                        ? 0.28
+                        : living.isBackgroundSurface
+                          ? 0.18
+                          : 0.36
+                      : 0,
                     background:
                       'radial-gradient(ellipse at center, rgba(255, 214, 134, 0.65) 0%, transparent 72%)',
                     filter: 'blur(8px)',
                   }}
                 />
+                {isFloorExit && showHotspots && (
+                  <span className="pointer-events-none absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full border backdrop-blur-md shadow-[0_6px_18px_rgba(0,0,0,0.55)] bg-[#1b100b]/80 border-[#d8b77b]/50 text-[#f4ebdc] whitespace-nowrap">
+                    <span className="w-1.5 h-1.5 rounded-full bg-[#e6c585]" />
+                    <span className="text-[10.5px] tracking-[0.1em]">返回一楼</span>
+                  </span>
+                )}
               </button>
             );
           })}

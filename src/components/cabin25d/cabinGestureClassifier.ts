@@ -313,14 +313,14 @@ export class CabinGestureClassifier {
     const isFistRaw = extendedFourCount === 0 && curledCount >= 4 && indexFoldedTight;
 
     // 2. Two-stage Pinch Lock + Pinch Click hysteresis (normalized thumb-index distance / palmScale):
-    //    - Stage A (LOCK):  enter < 0.68, exit > 0.78 -> captures & hard-freezes cursor early BEFORE index flexion drifts it!
-    //    - Stage B (CLICK): enter < 0.46, exit > 0.58 -> gentle relaxed pinch registers reliably on first try; release stays LOCKED
-    //      until fingers open past 0.78 so release recoil never springs the cursor away.
-    const PINCH_LOCK_ENTER = 0.68;
-    const PINCH_LOCK_EXIT = 0.78;
-    const PINCH_CLICK_ENTER = 0.46;
-    const PINCH_CLICK_EXIT = 0.58;
-    const PINCH_COOLDOWN_MS = 280;
+    //    - Stage A (LOCK):  enter < 0.64, exit > 0.74 -> captures & hard-freezes cursor BEFORE index flexion drifts it!
+    //    - Stage B (CLICK): enter < 0.42, exit > 0.56 -> fires single-shot click at locked coords; release stays LOCKED
+    //      until fingers open past 0.74 so release recoil never springs the cursor away.
+    const PINCH_LOCK_ENTER = 0.64;
+    const PINCH_LOCK_EXIT = 0.74;
+    const PINCH_CLICK_ENTER = 0.42;
+    const PINCH_CLICK_EXIT = 0.56;
+    const PINCH_COOLDOWN_MS = 300;
 
     let pinchFired = false;
     if (isFistRaw) {
@@ -475,13 +475,8 @@ export class CabinGestureClassifier {
           // Velocity-adaptive pointer acceleration curve (precision aim <-> effortless full-screen sweep)
           const vel = effR / dtSec;
           const accelT = smoothstep(0.08, 0.72, vel);
-          // Sticky-magnet friction: when locked onto an interactive 3D object, slow tremor is damped (~0.58x)
-          // while deliberate sweeps (vel > 0.28) break free smoothly at full speed!
-          const magnetFriction = outFrame.isMagnetSnapped
-            ? 0.56 + 0.44 * smoothstep(0.14, 0.42, vel)
-            : 1.0;
-          const gainX = (1.65 + accelT * 2.15) * magnetFriction;
-          const gainY = (1.50 + accelT * 1.85) * magnetFriction;
+          const gainX = 1.65 + accelT * 2.15;
+          const gainY = 1.50 + accelT * 1.85;
 
           const stepX = clampRange(ux * effR * gainX, -0.13, 0.13);
           const stepY = clampRange(uy * effR * gainY, -0.13, 0.13);

@@ -388,8 +388,7 @@ export function CabinGestureOverlay({
 
     const findLandedFloorEnvelope = (
       clientX: number,
-      clientY: number,
-      holdLock: boolean
+      clientY: number
     ): { el: HTMLElement; cx: number; cy: number } | null => {
       const layer = document.querySelector('[data-attic-floor-envelope-layer="true"]');
       if (!layer || layer.getAttribute('data-attic-envelope-landed') !== 'true') return null;
@@ -402,7 +401,7 @@ export function CabinGestureOverlay({
       const dx = Math.max(r.left - clientX, 0, clientX - r.right);
       const dy = Math.max(r.top - clientY, 0, clientY - r.bottom);
       const edgeDist = Math.hypot(dx, dy);
-      const captureR = holdLock ? 180 : mobile ? 98 : 136;
+      const captureR = mobile ? 46 : 58;
       if (edgeDist <= captureR) {
         return { el, cx, cy };
       }
@@ -425,10 +424,10 @@ export function CabinGestureOverlay({
       ) {
         return directBtn;
       }
-      // Generous 36px magnetic proximity assist for buttons inside modal cards (never steals outer backdrop close!)
+      // Gentle 14px proximity assist for buttons inside modal cards (never steals outer backdrop close!)
       const candidates = dialog.querySelectorAll('button, a, label, [role="button"]');
       let best: HTMLElement | null = null;
-      let bestDist = 36;
+      let bestDist = 14;
       for (let i = 0; i < candidates.length; i++) {
         const el = candidates[i] as HTMLElement;
         if (el.hasAttribute('disabled')) continue;
@@ -472,9 +471,8 @@ export function CabinGestureOverlay({
       let drawPxX = (useSceneMagnet ? gf.snappedX : px) * vw;
       let drawPxY = (useSceneMagnet ? gf.snappedY : py) * vh;
       if (modalSnapPx) {
-        const pullWeight = interactionLockedRef.current ? 0.74 : 0.80;
-        drawPxX = px * vw + (modalSnapPx.x - px * vw) * pullWeight;
-        drawPxY = py * vh + (modalSnapPx.y - py * vh) * pullWeight;
+        drawPxX = px * vw + (modalSnapPx.x - px * vw) * 0.42;
+        drawPxY = py * vh + (modalSnapPx.y - py * vh) * 0.42;
       }
 
       wrap.style.transform = `translate3d(${drawPxX.toFixed(1)}px, ${drawPxY.toFixed(1)}px, 0)`;
@@ -488,25 +486,20 @@ export function CabinGestureOverlay({
       const isLockedIntent = lockPhase === 'LOCKED';
       const isPinchedActive = lockPhase === 'PINCHED' || kind === 'PINCH';
 
-      const isMagnet = useSceneMagnet || Boolean(modalSnapPx);
       if (cursorCoreRef.current) {
         const scale = isPinchedActive
           ? 0.78
           : isLockedIntent
-            ? 1.18
-            : isMagnet
-              ? 1.38
-              : hovering
-                ? 1.24
-                : 1.0;
+            ? 1.14
+            : hovering
+              ? 1.24
+              : 1.0;
         cursorCoreRef.current.style.transform = `translate(-50%, -50%) scale(${scale})`;
         cursorCoreRef.current.style.backgroundColor = isPinchedActive
           ? '#FFF4D2'
-          : isMagnet
-            ? '#FFEAB8'
-            : isLockedIntent
-              ? '#FFFDF6'
-              : '#FFF9EE';
+          : isLockedIntent
+            ? '#FFFDF6'
+            : '#FFF9EE';
       }
       if (cursorLockRingRef.current) {
         const ring = cursorLockRingRef.current;
@@ -516,16 +509,10 @@ export function CabinGestureOverlay({
           ring.style.borderColor = 'rgba(255, 242, 204, 0.98)';
           ring.style.boxShadow = '0 0 14px rgba(255, 236, 180, 0.78)';
         } else if (isLockedIntent) {
-          ring.style.opacity = '0.96';
+          ring.style.opacity = '0.94';
           ring.style.transform = 'translate(-50%, -50%) scale(1.0)';
-          ring.style.borderColor = 'rgba(232, 201, 136, 0.94)';
-          ring.style.boxShadow = '0 0 12px rgba(229, 195, 128, 0.55)';
-        } else if (isMagnet) {
-          // Subtle warm-gold magnetic acquisition halo so the user instantly sees lock-on!
-          ring.style.opacity = '0.68';
-          ring.style.transform = 'translate(-50%, -50%) scale(1.16)';
-          ring.style.borderColor = 'rgba(232, 201, 136, 0.72)';
-          ring.style.boxShadow = '0 0 12px rgba(229, 195, 128, 0.38)';
+          ring.style.borderColor = 'rgba(232, 201, 136, 0.90)';
+          ring.style.boxShadow = '0 0 10px rgba(229, 195, 128, 0.45)';
         } else {
           ring.style.opacity = '0';
           ring.style.transform = 'translate(-50%, -50%) scale(1.38)';
@@ -648,14 +635,13 @@ export function CabinGestureOverlay({
             fistProgressBarRef.current.style.width = '0%';
           }
         }
-        // Allow hand-gesture POINT + strong magnetic PINCH directly onto the fallen 1F floor envelope!
+        // Allow hand-gesture POINT + gentle PINCH directly onto the fallen 1F floor envelope!
         const vw = window.innerWidth || 1280;
         const vh = window.innerHeight || 720;
         if (out.isPresent && (out.gesture === 'POINT' || out.gesture === 'PINCH')) {
           const hitEnv = findLandedFloorEnvelope(
             (out.pinchFired ? out.pinchX : out.pointerX) * vw,
-            (out.pinchFired ? out.pinchY : out.pointerY) * vh,
-            out.pinchLockPhase !== 'FREE' || Boolean(modalHoveredElRef.current?.hasAttribute('data-attic-fallen-envelope'))
+            (out.pinchFired ? out.pinchY : out.pointerY) * vh
           );
           if (hitEnv) {
             setModalHoverEl(hitEnv.el);

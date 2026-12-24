@@ -381,7 +381,7 @@ export function AtticTransitionCurtain({
       data-attic-loader-progress={pct}
       data-attic-tear-progress="0"
       data-attic-open-progress="0"
-      className={`fixed inset-0 z-50 overflow-hidden select-none ${
+      className={`fixed inset-0 z-[70] overflow-hidden select-none ${
         isOpening ? 'pointer-events-none' : 'pointer-events-auto'
       }`}
       style={{

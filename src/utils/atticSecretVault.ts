@@ -9,10 +9,10 @@ import {
 /**
  * Secret Attic Ritual & Passcode Configuration
  *
- * 1. Perform the 3-step 1F Cozy Winter Ritual (no intrusive popups):
+ * 1. Perform the 3-step 1F Cozy Winter Ritual (compact fireplace -> tree -> teddy cluster):
  *      Step 1: Warm the Fireplace Hearth (`fireplace-hearth`)
- *      Step 2: Pat the Christmas Teddy Bear (`teddy-bear`)
- *      Step 3: Tap the Brass Desk Lamp (`desk-lamp`)
+ *      Step 2: Shimmer the Christmas Tree Lights (`tree-lights`)
+ *      Step 3: Pat the Christmas Teddy Bear (`teddy-bear`)
  * 2. A wax-sealed secret invitation letter drifts down from above.
  * 3. Enter the 3-digit secret code (`5 · 1 · 4`) either by tapping the brass
  *    keypad OR holding up fingers 5 -> 1 -> 4 to the camera (local MediaPipe Hands).
@@ -21,8 +21,8 @@ import {
  */
 export const ATTIC_RITUAL_SEQUENCE: readonly CabinLivingTargetId[] = [
   'fireplace-hearth',
+  'tree-lights',
   'teddy-bear',
-  'desk-lamp',
 ] as const;
 
 export const ATTIC_SECRET_PASSCODE = '514';

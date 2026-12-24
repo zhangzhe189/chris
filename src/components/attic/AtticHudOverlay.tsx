@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { ArrowDownLeft, Compass, Hand, Mail, Volume2 } from 'lucide-react';
+import { Compass, Hand, Mail, Volume2 } from 'lucide-react';
 import type { AtticCoreTargetId, AtticInteractionState, AtticViewPreset } from './atticInteractiveData';
 
 interface AtticHudOverlayProps {
@@ -9,7 +9,6 @@ interface AtticHudOverlayProps {
   onToggleHotspots: () => void;
   interaction: AtticInteractionState;
   onTriggerTarget: (id: AtticCoreTargetId) => void;
-  onReturnDownstairs: () => void;
   canUseGesture?: boolean;
   gestureEnabled?: boolean;
   onToggleGesture?: () => void;
@@ -35,7 +34,6 @@ export function AtticHudOverlay({
   onToggleHotspots,
   interaction,
   onTriggerTarget,
-  onReturnDownstairs,
   canUseGesture = false,
   gestureEnabled = false,
   onToggleGesture,
@@ -82,26 +80,12 @@ export function AtticHudOverlay({
           </p>
         </div>
 
-        {/* Top-Right Controls: Return Downstairs + Sound */}
+        {/* Top-Right Controls: Sound + Gesture (Return downstairs is diegetic via bed-front rug hatch!) */}
         <nav
           aria-label="阁楼顶部导航"
           className="pointer-events-auto shrink-0 flex flex-col sm:flex-row items-end sm:items-center gap-2 sm:gap-5 pt-0.5"
           style={{ textShadow: '0 1px 10px rgba(8, 4, 2, 0.85)' }}
         >
-          <button
-            type="button"
-            onClick={onReturnDownstairs}
-            data-attic-return="true"
-            className="inline-flex items-center gap-1.5 shrink-0 whitespace-nowrap min-h-[36px] sm:min-h-[32px] px-3 py-1.5 rounded-[2px] border backdrop-blur-md text-[11px] tracking-[0.12em] sm:tracking-[0.14em] text-[#F4EBDC] hover:bg-white/[0.08] transition-colors cursor-pointer"
-            style={{
-              background: 'rgba(24, 14, 9, 0.66)',
-              borderColor: 'rgba(216, 183, 123, 0.36)',
-            }}
-          >
-            <ArrowDownLeft size={13} strokeWidth={1.6} style={{ color: '#D8B77B' }} />
-            <span>返回一楼</span>
-          </button>
-
           <button
             type="button"
             onClick={() => {

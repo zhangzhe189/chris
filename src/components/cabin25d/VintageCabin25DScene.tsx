@@ -562,6 +562,14 @@ export function VintageCabin25DScene({
                     : [0.218, 0.515, 0.110, 0.228],
               },
               {
+                id: 'tree-lights' as CabinLivingTargetId,
+                label: '圣诞树彩灯',
+                rect:
+                  layoutVariant === 'mobile'
+                    ? [0.340, 0.340, 0.310, 0.205]
+                    : [0.435, 0.255, 0.185, 0.385],
+              },
+              {
                 id: 'teddy-bear' as CabinLivingTargetId,
                 label: '圣诞泰迪熊',
                 rect:
@@ -590,6 +598,8 @@ export function VintageCabin25DScene({
                     playCozyAcousticCue('lamp', nextOn ? 1.08 : 0.88);
                   } else if (liv.id === 'fireplace-hearth') {
                     playCozyAcousticCue('fireplace');
+                  } else if (liv.id === 'tree-lights') {
+                    playCozyAcousticCue('tree');
                   } else if (liv.id === 'teddy-bear') {
                     playCozyAcousticCue('teddy');
                   }
