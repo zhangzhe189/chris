@@ -19,6 +19,7 @@ export type CozyInteractionSfxKind =
   | 'letter-unseal'
   | 'letter-unfold'
   | 'paper-tear'
+  | 'attic-hatch'
   | 'stocking-card'
   | 'photo-open'
   | 'photo-flip'
@@ -275,6 +276,17 @@ export function playCozyInteractionSfx(
       playFilteredNoise(0.24, 0.34, 920 * pitchMul, 0.85, 0.30, 'bandpass', 1480 * pitchMul);
       [1046.5, 1318.51, 1567.98].forEach((hz, i) => {
         playTone(hz * pitchMul, 0.28 + i * 0.075, 0.095, 0.58, 'sine');
+      });
+    } else if (kind === 'attic-hatch') {
+      // 1) Crisp antique brass spring-latch unbolting click-clack
+      playTone(960 * pitchMul, 0.0, 0.16, 0.048, 'triangle', 460 * pitchMul);
+      playTone(1520 * pitchMul, 0.042, 0.11, 0.065, 'sine', 1120 * pitchMul);
+      // 2) Warm aged-walnut ceiling hatch swing + cozy attic air rush
+      playFilteredNoise(0.08, 0.42, 340 * pitchMul, 0.9, 0.36, 'bandpass', 210 * pitchMul);
+      playTone(148 * pitchMul, 0.11, 0.14, 0.28, 'sine', 96 * pitchMul);
+      // 3) Tender golden attic reveal chime as warm upstairs fairy lights spill out
+      [880.0, 1108.73, 1318.51, 1760.0].forEach((hz, i) => {
+        playTone(hz * pitchMul, 0.24 + i * 0.085, 0.105 - i * 0.01, 0.72, 'sine');
       });
     } else if (kind === 'stocking-card') {
       // Soft knit wool brush + vintage cotton card slip + crisp brass bell shimmer

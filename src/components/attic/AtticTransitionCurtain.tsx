@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { RotateCcw } from 'lucide-react';
 import {
   detectAtticVariant,
@@ -11,7 +11,7 @@ import { playCozyInteractionSfx } from '../../utils/cozyInteractionAudio';
 export const INITIAL_ATTIC_LOAD_STATE: CabinLoadState = {
   status: 'loading',
   progress: 0,
-  stageLabel: '正在沿着撕条拆开圣诞礼物',
+  stageLabel: '正在拉动阁楼暗门拉绳',
 };
 
 interface AtticTransitionCurtainProps {
@@ -20,38 +20,13 @@ interface AtticTransitionCurtainProps {
   onRevealComplete?: () => void;
 }
 
-type CurtainPhase = 'loading' | 'tearing-finish' | 'opening' | 'done' | 'error';
+type HatchPhase = 'loading' | 'unlatching' | 'opening' | 'done' | 'error';
 
 /**
- * Deterministic organic deckle-edge torn-paper ridge across [0..1000].
- * Multi-frequency non-uniform fiber teeth avoid robotic sawtooth triangles and
- * yield authentic interlocking upper/lower torn paper lips with raw cream pulp rim!
+ * Rich Hand-Crafted Walnut Timber Ceiling Planks Surface (matches Vintage Noel 1F &
+ * Hidden Attic 2F walnut woodwork seamlessly, with plank bevels, subtle wood grain & brass nails).
  */
-function buildDecklePoints(samples = 84): Array<{ x: number; y: number }> {
-  const pts: Array<{ x: number; y: number }> = [];
-  for (let i = 0; i <= samples; i++) {
-    const x = (i / samples) * 1000;
-    const wave =
-      Math.sin(i * 0.42) * 2.5 +
-      Math.sin(i * 1.17 + 0.9) * 1.9 +
-      Math.cos(i * 2.63 + 0.4) * 1.3 +
-      Math.sin(i * 5.31 + 1.7) * 0.8;
-    pts.push({ x, y: 12 + wave }); // tight organic fiber ridge inside 28px SVG band
-  }
-  return pts;
-}
-
-/**
- * Festive Vintage Christmas Wrapping Paper Surface (`320×320` staggered heirloom tile).
- * Rich crimson-burgundy tartan paper adorned with 10+ illustrated holiday motifs:
- * snow-dusted pine trees, prancing gold reindeer, striped candy canes, jingle bells,
- * cozy stockings, wrapped mini parcels, gingerbread cookies, holly berries, ornate
- * baubles, snowflakes & gold stars.
- *
- * Rendered inside a full-`100vh` sheet inside both upper (`top: 0`) and lower (`bottom: 0`)
- * halves so every plaid stripe and Christmas illustration aligns seamlessly across the tear!
- */
-function FestiveChristmasWrappingPattern({ patternId }: { patternId: string }) {
+function WalnutCeilingPlanks({ patternId }: { patternId: string }) {
   return (
     <svg
       aria-hidden="true"
@@ -60,349 +35,59 @@ function FestiveChristmasWrappingPattern({ patternId }: { patternId: string }) {
       <defs>
         <pattern
           id={patternId}
-          width="320"
-          height="320"
+          width="240"
+          height="288"
           patternUnits="userSpaceOnUse"
         >
-          {/* Heritage Scottish Christmas tartan weave (subtle emerald bands + champagne hairline) */}
-          <path
-            d="M0 80 H320 M0 240 H320 M80 0 V320 M240 0 V320"
-            stroke="rgba(22, 62, 42, 0.24)"
-            strokeWidth="8"
-          />
-          <path
-            d="M0 80 H320 M0 240 H320 M80 0 V320 M240 0 V320"
-            stroke="rgba(236, 204, 142, 0.14)"
-            strokeWidth="1"
-            strokeDasharray="3 4"
-          />
-          <path
-            d="M0 160 H320 M160 0 V320"
-            stroke="rgba(236, 204, 142, 0.08)"
-            strokeWidth="1"
-          />
+          {/* Four alternating warm dark walnut timber ceiling boards */}
+          <rect x="0" y="0" width="240" height="72" fill="#2a170e" />
+          <rect x="0" y="72" width="240" height="72" fill="#23120a" />
+          <rect x="0" y="144" width="240" height="72" fill="#2e190f" />
+          <rect x="0" y="216" width="240" height="72" fill="#211109" />
 
-          {/* 1. Snow-Dusted Decorated Christmas Tree (top-left) */}
-          <g transform="translate(44, 46)">
-            <path
-              d="M0 -23 L9 -10 L4.5 -10 L13.5 2 L7 2 L17.5 14 L-17.5 14 L-7 2 L-13.5 2 L-4.5 -10 L-9 -10 Z"
-              fill="#19442e"
-              stroke="#e3c384"
-              strokeWidth="1.05"
-              strokeLinejoin="round"
-            />
-            {/* Soft snow caps on pine boughs */}
-            <path
-              d="M-6 -10 Q0 -7 6 -10 M-10 2 Q0 5.5 10 2 M-13 13.5 Q0 10.5 13 13.5"
-              fill="none"
-              stroke="#f4ebda"
-              strokeWidth="1.25"
-              strokeLinecap="round"
-              opacity="0.72"
-            />
-            <rect x="-2.6" y="14" width="5.2" height="6" rx="0.9" fill="#9a6b3f" />
-            <path
-              d="M0 -29 L1.5 -25.2 L5.2 -24 L1.5 -22.8 L0 -19 L-1.5 -22.8 L-5.2 -24 L-1.5 -25.2 Z"
-              fill="#f6dca0"
-            />
-            <circle cx="-4.2" cy="-2.5" r="1.6" fill="#f5da9e" />
-            <circle cx="5.2" cy="5.5" r="1.7" fill="#d9444e" />
-            <circle cx="-6.2" cy="9" r="1.5" fill="#f5da9e" />
-            <circle cx="1.2" cy="10.2" r="1.5" fill="#d9444e" />
+          {/* Subtle organic wood grain streaks */}
+          <g stroke="rgba(128, 76, 40, 0.14)" fill="none" strokeLinecap="round">
+            <path d="M0 16 Q64 11 128 17 T240 15" strokeWidth="1.4" />
+            <path d="M0 38 Q80 44 160 36 T240 40" strokeWidth="1.1" />
+            <path d="M0 58 Q55 54 118 60 T240 57" strokeWidth="0.9" />
+            <path d="M0 92 Q70 86 142 94 T240 90" strokeWidth="1.3" />
+            <path d="M0 118 Q60 124 134 116 T240 120" strokeWidth="1.0" />
+            <path d="M0 164 Q76 158 152 166 T240 162" strokeWidth="1.35" />
+            <path d="M0 192 Q52 198 122 190 T240 194" strokeWidth="1.0" />
+            <path d="M0 236 Q84 230 166 238 T240 234" strokeWidth="1.25" />
+            <path d="M0 264 Q62 270 138 262 T240 266" strokeWidth="0.95" />
           </g>
 
-          {/* 2. Prancing Champagne-Gold Christmas Reindeer (top-center) */}
-          <g transform="translate(154, 44) rotate(-5)">
-            {/* Graceful body & legs */}
-            <path
-              d="M-15 4 C-12 -1, -5 -3, 3 -3 C7 -3, 10 -7, 12 -11 C13.5 -13, 16.5 -12.5, 18.5 -10.5 C17.5 -8.5, 15.5 -7.5, 13.5 -7.5 C12.5 -3.5, 10.5 1, 7.5 3.5 L12.5 12.5 L10 13.2 L4.8 5.2 L-5.5 5.8 L-10.5 13.5 L-13 12.8 L-9 4.6 L-16.5 9.5 L-18 7.5 Z"
-              fill="#d9b46e"
-              stroke="#f6e0b0"
-              strokeWidth="0.75"
-              strokeLinejoin="round"
-            />
-            {/* Branching antlers */}
-            <path
-              d="M12 -11.5 L10 -18 M10.8 -15 L7.5 -16.5 M11 -16.5 L13.5 -19 M13.5 -11.5 L15.5 -17.5 M14.8 -15.2 L18 -16.2"
-              fill="none"
-              stroke="#f3d89c"
-              strokeWidth="1.05"
-              strokeLinecap="round"
-            />
-            {/* Festive crimson collar & tiny gold bell */}
-            <path d="M9.2 -6.2 L13.2 -5.2" stroke="#c92e3b" strokeWidth="2.1" strokeLinecap="round" />
-            <circle cx="12.2" cy="-3.5" r="1.5" fill="#f7e2b2" />
-            <circle cx="18.3" cy="-10.3" r="1.2" fill="#e14650" />
+          {/* Deeper walnut growth shadow lines */}
+          <g stroke="rgba(10, 4, 2, 0.32)" fill="none">
+            <path d="M0 28 Q90 32 180 26 T240 29" strokeWidth="1.2" />
+            <path d="M0 105 Q75 101 155 108 T240 104" strokeWidth="1.1" />
+            <path d="M0 179 Q96 184 188 177 T240 181" strokeWidth="1.2" />
+            <path d="M0 250 Q70 246 152 253 T240 249" strokeWidth="1.1" />
           </g>
 
-          {/* 3. Red & Cream Striped Candy Cane with Forest-Green Bow (top-right) */}
-          <g transform="translate(264, 46) rotate(14)">
-            <path
-              d="M-4 17 L-4 -9 C-4 -17, 7 -17, 7 -9 C7 -6.5, 5.5 -5, 4 -5"
-              fill="none"
-              stroke="#f4e9d6"
-              strokeWidth="6.2"
-              strokeLinecap="round"
-            />
-            <path
-              d="M-4 17 L-4 -9 C-4 -17, 7 -17, 7 -9 C7 -6.5, 5.5 -5, 4 -5"
-              fill="none"
-              stroke="#b82433"
-              strokeWidth="6.2"
-              strokeLinecap="butt"
-              strokeDasharray="4 4.5"
-            />
-            <path
-              d="M-4 17 L-4 -9 C-4 -17, 7 -17, 7 -9 C7 -6.5, 5.5 -5, 4 -5"
-              fill="none"
-              stroke="rgba(240, 212, 152, 0.55)"
-              strokeWidth="0.7"
-              strokeLinecap="round"
-            />
-            {/* Little emerald ribbon bow */}
-            <path
-              d="M-4 -2 L-11 -6 L-10 1 Z M-4 -2 L3 -6 L2 1 Z"
-              fill="#1f5338"
-              stroke="#e5c586"
-              strokeWidth="0.75"
-            />
-            <circle cx="-4" cy="-2" r="1.8" fill="#e9ca8c" />
-          </g>
+          {/* Plank tongue-and-groove bevel seams */}
+          <line x1="0" y1="0.8" x2="240" y2="0.8" stroke="rgba(164, 108, 62, 0.14)" strokeWidth="1" />
+          <line x1="0" y1="71.5" x2="240" y2="71.5" stroke="rgba(6, 3, 1, 0.72)" strokeWidth="1.6" />
+          <line x1="0" y1="72.8" x2="240" y2="72.8" stroke="rgba(164, 108, 62, 0.12)" strokeWidth="1" />
+          <line x1="0" y1="143.5" x2="240" y2="143.5" stroke="rgba(6, 3, 1, 0.74)" strokeWidth="1.6" />
+          <line x1="0" y1="144.8" x2="240" y2="144.8" stroke="rgba(164, 108, 62, 0.14)" strokeWidth="1" />
+          <line x1="0" y1="215.5" x2="240" y2="215.5" stroke="rgba(6, 3, 1, 0.72)" strokeWidth="1.6" />
+          <line x1="0" y1="216.8" x2="240" y2="216.8" stroke="rgba(164, 108, 62, 0.11)" strokeWidth="1" />
+          <line x1="0" y1="287.5" x2="240" y2="287.5" stroke="rgba(6, 3, 1, 0.74)" strokeWidth="1.6" />
 
-          {/* 4. Cozy Knitted Christmas Stocking (mid-left) */}
-          <g transform="translate(114, 126) rotate(-10)">
-            <path
-              d="M-6 -14 L6 -14 L6 3 C6 11, 1 15, -7 15 C-13 15, -16 11, -14 6.5 C-12.5 3.5, -9 3, -6 3 Z"
-              fill="#8a1f30"
-              stroke="#e6c88a"
-              strokeWidth="1.05"
-              strokeLinejoin="round"
-            />
-            {/* Fluffy cream cuff */}
-            <rect
-              x="-8"
-              y="-17.5"
-              width="16"
-              height="6"
-              rx="2.6"
-              fill="#f3e6cf"
-              stroke="#dfb974"
-              strokeWidth="0.9"
-            />
-            {/* Forest-green cuff stripe & knit band */}
-            <line x1="-5.5" y1="-5" x2="5.5" y2="-5" stroke="#22573c" strokeWidth="2.4" />
-            <line
-              x1="-5.5"
-              y1="-5"
-              x2="5.5"
-              y2="-5"
-              stroke="#f2d598"
-              strokeWidth="0.9"
-              strokeDasharray="2 2"
-            />
-            {/* Tiny golden toe/heel accent */}
-            <path d="M-12.5 9.5 Q-9 6 -7.5 14" fill="none" stroke="#f1d59a" strokeWidth="1" opacity="0.7" />
-          </g>
+          {/* Staggered board butt-joints with tiny forged iron nail heads */}
+          <line x1="112" y1="0" x2="112" y2="72" stroke="rgba(6, 3, 1, 0.52)" strokeWidth="1.2" />
+          <circle cx="105" cy="18" r="1.4" fill="#140a05" stroke="rgba(176,136,88,0.22)" strokeWidth="0.5" />
+          <circle cx="105" cy="54" r="1.4" fill="#140a05" stroke="rgba(176,136,88,0.22)" strokeWidth="0.5" />
+          <circle cx="119" cy="18" r="1.4" fill="#140a05" stroke="rgba(176,136,88,0.22)" strokeWidth="0.5" />
+          <circle cx="119" cy="54" r="1.4" fill="#140a05" stroke="rgba(176,136,88,0.22)" strokeWidth="0.5" />
 
-          {/* 5. Intricate 8-Arm Champagne-Gold Snowflake (mid-center-left) */}
-          <g transform="translate(32, 134)" stroke="#ebd094" strokeWidth="1.15" strokeLinecap="round">
-            <line x1="0" y1="-17" x2="0" y2="17" />
-            <line x1="-17" y1="0" x2="17" y2="0" />
-            <line x1="-12" y1="-12" x2="12" y2="12" />
-            <line x1="-12" y1="12" x2="12" y2="-12" />
-            <path d="M-3.5 -12.5 L0 -9 L3.5 -12.5 M-3.5 12.5 L0 9 L3.5 12.5" fill="none" />
-            <path d="M-12.5 -3.5 L-9 0 L-12.5 3.5 M12.5 -3.5 L9 0 L12.5 3.5" fill="none" />
-            <circle cx="0" cy="0" r="2.8" fill="#581421" stroke="#f5dc9e" strokeWidth="1" />
-          </g>
-
-          {/* 6. Twin Golden Christmas Jingle Bells with Holly & Bow (center) */}
-          <g transform="translate(206, 126) rotate(5)">
-            {/* Left golden bell */}
-            <g transform="translate(-7, 2) rotate(-16)">
-              <path
-                d="M0 -9 C-5 -9, -7.5 -4, -9 5 L9 5 C7.5 -4, 5 -9, 0 -9 Z"
-                fill="#d8b26a"
-                stroke="#f6e0ae"
-                strokeWidth="0.95"
-                strokeLinejoin="round"
-              />
-              <circle cx="0" cy="6.5" r="2.1" fill="#f3d696" />
-            </g>
-            {/* Right golden bell */}
-            <g transform="translate(7, 3) rotate(18)">
-              <path
-                d="M0 -9 C-5 -9, -7.5 -4, -9 5 L9 5 C7.5 -4, 5 -9, 0 -9 Z"
-                fill="#c9a057"
-                stroke="#f6e0ae"
-                strokeWidth="0.95"
-                strokeLinejoin="round"
-              />
-              <circle cx="0" cy="6.5" r="2.1" fill="#f3d696" />
-            </g>
-            {/* Emerald holly leaves & crimson bow at top */}
-            <path
-              d="M0 -7 C-6 -14, -14 -12, -14 -6 C-9 -4, -5 -3, 0 -7 Z M0 -7 C6 -14, 14 -12, 14 -6 C9 -4, 5 -3, 0 -7 Z"
-              fill="#1d4d34"
-              stroke="#dfbe7e"
-              strokeWidth="0.85"
-            />
-            <circle cx="0" cy="-7" r="2.7" fill="#cc303d" stroke="#f4d89d" strokeWidth="0.7" />
-          </g>
-
-          {/* 7. Wrapped Forest-Green Christmas Gift Parcel (mid-right) */}
-          <g transform="translate(292, 134) rotate(-8)">
-            <rect
-              x="-12"
-              y="-9"
-              width="24"
-              height="20"
-              rx="1.8"
-              fill="#1b4931"
-              stroke="#e5c586"
-              strokeWidth="1.05"
-            />
-            <rect x="-2.4" y="-9" width="4.8" height="20" fill="#d9b46e" />
-            <rect x="-12" y="-1.8" width="24" height="4.4" fill="#d9b46e" />
-            {/* Ribbon bow loops */}
-            <path
-              d="M0 -9 C-5 -16, -11 -13, -7 -9 Z M0 -9 C5 -16, 11 -13, 7 -9 Z"
-              fill="#b82736"
-              stroke="#f3d89c"
-              strokeWidth="0.8"
-            />
-            <circle cx="0" cy="-9" r="2" fill="#f3d89c" />
-          </g>
-
-          {/* 8. Lush Holly Leaves & Trio of Crimson Berries (lower-left) */}
-          <g transform="translate(48, 212) rotate(-6)">
-            <path
-              d="M0 0 C-7 -11, -20 -10, -21 -1 C-14 4, -7 7, 0 0 Z"
-              fill="#1e4e35"
-              stroke="#e0bf7f"
-              strokeWidth="0.95"
-            />
-            <path
-              d="M0 0 C7 -11, 20 -10, 21 -1 C14 4, 7 7, 0 0 Z"
-              fill="#1e4e35"
-              stroke="#e0bf7f"
-              strokeWidth="0.95"
-            />
-            <path
-              d="M0 1 C-4.5 10, -2.5 18, 0 20 C2.5 18, 4.5 10, 0 1 Z"
-              fill="#163c28"
-              stroke="#e0bf7f"
-              strokeWidth="0.9"
-            />
-            <circle cx="0" cy="-1.5" r="3.2" fill="#cc303d" stroke="#f4d89d" strokeWidth="0.7" />
-            <circle cx="-3.9" cy="2.8" r="2.7" fill="#df4852" stroke="#f4d89d" strokeWidth="0.65" />
-            <circle cx="3.9" cy="2.8" r="2.7" fill="#b82430" stroke="#f4d89d" strokeWidth="0.65" />
-          </g>
-
-          {/* 9. Warm Gingerbread Man Cookie (lower-center-left) */}
-          <g transform="translate(148, 214) rotate(8)">
-            <circle cx="0" cy="-11" r="6" fill="#a86d3c" stroke="#f0d295" strokeWidth="0.95" />
-            <path
-              d="M-13 -3 L13 -3 C14.5 -3, 14.5 1.5, 12 1.8 L5.5 2 L8.5 13 C9 15, 5.5 16.5, 4 14.5 L0 7.8 L-4 14.5 C-5.5 16.5, -9 15, -8.5 13 L-5.5 2 L-12 1.8 C-14.5 1.5, -14.5 -3, -13 -3 Z"
-              fill="#a86d3c"
-              stroke="#f0d295"
-              strokeWidth="0.95"
-              strokeLinejoin="round"
-            />
-            {/* Cream icing smile & festive buttons */}
-            <circle cx="-2" cy="-12" r="0.9" fill="#f7ecda" />
-            <circle cx="2" cy="-12" r="0.9" fill="#f7ecda" />
-            <path d="M-2.2 -9.2 Q0 -7.5 2.2 -9.2" fill="none" stroke="#f7ecda" strokeWidth="0.9" strokeLinecap="round" />
-            <circle cx="0" cy="0.2" r="1.4" fill="#d33744" />
-            <circle cx="0" cy="4.2" r="1.4" fill="#21563b" />
-          </g>
-
-          {/* 10. Hanging Vintage Finial Christmas Bauble Ornament (lower-right) */}
-          <g transform="translate(246, 212)">
-            <line x1="0" y1="-21" x2="0" y2="-12" stroke="#e8ca8c" strokeWidth="1" />
-            <rect x="-3.4" y="-13" width="6.8" height="3.6" rx="0.9" fill="#ddb973" />
-            <circle
-              cx="0"
-              cy="2"
-              r="12.5"
-              fill="#7c1a2a"
-              stroke="#ebd094"
-              strokeWidth="1.15"
-            />
-            <path
-              d="M-11.5 -1 Q0 5.5 11.5 -1 M-10.5 5.5 Q0 11 10.5 5.5"
-              fill="none"
-              stroke="#f4d89b"
-              strokeWidth="0.95"
-              opacity="0.88"
-            />
-            <path
-              d="M0 -5 L1.4 -1.4 L5 0 L1.4 1.4 L0 5 L-1.4 1.4 L-5 0 L-1.4 -1.4 Z"
-              fill="#f5dc9f"
-              opacity="0.85"
-            />
-            <circle cx="-4" cy="-3" r="2.1" fill="rgba(255,244,218,0.28)" />
-          </g>
-
-          {/* 11. Secondary Snow-Dusted Pine & Crystalline Snowflake Row (bottom staggered band) */}
-          <g transform="translate(96, 286)">
-            <path
-              d="M0 -17 L7 -7 L3.5 -7 L10.5 2.5 L5 2.5 L13.5 12 L-13.5 12 L-5 2.5 L-10.5 2.5 L-3.5 -7 L-7 -7 Z"
-              fill="#19442e"
-              stroke="#e1c181"
-              strokeWidth="0.95"
-              strokeLinejoin="round"
-            />
-            <rect x="-2" y="12" width="4" height="4.8" rx="0.7" fill="#9a6b3f" />
-            <circle cx="0" cy="-20" r="1.8" fill="#f5dc9f" />
-            <circle cx="-3" cy="4" r="1.4" fill="#d9444e" />
-            <circle cx="4" cy="8" r="1.4" fill="#f5dc9f" />
-          </g>
-
-          <g transform="translate(206, 288)" stroke="#ebd094" strokeWidth="1.05" strokeLinecap="round">
-            <line x1="0" y1="-13" x2="0" y2="13" />
-            <line x1="-11.2" y1="-6.5" x2="11.2" y2="6.5" />
-            <line x1="-11.2" y1="6.5" x2="11.2" y2="-6.5" />
-            <path d="M-2.6 -9.5 L0 -7 L2.6 -9.5 M-2.6 9.5 L0 7 L2.6 9.5" fill="none" />
-            <circle cx="0" cy="0" r="2" fill="#581421" stroke="#f5dc9f" strokeWidth="0.9" />
-          </g>
-
-          <g transform="translate(298, 286) rotate(-14)">
-            <path
-              d="M-3 12 L-3 -6 C-3 -12, 5.5 -12, 5.5 -6 C5.5 -4.2, 4.3 -3.2, 3 -3.2"
-              fill="none"
-              stroke="#f4e9d6"
-              strokeWidth="4.8"
-              strokeLinecap="round"
-            />
-            <path
-              d="M-3 12 L-3 -6 C-3 -12, 5.5 -12, 5.5 -6 C5.5 -4.2, 4.3 -3.2, 3 -3.2"
-              fill="none"
-              stroke="#b82433"
-              strokeWidth="4.8"
-              strokeDasharray="3.2 3.6"
-            />
-          </g>
-
-          {/* Organic twinkling champagne-gold 4-point stars & fine snowfall speckles */}
-          <g fill="#f5dc9f" opacity="0.82">
-            <path d="M100 22 L101.3 26.2 L105.5 27.5 L101.3 28.8 L100 33 L98.7 28.8 L94.5 27.5 L98.7 26.2 Z" />
-            <path d="M214 66 L215.1 69.4 L218.5 70.5 L215.1 71.6 L214 75 L212.9 71.6 L209.5 70.5 L212.9 69.4 Z" />
-            <path d="M164 166 L165.4 170.6 L170 172 L165.4 173.4 L164 178 L162.6 173.4 L158 172 L162.6 170.6 Z" />
-            <path d="M26 276 L27.2 279.8 L31 281 L27.2 282.2 L26 286 L24.8 282.2 L21 281 L24.8 279.8 Z" />
-            <path d="M294 188 L295.1 191.4 L298.5 192.5 L295.1 193.6 L294 197 L292.9 193.6 L289.5 192.5 L292.9 191.4 Z" />
-          </g>
-          <g fill="#f4e6c4" opacity="0.58">
-            <circle cx="80" cy="80" r="1.7" />
-            <circle cx="240" cy="80" r="1.7" />
-            <circle cx="80" cy="240" r="1.7" />
-            <circle cx="240" cy="240" r="1.7" />
-            <circle cx="16" cy="18" r="1.3" />
-            <circle cx="198" cy="18" r="1.2" />
-            <circle cx="70" cy="166" r="1.3" />
-            <circle cx="258" cy="166" r="1.4" />
-            <circle cx="152" cy="288" r="1.4" />
-            <circle cx="308" cy="88" r="1.2" />
-          </g>
+          <line x1="204" y1="144" x2="204" y2="216" stroke="rgba(6, 3, 1, 0.52)" strokeWidth="1.2" />
+          <circle cx="197" cy="162" r="1.4" fill="#140a05" stroke="rgba(176,136,88,0.22)" strokeWidth="0.5" />
+          <circle cx="197" cy="198" r="1.4" fill="#140a05" stroke="rgba(176,136,88,0.22)" strokeWidth="0.5" />
+          <circle cx="211" cy="162" r="1.4" fill="#140a05" stroke="rgba(176,136,88,0.22)" strokeWidth="0.5" />
+          <circle cx="211" cy="198" r="1.4" fill="#140a05" stroke="rgba(176,136,88,0.22)" strokeWidth="0.5" />
         </pattern>
       </defs>
       <rect width="100%" height="100%" fill={`url(#${patternId})`} />
@@ -410,16 +95,38 @@ function FestiveChristmasWrappingPattern({ patternId }: { patternId: string }) {
   );
 }
 
+/** Forged Antique-Brass Strap Hinge Mounted Along Outer Attic Hatch Molding */
+function BrassStrapHinge({ side }: { side: 'left' | 'right' }) {
+  const isLeft = side === 'left';
+  return (
+    <div
+      aria-hidden="true"
+      className={`pointer-events-none absolute ${
+        isLeft ? 'left-0 rounded-r-full' : 'right-0 rounded-l-full'
+      } w-[34px] sm:w-[48px] h-[14px] sm:h-[16px] flex items-center justify-around px-2 shadow-[0_4px_12px_rgba(0,0,0,0.62)] border`}
+      style={{
+        background:
+          'linear-gradient(180deg, #9d7942 0%, #c9a35f 36%, #8f6a34 72%, #5c401c 100%)',
+        borderColor: 'rgba(238, 206, 144, 0.48)',
+      }}
+    >
+      <span className="w-1.5 h-1.5 rounded-full bg-[#3a2510] shadow-[inset_0_1px_1px_rgba(255,232,182,0.45)]" />
+      <span className="w-1.5 h-1.5 rounded-full bg-[#3a2510] shadow-[inset_0_1px_1px_rgba(255,232,182,0.45)]" />
+    </div>
+  );
+}
+
 /**
- * Hidden Christmas Attic — Festive Christmas Wrapping Paper Center-Tear & Vertical Unfold Curtain
+ * Hidden Christmas Attic — Pull-Down Ceiling Hatch Cord & Dual-Leaf Timber Trapdoor Loader
  *
- * - Full-bleed vintage Christmas crimson-tartan wrapping paper adorned with gold-foil pine trees,
- *   snowflakes, holly berries & bauble ornaments.
- * - Center horizontal perforation tear strip IS the live loading progress bar (`0% -> 100%` left-to-right):
- *   as real SPZ bytes stream in, the tear pull-tab zips across the middle, parting an organic
- *   jagged cream-pulp paper slit that leaks warm glowing attic light!
- * - Once loaded (`100%`), plays an authentic paper-tear + unfold cue and slowly opens the upper
- *   and lower torn wrapping-paper halves vertically upward and downward to unveil the live 3D attic!
+ * - Full-bleed dark walnut timber ceiling with a recessed double-leaf attic trapdoor,
+ *   forged antique-brass strap hinges, and central spring latch plate.
+ * - A braided hemp pull cord with an antique-brass pull ring & burgundy-gold Christmas tassel
+ *   hangs from the ceiling hatch latch and acts directly as the live loading progress indicator
+ *   (`0% -> 100%` downward pull) while warm attic fairy-light glow intensifies along the door seam!
+ * - On completion (`100%`), snaps the brass latch open with authentic Foley audio, retracts the
+ *   pull cord, and swings both walnut ceiling doors smoothly outward in 3D perspective directly
+ *   over the live 3D Gaussian Hidden Attic!
  */
 export function AtticTransitionCurtain({
   loadState,
@@ -427,54 +134,25 @@ export function AtticTransitionCurtain({
   onRevealComplete,
 }: AtticTransitionCurtainProps) {
   const [variant, setVariant] = useState<AtticViewportVariant>(() => detectAtticVariant());
-  const [phase, setPhase] = useState<CurtainPhase>('loading');
+  const [phase, setPhase] = useState<HatchPhase>('loading');
   const [reducedMotion, setReducedMotion] = useState(false);
 
   const rootRef = useRef<HTMLDivElement | null>(null);
-  const topHalfRef = useRef<HTMLDivElement | null>(null);
-  const bottomHalfRef = useRef<HTMLDivElement | null>(null);
-  const topDeckleRef = useRef<SVGSVGElement | null>(null);
-  const bottomDeckleRef = useRef<SVGSVGElement | null>(null);
-  const slitGlowRef = useRef<HTMLDivElement | null>(null);
-  const untornSealRef = useRef<HTMLDivElement | null>(null);
-  const pullTabRef = useRef<HTMLDivElement | null>(null);
-  const statusLabelRef = useRef<HTMLDivElement | null>(null);
+  const leftDoorRef = useRef<HTMLDivElement | null>(null);
+  const rightDoorRef = useRef<HTMLDivElement | null>(null);
+  const seamGlowRef = useRef<HTMLDivElement | null>(null);
+  const cordWrapRef = useRef<HTMLDivElement | null>(null);
+  const cordLineRef = useRef<HTMLDivElement | null>(null);
+  const cordHandleRef = useRef<HTMLDivElement | null>(null);
+  const statusPillRef = useRef<HTMLDivElement | null>(null);
   const pctTextRef = useRef<HTMLSpanElement | null>(null);
 
-  const tearCurRef = useRef<number>(0);
+  const pullCurRef = useRef<number>(0);
   const loadProgressRef = useRef<number>(loadState.progress);
   loadProgressRef.current = loadState.progress;
   const mountedAtRef = useRef<number>(typeof performance !== 'undefined' ? performance.now() : 0);
   const onRevealCompleteRef = useRef(onRevealComplete);
   onRevealCompleteRef.current = onRevealComplete;
-
-  // Deterministic interlocking torn paper deckle paths for upper bottom lip & lower top lip
-  const deckle = useMemo(() => {
-    const pts = buildDecklePoints(84);
-    const upperPulp = `M 0 0 L 1000 0 L 1000 ${(pts[pts.length - 1].y + 5.2).toFixed(1)} ${pts
-      .slice()
-      .reverse()
-      .map((p) => `L ${p.x.toFixed(1)} ${(p.y + 5.2).toFixed(1)}`)
-      .join(' ')} Z`;
-    const upperPaper = `M 0 0 L 1000 0 L 1000 ${pts[pts.length - 1].y.toFixed(1)} ${pts
-      .slice()
-      .reverse()
-      .map((p) => `L ${p.x.toFixed(1)} ${p.y.toFixed(1)}`)
-      .join(' ')} Z`;
-
-    const lowerPulp = `M 0 28 L 1000 28 L 1000 ${(28 - pts[pts.length - 1].y - 5.2).toFixed(1)} ${pts
-      .slice()
-      .reverse()
-      .map((p) => `L ${p.x.toFixed(1)} ${(28 - p.y - 5.2).toFixed(1)}`)
-      .join(' ')} Z`;
-    const lowerPaper = `M 0 28 L 1000 28 L 1000 ${(28 - pts[pts.length - 1].y).toFixed(1)} ${pts
-      .slice()
-      .reverse()
-      .map((p) => `L ${p.x.toFixed(1)} ${(28 - p.y).toFixed(1)}`)
-      .join(' ')} Z`;
-
-    return { upperPulp, upperPaper, lowerPulp, lowerPaper };
-  }, []);
 
   useEffect(() => {
     const onResize = () => setVariant(detectAtticVariant());
@@ -495,7 +173,7 @@ export function AtticTransitionCurtain({
     if (loadState.status === 'loading') {
       if (phase === 'error' || phase === 'done') {
         mountedAtRef.current = performance.now();
-        tearCurRef.current = 0;
+        pullCurRef.current = 0;
         setPhase('loading');
       }
     } else if (loadState.status === 'error') {
@@ -503,132 +181,129 @@ export function AtticTransitionCurtain({
     }
   }, [loadState.status, phase]);
 
-  // Once live 3DGS attic is ready, zip the tear strip smoothly to 100% before unfolding up & down!
+  // Once live 3DGS attic is ready, finish the final pull tug -> brass latch click -> open hatch!
   useEffect(() => {
     if (loadState.status !== 'ready' || phase !== 'loading') return;
 
-    const minVisibleMs = reducedMotion ? 160 : 480;
+    const minVisibleMs = reducedMotion ? 160 : 500;
     const elapsed = performance.now() - mountedAtRef.current;
     const holdMs = Math.max(0, minVisibleMs - elapsed);
 
     const startTimer = window.setTimeout(() => {
-      playCozyInteractionSfx('paper-tear', undefined, 0.96);
-      setPhase(reducedMotion ? 'opening' : 'tearing-finish');
+      playCozyInteractionSfx('attic-hatch', undefined, 0.98);
+      setPhase(reducedMotion ? 'opening' : 'unlatching');
     }, holdMs);
 
     return () => window.clearTimeout(startTimer);
   }, [loadState.status, phase, reducedMotion]);
 
-  // 60fps zero-React-rerender driver for tear progress & vertical up/down unfolding
+  // 60fps zero-React-rerender driver for pull-cord extension, seam light bloom & 3D hatch opening
   useEffect(() => {
     if (phase === 'done' || reducedMotion) return;
 
     let rafId = 0;
     let phaseStartAt = 0;
-    let tearStartVal = tearCurRef.current;
-    const FINISH_TEAR_MS = 340; // crisp satisfying finish of the center tear strip to 100%
-    const OPEN_DURATION_MS = 1280; // unhurried vertical opening of top & bottom torn sheets
+    let pullStartVal = pullCurRef.current;
+    const UNLATCH_MS = 340; // tactile final tug & brass spring release
+    const OPEN_DURATION_MS = 1320; // stately outward swing of both walnut trapdoor leaves
 
-    const applyTearVisuals = (tearRatio: number, openRatio: number) => {
-      const clampedTear = Math.max(0, Math.min(1, tearRatio));
+    const applyVisuals = (pullRatio: number, openRatio: number, nowMs: number) => {
+      const clampedPull = Math.max(0, Math.min(1, pullRatio));
       const clampedOpen = Math.max(0, Math.min(1, openRatio));
-      const pctStr = `${(clampedTear * 100).toFixed(2)}%`;
 
       if (rootRef.current) {
-        rootRef.current.dataset.atticTearProgress = clampedTear.toFixed(3);
+        rootRef.current.dataset.atticPullProgress = clampedPull.toFixed(3);
         rootRef.current.dataset.atticOpenProgress = clampedOpen.toFixed(3);
+        // Keep back-compat attribute names populated cleanly for any existing QA checks
+        rootRef.current.dataset.atticTearProgress = clampedPull.toFixed(3);
       }
 
-      // While tearing across [0 -> 100%], the two sheets stay steady around the real 22px tear channel
-      // (only flexing slightly once torn), then smoothly glide UP (-108%) and DOWN (+108%) on open!
-      const topShift =
-        clampedOpen > 0 ? `${(-clampedOpen * 108).toFixed(2)}%` : '0px';
-      const botShift =
-        clampedOpen > 0 ? `${(clampedOpen * 108).toFixed(2)}%` : '0px';
+      // Cord extends smoothly downward from top brass grommet (`16%` -> `58%` of viewport height!)
+      const cordHeightVh = 13 + clampedPull * 42;
+      const swayDeg =
+        clampedOpen > 0
+          ? 0
+          : Math.sin(nowMs * 0.0024) * (1.2 + clampedPull * 0.9);
 
-      if (topHalfRef.current) {
-        topHalfRef.current.style.transform = `translate3d(0, ${topShift}, 0)`;
+      if (cordLineRef.current) {
+        cordLineRef.current.style.height = `${cordHeightVh.toFixed(2)}vh`;
       }
-      if (bottomHalfRef.current) {
-        bottomHalfRef.current.style.transform = `translate3d(0, ${botShift}, 0)`;
+      if (cordHandleRef.current) {
+        cordHandleRef.current.style.transform = `rotate(${swayDeg.toFixed(2)}deg)`;
       }
-
-      // Clip the jagged cream-pulp torn deckle lips so they ONLY appear on the already-torn LEFT [0 -> tear%]
-      // and never leak past the sealed right-hand perforation strip!
-      const rightClipPct = `${((1 - clampedTear) * 100).toFixed(2)}%`;
-      const deckleClip = clampedTear >= 0.995 ? 'none' : `inset(0 ${rightClipPct} 0 0)`;
-      if (topDeckleRef.current) {
-        topDeckleRef.current.style.clipPath = deckleClip;
-      }
-      if (bottomDeckleRef.current) {
-        bottomDeckleRef.current.style.clipPath = deckleClip;
+      if (cordWrapRef.current) {
+        const retractVh = clampedOpen > 0 ? clampedOpen * 38 : 0;
+        const cordOpacity =
+          clampedOpen > 0 ? Math.max(0, 1 - clampedOpen * 3.6) : 1;
+        cordWrapRef.current.style.transform = `translate3d(-50%, ${(-retractVh).toFixed(2)}vh, 0)`;
+        cordWrapRef.current.style.opacity = cordOpacity.toFixed(3);
       }
 
-      // Glowing warm center tear slit spans ONLY the already-torn left section [0 -> tearRatio]
-      if (slitGlowRef.current) {
-        slitGlowRef.current.style.width = pctStr;
-        slitGlowRef.current.style.opacity =
-          clampedOpen > 0.06
-            ? Math.max(0, 1 - (clampedOpen - 0.06) * 3.4).toFixed(3)
-            : clampedTear > 0.01
-              ? '1'
-              : '0';
+      // Warm golden upstairs attic glow intensifies steadily along the center hatch seam as cord pulls down
+      if (seamGlowRef.current) {
+        const baseGlow = 0.16 + clampedPull * 0.68;
+        const bloomBoost = clampedOpen > 0 ? Math.max(0, 1 - clampedOpen * 2.4) : 1;
+        seamGlowRef.current.style.opacity = (baseGlow * bloomBoost).toFixed(3);
+        const spreadPx = 6 + clampedPull * 22 + (clampedOpen > 0 ? clampedOpen * 60 : 0);
+        seamGlowRef.current.style.width = `${spreadPx.toFixed(1)}px`;
       }
 
-      // Untorn right-side perforation seal cleanly covers the 22px center channel on [tearRatio -> 100%]
-      if (untornSealRef.current) {
-        untornSealRef.current.style.left = pctStr;
-        untornSealRef.current.style.opacity =
-          clampedTear >= 0.994 || clampedOpen > 0.01 ? '0' : '1';
-      }
-
-      // Curled-back festive tear-strip pull-tab rides right at the active tear tip
-      if (pullTabRef.current) {
-        pullTabRef.current.style.left = pctStr;
-        const tabFade =
+      // Double-leaf walnut ceiling trapdoors swing gracefully outward in 3D perspective!
+      const slidePct = clampedOpen * 106;
+      const swingDeg = Math.sin(Math.min(1, clampedOpen * 1.15) * Math.PI * 0.5) * 24;
+      if (leftDoorRef.current) {
+        leftDoorRef.current.style.transform =
           clampedOpen > 0
-            ? Math.max(0, 1 - clampedOpen * 5.0)
-            : clampedTear > 0.96
-              ? Math.max(0, (1 - clampedTear) / 0.04)
-              : 1;
-        pullTabRef.current.style.opacity = tabFade.toFixed(3);
+            ? `translate3d(${(-slidePct).toFixed(2)}%, 0, 0) rotateY(${swingDeg.toFixed(2)}deg)`
+            : 'translate3d(0, 0, 0) rotateY(0deg)';
+        leftDoorRef.current.style.boxShadow =
+          clampedOpen > 0.01
+            ? 'inset -1px 0 0 rgba(235, 194, 122, 0.28), 14px 0 42px rgba(0, 0, 0, 0.72)'
+            : 'inset -0.5px 0 0 rgba(235, 194, 122, 0.16)';
+      }
+      if (rightDoorRef.current) {
+        rightDoorRef.current.style.transform =
+          clampedOpen > 0
+            ? `translate3d(${slidePct.toFixed(2)}%, 0, 0) rotateY(${(-swingDeg).toFixed(2)}deg)`
+            : 'translate3d(0, 0, 0) rotateY(0deg)';
+        rightDoorRef.current.style.boxShadow =
+          clampedOpen > 0.01
+            ? 'inset 1px 0 0 rgba(235, 194, 122, 0.28), -14px 0 42px rgba(0, 0, 0, 0.72)'
+            : 'inset 0.5px 0 0 rgba(235, 194, 122, 0.16)';
       }
 
-      if (statusLabelRef.current) {
-        statusLabelRef.current.style.opacity =
-          clampedOpen > 0 ? Math.max(0, 1 - clampedOpen * 4.5).toFixed(3) : '1';
+      if (statusPillRef.current) {
+        statusPillRef.current.style.opacity =
+          clampedOpen > 0 ? Math.max(0, 1 - clampedOpen * 4.2).toFixed(3) : '1';
       }
-
-      // Sync numeric percentage readout directly to the live tear strip position!
       if (pctTextRef.current) {
-        pctTextRef.current.textContent = `${Math.round(clampedTear * 100)}%`;
+        pctTextRef.current.textContent = `${Math.round(clampedPull * 100)}%`;
       }
     };
 
     const tick = (now: number) => {
       if (phase === 'error') {
-        applyTearVisuals(tearCurRef.current, 0);
+        applyVisuals(pullCurRef.current, 0, now);
         return;
       }
 
       if (phase === 'loading') {
-        // Real streaming progress drives the center tear strip smoothly from 4% -> 94%
-        const target = Math.min(0.94, Math.max(0.04, loadProgressRef.current * 0.94));
-        tearCurRef.current += (target - tearCurRef.current) * 0.16;
-        applyTearVisuals(tearCurRef.current, 0);
+        const target = Math.min(0.94, Math.max(0.05, loadProgressRef.current * 0.94));
+        pullCurRef.current += (target - pullCurRef.current) * 0.16;
+        applyVisuals(pullCurRef.current, 0, now);
         rafId = window.requestAnimationFrame(tick);
         return;
       }
 
-      if (phase === 'tearing-finish') {
+      if (phase === 'unlatching') {
         if (phaseStartAt === 0) {
           phaseStartAt = now;
-          tearStartVal = tearCurRef.current;
+          pullStartVal = pullCurRef.current;
         }
-        const t = Math.min(1, (now - phaseStartAt) / FINISH_TEAR_MS);
-        const eased = 1 - Math.pow(1 - t, 2.4);
-        tearCurRef.current = tearStartVal + (1 - tearStartVal) * eased;
-        applyTearVisuals(tearCurRef.current, 0);
+        const t = Math.min(1, (now - phaseStartAt) / UNLATCH_MS);
+        const eased = 1 - Math.pow(1 - t, 2.5);
+        pullCurRef.current = pullStartVal + (1 - pullStartVal) * eased;
+        applyVisuals(pullCurRef.current, 0, now);
         if (t >= 1) {
           setPhase('opening');
           return;
@@ -642,12 +317,12 @@ export function AtticTransitionCurtain({
           phaseStartAt = now;
         }
         const rawT = Math.min(1, (now - phaseStartAt) / OPEN_DURATION_MS);
-        // Smooth tactile curtain opening: gentle initial parting, graceful vertical glide up & down
+        // Smooth weighted oak trapdoor glide: unhurried release, sweeping open reveal
         const eased =
           rawT < 0.5
             ? 2 * rawT * rawT
-            : 1 - Math.pow(-2 * rawT + 2, 2.8) / 2;
-        applyTearVisuals(1, eased);
+            : 1 - Math.pow(-2 * rawT + 2, 2.7) / 2;
+        applyVisuals(1, eased, now);
         if (rawT >= 1) {
           setPhase('done');
           onRevealCompleteRef.current?.();
@@ -661,7 +336,6 @@ export function AtticTransitionCurtain({
     return () => window.cancelAnimationFrame(rafId);
   }, [phase, reducedMotion]);
 
-  // Reduced-motion graceful fade fallback
   useEffect(() => {
     if (!reducedMotion || phase !== 'opening') return;
     const doneTimer = window.setTimeout(() => {
@@ -678,43 +352,37 @@ export function AtticTransitionCurtain({
   const pct = Math.max(0, Math.min(100, Math.round(loadState.progress * 100)));
   const previewSrc = getAtticAssets(variant).loadingPostcard;
 
-  const wrappingPaperSurfaceStyle = {
-    backgroundColor: '#561520',
-    backgroundImage: `
-      radial-gradient(ellipse 85% 95% at 50% 50%, rgba(128, 34, 48, 0.44) 0%, rgba(78, 18, 28, 0.72) 58%, rgba(44, 10, 16, 0.94) 100%),
-      repeating-linear-gradient(0deg, rgba(255, 240, 215, 0.022) 0px, rgba(255, 240, 215, 0.022) 1px, transparent 1px, transparent 3px)
-    `,
-  } as const;
-
   return (
     <div
       ref={rootRef}
       role="status"
       aria-live="polite"
-      aria-label="正在撕开圣诞礼物纸进入秘密阁楼"
+      aria-label="正在拉动阁楼暗门拉绳进入秘密阁楼"
       data-attic-loader="true"
       data-attic-loader-variant={variant}
       data-attic-loader-phase={phase}
       data-attic-loader-progress={pct}
+      data-attic-pull-progress="0"
       data-attic-tear-progress="0"
       data-attic-open-progress="0"
       className={`fixed inset-0 z-50 overflow-hidden select-none ${
         isOpening ? 'pointer-events-none' : 'pointer-events-auto'
       }`}
       style={{
+        perspective: '1400px',
         opacity: reducedMotion && isOpening ? 0 : 1,
         transition: reducedMotion ? 'opacity 340ms ease-out' : undefined,
       }}
     >
-      {/* Warm Preview Glow Behind Center Slit ONLY while loading; vanishes on `opening`
-          so the upper & lower Christmas paper halves unfold directly off the LIVE 3DGS attic! */}
+      {/* Subtle warm attic light preview behind the closed crack ONLY during loading;
+          disappears on `opening` so the walnut ceiling doors open directly onto the LIVE 3DGS attic! */}
       <div
         aria-hidden="true"
         className="pointer-events-none absolute inset-0"
         style={{
           opacity: isOpening ? 0 : 1,
-          transition: 'opacity 180ms ease-out',
-          backgroundColor: '#160c08',
+          transition: 'opacity 160ms ease-out',
+          backgroundColor: '#130a06',
         }}
       >
         <img
@@ -722,332 +390,309 @@ export function AtticTransitionCurtain({
           alt=""
           decoding="async"
           draggable={false}
-          className="w-full h-full object-cover"
-          style={{ filter: 'brightness(0.92) saturate(1.08) blur(1.5px)' }}
+          className="w-full h-full object-cover opacity-55"
+          style={{ filter: 'blur(3px) saturate(1.12)' }}
         />
+      </div>
+
+      {/* =====================================================================
+          LEFT WALNUT TIMBER CEILING HATCH DOOR (swings smoothly left on open!)
+         ===================================================================== */}
+      <div
+        ref={leftDoorRef}
+        data-attic-hatch-door="left"
+        className="absolute inset-y-0 left-0 w-1/2 origin-left will-change-transform overflow-hidden"
+        style={{
+          boxShadow: 'inset -0.5px 0 0 rgba(235, 194, 122, 0.16)',
+        }}
+      >
+        {/* Full-width walnut ceiling planks anchored left */}
+        <div className="pointer-events-none absolute inset-y-0 left-0 w-[100vw]">
+          <WalnutCeilingPlanks patternId="attic-hatch-wood-left" />
+        </div>
+
+        {/* Warm architectural depth vignette */}
         <div
-          className="absolute inset-0"
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-0"
           style={{
             background:
-              'radial-gradient(ellipse 90% 24% at 50% 50%, rgba(255, 214, 134, 0.28) 0%, rgba(18, 10, 7, 0.36) 72%)',
+              'radial-gradient(ellipse 140% 90% at 100% 50%, rgba(255, 198, 118, 0.08) 0%, rgba(16, 8, 4, 0.42) 64%, rgba(8, 4, 2, 0.78) 100%)',
+          }}
+        />
+
+        {/* Recessed Chamfered Ceiling Trapdoor Frame (Left Leaf Half) */}
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute top-[12%] bottom-[12%] left-[10%] sm:left-[22%] right-0 border-y-[3px] border-l-[3px] rounded-l-[3px]"
+          style={{
+            borderColor: 'rgba(136, 94, 52, 0.56)',
+            boxShadow:
+              'inset 8px 0 26px rgba(0,0,0,0.52), inset 0 8px 22px rgba(0,0,0,0.46), inset 0 -8px 22px rgba(0,0,0,0.46), -6px 0 18px rgba(0,0,0,0.45)',
+          }}
+        >
+          {/* Inner brass-lined recessed door coffer */}
+          <div
+            className="absolute top-3.5 bottom-3.5 left-3.5 right-1.5 border-y border-l rounded-l-[2px]"
+            style={{
+              borderColor: 'rgba(218, 180, 116, 0.28)',
+              background:
+                'linear-gradient(90deg, rgba(14,7,4,0.22) 0%, rgba(44,24,14,0.08) 85%, rgba(255,212,138,0.08) 100%)',
+            }}
+          />
+          {/* Two forged antique-brass strap hinges on outer left stile */}
+          <div className="absolute top-[22%] left-0 -translate-x-1">
+            <BrassStrapHinge side="left" />
+          </div>
+          <div className="absolute bottom-[22%] left-0 -translate-x-1">
+            <BrassStrapHinge side="left" />
+          </div>
+        </div>
+
+        {/* Left half of center antique-brass latch plate */}
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute top-[16%] right-0 -translate-y-1/2 w-[26px] sm:w-[32px] h-[44px] sm:h-[50px] rounded-l-[4px] border-y border-l shadow-[0_6px_18px_rgba(0,0,0,0.6)]"
+          style={{
+            background:
+              'linear-gradient(180deg, #8b6835 0%, #c8a25d 35%, #896432 72%, #523919 100%)',
+            borderColor: 'rgba(242, 212, 150, 0.52)',
           }}
         />
       </div>
 
       {/* =====================================================================
-          UPPER TORN CHRISTMAS WRAPPING PAPER HALF (glides UPWARD on open!)
-          Full-height (`100vh`) inner wrapping sheet anchored at `top: 0` guarantees
-          100% seamless pattern continuity right across the center tear seam!
+          RIGHT WALNUT TIMBER CEILING HATCH DOOR (swings smoothly right on open!)
          ===================================================================== */}
       <div
-        ref={topHalfRef}
-        data-attic-paper-half="top"
-        className="absolute inset-x-0 top-0 will-change-transform"
-        style={{ height: 'calc(50% - 11px)' }}
-      >
-        <div className="relative w-full h-full overflow-hidden">
-          <div
-            className="pointer-events-none absolute inset-x-0 top-0 h-[100vh]"
-            style={wrappingPaperSurfaceStyle}
-          >
-            <FestiveChristmasWrappingPattern patternId="attic-xmas-wrap-top" />
-          </div>
-
-          {/* Vertical Vintage Forest-Green & Gold-Trimmed Center Satin Ribbon */}
-          <div
-            aria-hidden="true"
-            className="pointer-events-none absolute top-0 bottom-0 left-1/2 -translate-x-1/2 w-[34px] sm:w-[42px] shadow-[0_0_24px_rgba(0,0,0,0.42)]"
-            style={{
-              background:
-                'linear-gradient(90deg, #102a1d 0%, #1c4a33 26%, #286647 50%, #1b4630 74%, #0e2519 100%)',
-              borderLeft: '1.5px solid rgba(235, 204, 138, 0.65)',
-              borderRight: '1.5px solid rgba(235, 204, 138, 0.65)',
-            }}
-          >
-            <div className="absolute inset-y-0 left-[4px] w-px bg-[#f3d9a0]/26" />
-            <div className="absolute inset-y-0 right-[4px] w-px bg-[#f3d9a0]/26" />
-          </div>
-
-          {/* Vintage Editorial Gift Tag Resting on Upper Half with Holly Crest */}
-          <div className="pointer-events-none absolute inset-x-0 bottom-10 sm:bottom-12 flex flex-col items-center text-center px-6">
-            <div
-              className="relative vintage-paper-surface px-5 sm:px-7 py-2.5 sm:py-3 rounded-[3px] border shadow-[0_14px_38px_rgba(0,0,0,0.48)]"
-              style={{ borderColor: 'rgba(208, 174, 110, 0.76)' }}
-            >
-              {/* Delicate miniature holly crest perched at top center of gift card */}
-              <svg
-                aria-hidden="true"
-                viewBox="0 0 44 20"
-                className="absolute -top-[10px] left-1/2 -translate-x-1/2 w-[40px] h-[18px] drop-shadow-[0_2px_4px_rgba(0,0,0,0.35)]"
-              >
-                <path
-                  d="M22 10 C15 3, 6 4, 5 11 C11 14, 16 15, 22 10 Z"
-                  fill="#1f5338"
-                  stroke="#e3c384"
-                  strokeWidth="0.9"
-                />
-                <path
-                  d="M22 10 C29 3, 38 4, 39 11 C33 14, 28 15, 22 10 Z"
-                  fill="#1f5338"
-                  stroke="#e3c384"
-                  strokeWidth="0.9"
-                />
-                <circle cx="22" cy="9" r="2.7" fill="#c92e3b" stroke="#f5dc9f" strokeWidth="0.6" />
-                <circle cx="18.8" cy="11.8" r="2.2" fill="#de4550" stroke="#f5dc9f" strokeWidth="0.55" />
-                <circle cx="25.2" cy="11.8" r="2.2" fill="#b4222f" stroke="#f5dc9f" strokeWidth="0.55" />
-              </svg>
-              <div
-                className="pointer-events-none absolute inset-[3px] rounded-[2px] border"
-                style={{ borderColor: 'rgba(182, 144, 82, 0.28)' }}
-              />
-              <div className="font-cinzel text-[8.5px] sm:text-[9.5px] tracking-[0.28em] uppercase text-[#7d2431]">
-                Merry Christmas · For You
-              </div>
-              <div className="mt-0.5 font-editorial italic text-[20px] sm:text-[24px] leading-tight text-[#25150c]">
-                Hidden Christmas Attic
-              </div>
-            </div>
-          </div>
-        </div>
-
-        {/* Authentic Jagged Torn Paper Deckle Lip (clipped cleanly to already-torn left [0 -> tear%]) */}
-        <svg
-          ref={topDeckleRef}
-          aria-hidden="true"
-          viewBox="0 0 1000 28"
-          preserveAspectRatio="none"
-          className="pointer-events-none absolute left-0 right-0 -bottom-[14px] w-full h-[16px] overflow-visible"
-          style={{
-            clipPath: 'inset(0 100% 0 0)',
-            filter: 'drop-shadow(0 6px 10px rgba(0, 0, 0, 0.54))',
-          }}
-        >
-          <defs>
-            <linearGradient id="attic-deckle-top-grad" x1="0%" y1="0%" x2="100%" y2="0%">
-              <stop offset="0%" stopColor="#3c0e16" />
-              <stop offset="50%" stopColor="#611824" />
-              <stop offset="100%" stopColor="#3c0e16" />
-            </linearGradient>
-          </defs>
-          <path d={deckle.upperPulp} fill="#f2e6cf" />
-          <path d={deckle.upperPaper} fill="url(#attic-deckle-top-grad)" />
-        </svg>
-      </div>
-
-      {/* =====================================================================
-          LOWER TORN CHRISTMAS WRAPPING PAPER HALF (glides DOWNWARD on open!)
-          Inner `100vh` sheet anchored at `bottom: 0` continues the exact same pattern!
-         ===================================================================== */}
-      <div
-        ref={bottomHalfRef}
-        data-attic-paper-half="bottom"
-        className="absolute inset-x-0 bottom-0 will-change-transform"
-        style={{ height: 'calc(50% - 11px)' }}
-      >
-        <div className="relative w-full h-full overflow-hidden">
-          <div
-            className="pointer-events-none absolute inset-x-0 bottom-0 h-[100vh]"
-            style={wrappingPaperSurfaceStyle}
-          >
-            <FestiveChristmasWrappingPattern patternId="attic-xmas-wrap-bottom" />
-          </div>
-
-          {/* Matching Vertical Forest-Green & Gold-Trimmed Satin Ribbon */}
-          <div
-            aria-hidden="true"
-            className="pointer-events-none absolute top-0 bottom-0 left-1/2 -translate-x-1/2 w-[34px] sm:w-[42px] shadow-[0_0_24px_rgba(0,0,0,0.42)]"
-            style={{
-              background:
-                'linear-gradient(90deg, #102a1d 0%, #1c4a33 26%, #286647 50%, #1b4630 74%, #0e2519 100%)',
-              borderLeft: '1.5px solid rgba(235, 204, 138, 0.65)',
-              borderRight: '1.5px solid rgba(235, 204, 138, 0.65)',
-            }}
-          >
-            <div className="absolute inset-y-0 left-[4px] w-px bg-[#f3d9a0]/26" />
-            <div className="absolute inset-y-0 right-[4px] w-px bg-[#f3d9a0]/26" />
-          </div>
-
-          {/* Quiet Status Label / Error Retry Nestled Below Center Tear Seam */}
-          <div
-            ref={statusLabelRef}
-            className="absolute inset-x-0 top-10 sm:top-12 flex flex-col items-center px-6 text-center"
-          >
-            {isError ? (
-              <div
-                className="vintage-paper-surface max-w-[300px] w-full px-5 py-4 rounded-[3px] border shadow-2xl space-y-3"
-                style={{ borderColor: 'rgba(202, 169, 108, 0.68)' }}
-              >
-                <p className="text-[12px] text-[#7d2431] leading-relaxed">
-                  {loadState.errorMessage || '阁楼空间资源加载失败，请重试'}
-                </p>
-                {onRetry && (
-                  <button
-                    type="button"
-                    onClick={onRetry}
-                    className="inline-flex items-center justify-center gap-1.5 px-4 py-1.5 rounded-[2px] border text-[11.5px] tracking-[0.16em] text-[#25150c] hover:bg-[#8a6c4c]/12 cursor-pointer transition-colors"
-                    style={{ borderColor: 'rgba(138, 108, 76, 0.48)' }}
-                  >
-                    <RotateCcw size={12} strokeWidth={1.6} />
-                    <span>重新撕开礼物</span>
-                  </button>
-                )}
-              </div>
-            ) : (
-              <div
-                className="inline-flex items-center gap-2.5 px-3.5 py-1.5 rounded-full border backdrop-blur-sm shadow-[0_6px_20px_rgba(0,0,0,0.38)]"
-                style={{
-                  background: 'rgba(36, 9, 14, 0.72)',
-                  borderColor: 'rgba(232, 198, 134, 0.36)',
-                }}
-              >
-                <span className="w-1.5 h-1.5 rounded-full bg-[#f0cd84] shadow-[0_0_8px_rgba(240,205,132,0.9)]" />
-                <span className="text-[11px] tracking-[0.14em] text-[#f5ebd8]">
-                  {loadState.stageLabel}
-                </span>
-                <span
-                  ref={pctTextRef}
-                  className="font-cinzel text-[10.5px] tracking-[0.16em] tabular-nums text-[#ecd092]"
-                >
-                  {pct}%
-                </span>
-              </div>
-            )}
-          </div>
-        </div>
-
-        {/* Matching Jagged Torn Paper Deckle Lip on Lower Half Top Edge */}
-        <svg
-          ref={bottomDeckleRef}
-          aria-hidden="true"
-          viewBox="0 0 1000 28"
-          preserveAspectRatio="none"
-          className="pointer-events-none absolute left-0 right-0 -top-[14px] w-full h-[16px] overflow-visible"
-          style={{
-            clipPath: 'inset(0 100% 0 0)',
-            filter: 'drop-shadow(0 -6px 10px rgba(0, 0, 0, 0.54))',
-          }}
-        >
-          <defs>
-            <linearGradient id="attic-deckle-bot-grad" x1="0%" y1="0%" x2="100%" y2="0%">
-              <stop offset="0%" stopColor="#3c0e16" />
-              <stop offset="50%" stopColor="#611824" />
-              <stop offset="100%" stopColor="#3c0e16" />
-            </linearGradient>
-          </defs>
-          <path d={deckle.lowerPulp} fill="#f2e6cf" />
-          <path d={deckle.lowerPaper} fill="url(#attic-deckle-bot-grad)" />
-        </svg>
-      </div>
-
-      {/* =====================================================================
-          CENTER HORIZONTAL CROSS-RIBBON TEAR-STRIP PROGRESS MECHANISM (`y = 50%`)
-          - Left [0 -> tear%]: Warm golden attic light gleaming out through the freshly torn crack
-          - Right [tear% -> 100%]: Matching forest-green & champagne-gold satin Christmas rip-ribbon
-            (forms a cohesive cross-ribboned holiday gift box with the vertical emerald ribbon!)
-          - Active Tip [tear%]: Curled champagne-satin peeled ribbon tail + embossed emerald/gold seal!
-         ===================================================================== */}
-      {/* Warm Light Spilling Through Already-Torn Left Crack */}
-      <div
-        ref={slitGlowRef}
-        aria-hidden="true"
-        className="pointer-events-none absolute left-0 top-1/2 -translate-y-1/2 h-[28px] z-10"
+        ref={rightDoorRef}
+        data-attic-hatch-door="right"
+        className="absolute inset-y-0 right-0 w-1/2 origin-right will-change-transform overflow-hidden"
         style={{
-          width: '0%',
-          opacity: 0,
+          boxShadow: 'inset 0.5px 0 0 rgba(235, 194, 122, 0.16)',
+        }}
+      >
+        {/* Full-width walnut ceiling planks anchored right so planks align seamlessly across x = 50% */}
+        <div className="pointer-events-none absolute inset-y-0 right-0 w-[100vw]">
+          <WalnutCeilingPlanks patternId="attic-hatch-wood-right" />
+        </div>
+
+        {/* Warm architectural depth vignette */}
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-0"
+          style={{
+            background:
+              'radial-gradient(ellipse 140% 90% at 0% 50%, rgba(255, 198, 118, 0.08) 0%, rgba(16, 8, 4, 0.42) 64%, rgba(8, 4, 2, 0.78) 100%)',
+          }}
+        />
+
+        {/* Recessed Chamfered Ceiling Trapdoor Frame (Right Leaf Half) */}
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute top-[12%] bottom-[12%] right-[10%] sm:right-[22%] left-0 border-y-[3px] border-r-[3px] rounded-r-[3px]"
+          style={{
+            borderColor: 'rgba(136, 94, 52, 0.56)',
+            boxShadow:
+              'inset -8px 0 26px rgba(0,0,0,0.52), inset 0 8px 22px rgba(0,0,0,0.46), inset 0 -8px 22px rgba(0,0,0,0.46), 6px 0 18px rgba(0,0,0,0.45)',
+          }}
+        >
+          {/* Inner brass-lined recessed door coffer */}
+          <div
+            className="absolute top-3.5 bottom-3.5 right-3.5 left-1.5 border-y border-r rounded-r-[2px]"
+            style={{
+              borderColor: 'rgba(218, 180, 116, 0.28)',
+              background:
+                'linear-gradient(270deg, rgba(14,7,4,0.22) 0%, rgba(44,24,14,0.08) 85%, rgba(255,212,138,0.08) 100%)',
+            }}
+          />
+          {/* Two forged antique-brass strap hinges on outer right stile */}
+          <div className="absolute top-[22%] right-0 translate-x-1">
+            <BrassStrapHinge side="right" />
+          </div>
+          <div className="absolute bottom-[22%] right-0 translate-x-1">
+            <BrassStrapHinge side="right" />
+          </div>
+        </div>
+
+        {/* Right half of center antique-brass latch plate */}
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute top-[16%] left-0 -translate-y-1/2 w-[26px] sm:w-[32px] h-[44px] sm:h-[50px] rounded-r-[4px] border-y border-r shadow-[0_6px_18px_rgba(0,0,0,0.6)]"
+          style={{
+            background:
+              'linear-gradient(180deg, #8b6835 0%, #c8a25d 35%, #896432 72%, #523919 100%)',
+            borderColor: 'rgba(242, 212, 150, 0.52)',
+          }}
+        />
+      </div>
+
+      {/* =====================================================================
+          WARM GOLDEN ATTIC LIGHT LEAKING THROUGH CENTER HATCH SEAM (`x = 50%`)
+          Intensifies warmly as the pull cord draws down from 0% -> 100%!
+         ===================================================================== */}
+      <div
+        ref={seamGlowRef}
+        aria-hidden="true"
+        className="pointer-events-none absolute top-[12%] bottom-[12%] left-1/2 -translate-x-1/2 z-10"
+        style={{
+          width: '8px',
+          opacity: 0.18,
           background:
-            'linear-gradient(180deg, rgba(255,214,134,0) 0%, rgba(255,222,150,0.48) 50%, rgba(255,214,134,0) 100%)',
-          filter: 'blur(4px)',
+            'linear-gradient(90deg, rgba(255,204,116,0) 0%, rgba(255,222,148,0.72) 50%, rgba(255,204,116,0) 100%)',
+          filter: 'blur(5px)',
         }}
       />
 
-      {/* Untorn Right Side: Matching Emerald-Green & Gold Satin Christmas Cross-Ribbon Rip-Strip */}
+      {/* Quiet Brass Engraved Attic Title Mounted Above the Ceiling Hatch */}
       <div
-        ref={untornSealRef}
         aria-hidden="true"
-        data-attic-tear-strip="true"
-        className="pointer-events-none absolute right-0 top-1/2 -translate-y-1/2 h-[32px] z-20 flex flex-col justify-between overflow-hidden"
-        style={{
-          left: '0%',
-          background:
-            'linear-gradient(180deg, #0e261a 0%, #1b4831 24%, #276445 50%, #19432d 76%, #0d2318 100%)',
-          borderTop: '1.5px solid rgba(235, 204, 138, 0.72)',
-          borderBottom: '1.5px solid rgba(235, 204, 138, 0.72)',
-          boxShadow: '0 6px 18px rgba(0, 0, 0, 0.42), inset 0 1px 0 rgba(255, 240, 205, 0.16)',
-        }}
+        className="pointer-events-none absolute inset-x-0 top-[4.2%] z-20 flex flex-col items-center text-center px-6 transition-opacity duration-300"
+        style={{ opacity: isOpening ? 0 : 1 }}
       >
-        {/* Top subtle gold perforation stitch line */}
-        <div
-          className="w-full h-[2px] mt-[2px]"
-          style={{
-            backgroundImage:
-              'repeating-linear-gradient(90deg, rgba(244,218,162,0.58) 0px, rgba(244,218,162,0.58) 6px, transparent 6px, transparent 11px)',
-          }}
-        />
-        {/* Delicate woven champagne-gold festive diamond/star embroidery along ribbon center */}
-        <svg
-          aria-hidden="true"
-          className="w-full h-[14px] opacity-80"
-          preserveAspectRatio="none"
-        >
-          <defs>
-            <pattern id="attic-ribbon-embroidery" width="44" height="14" patternUnits="userSpaceOnUse">
-              <line x1="0" y1="7" x2="14" y2="7" stroke="rgba(242,216,158,0.28)" strokeWidth="0.8" />
-              <path
-                d="M22 2.5 L23.4 5.7 L26.5 7 L23.4 8.3 L22 11.5 L20.6 8.3 L17.5 7 L20.6 5.7 Z"
-                fill="#efd294"
-              />
-              <circle cx="10" cy="7" r="1.1" fill="#e6c480" opacity="0.72" />
-              <circle cx="34" cy="7" r="1.1" fill="#e6c480" opacity="0.72" />
-              <line x1="30" y1="7" x2="44" y2="7" stroke="rgba(242,216,158,0.28)" strokeWidth="0.8" />
-            </pattern>
-          </defs>
-          <rect width="100%" height="100%" fill="url(#attic-ribbon-embroidery)" />
-        </svg>
-        {/* Bottom subtle gold perforation stitch line */}
-        <div
-          className="w-full h-[2px] mb-[2px]"
-          style={{
-            backgroundImage:
-              'repeating-linear-gradient(90deg, rgba(244,218,162,0.58) 0px, rgba(244,218,162,0.58) 6px, transparent 6px, transparent 11px)',
-          }}
-        />
+        <div className="font-cinzel text-[9px] sm:text-[10px] tracking-[0.32em] uppercase text-[#dfc082]/75">
+          Secret Attic · Upstairs
+        </div>
+        <div className="mt-0.5 font-calligraphy text-[22px] sm:text-[26px] tracking-[0.14em] text-[#f5e7cb]/92 drop-shadow-[0_3px_12px_rgba(0,0,0,0.65)]">
+          秘密阁楼
+        </div>
       </div>
 
-      {/* Active Moving Tear Pull-Tab & Curled Back Satin Ribbon Tail (dead-center on y = 50% at exact `pct%`!) */}
+      {/* =====================================================================
+          VERTICAL PULL-DOWN HEMP CORD + ANTIQUE BRASS RING & CRIMSON TASSEL
+          THE PULL CORD EXTENSION IS THE LIVE LOADING PROGRESS INDICATOR!
+         ===================================================================== */}
       <div
-        ref={pullTabRef}
+        ref={cordWrapRef}
+        data-attic-pull-cord="true"
         aria-hidden="true"
-        data-attic-tear-tab="true"
-        className="pointer-events-none absolute top-1/2 z-30 flex items-center"
-        style={{
-          left: '0%',
-          transform: 'translate(-84%, -50%)',
-        }}
+        className="pointer-events-none absolute left-1/2 top-[16%] z-30 flex flex-col items-center will-change-transform"
+        style={{ transform: 'translate3d(-50%, 0, 0)' }}
       >
-        {/* Curled-back champagne-gold reverse satin tail of the peeled forest-green rip-ribbon */}
+        {/* Top brass ceiling eyelet eyelet anchor */}
         <div
-          className="relative w-[56px] sm:w-[76px] h-[28px] rounded-l-full shadow-[0_6px_18px_rgba(0,0,0,0.5)] border-y border-l overflow-hidden"
+          className="w-5 h-5 rounded-full border-2 shadow-[0_4px_12px_rgba(0,0,0,0.7)] flex items-center justify-center"
           style={{
-            background:
-              'linear-gradient(90deg, rgba(210, 184, 134, 0.18) 0%, #dfc798 34%, #f7ecd4 68%, #d2b378 92%, #9a7a42 100%)',
-            borderColor: 'rgba(235, 204, 138, 0.72)',
+            background: 'radial-gradient(circle at 35% 32%, #f1d394 0%, #a57c3c 72%, #593e1a 100%)',
+            borderColor: '#f5dc9f',
           }}
         >
-          {/* Subtle inner satin fold crease line */}
-          <div className="absolute inset-x-0 top-[4px] h-px bg-[#fff8e8]/55" />
-          <div className="absolute inset-x-0 bottom-[4px] h-px bg-[#7a5a2b]/28" />
+          <span className="w-1.5 h-1.5 rounded-full bg-[#24130a]" />
         </div>
-        {/* Embossed Emerald & Antique-Gold Circular Pull Seal sitting cleanly above the curled satin tail */}
+
+        {/* Braided Vintage Hemp Pull Cord (grows smoothly downward with real loading progress!) */}
         <div
-          className="relative z-10 -ml-3 w-[34px] h-[34px] rounded-full border-2 flex items-center justify-center shadow-[0_6px_22px_rgba(0,0,0,0.62)]"
+          ref={cordLineRef}
+          className="-mt-1 w-[7px] rounded-b-full shadow-[4px_6px_14px_rgba(0,0,0,0.62)]"
           style={{
-            background:
-              'radial-gradient(circle at 34% 30%, #2d7350 0%, #194730 68%, #0e281b 100%)',
-            borderColor: '#efd294',
+            height: '13vh',
+            backgroundImage: `
+              repeating-linear-gradient(
+                135deg,
+                #d7be8f 0px,
+                #d7be8f 3px,
+                #8f6e42 3px,
+                #8f6e42 6px
+              )
+            `,
+            borderLeft: '1px solid rgba(255, 240, 206, 0.35)',
+            borderRight: '1px solid rgba(36, 20, 9, 0.55)',
           }}
+        />
+
+        {/* Swinging Brass Pull Ring + Crimson Velvet & Gold Christmas Tassel */}
+        <div
+          ref={cordHandleRef}
+          className="-mt-1 flex flex-col items-center origin-top will-change-transform"
         >
-          <span className="font-cinzel text-[13px] text-[#f9e7be] leading-none">✦</span>
+          {/* Brass knot collar */}
+          <div
+            className="w-3.5 h-3 rounded-[2px] border shadow-md"
+            style={{
+              background: 'linear-gradient(90deg, #735224 0%, #e5c37e 50%, #6b4b20 100%)',
+              borderColor: 'rgba(248, 224, 168, 0.65)',
+            }}
+          />
+
+          {/* Sculpted Antique-Brass Pull Ring */}
+          <div
+            className="-mt-0.5 w-[46px] h-[46px] sm:w-[52px] sm:h-[52px] rounded-full border-[5.5px] shadow-[0_10px_26px_rgba(0,0,0,0.68),0_0_22px_rgba(240,196,112,0.34)] flex items-center justify-center"
+            style={{
+              borderColor: '#ddb870',
+              boxShadow:
+                '0 10px 26px rgba(0,0,0,0.68), 0 0 24px rgba(240,196,112,0.36), inset 0 2px 4px rgba(255,246,218,0.65), inset 0 -2px 5px rgba(78,50,18,0.75)',
+              background: 'radial-gradient(circle, rgba(255,222,148,0.14) 0%, transparent 66%)',
+            }}
+          >
+            <span className="font-cinzel text-[11px] text-[#f5dc9f]/85">✦</span>
+          </div>
+
+          {/* Delicate Burgundy Velvet & Champagne-Gold Tassel */}
+          <div className="-mt-1 flex flex-col items-center">
+            <div
+              className="w-3 h-2.5 rounded-full border"
+              style={{
+                background: 'linear-gradient(180deg, #ebd094 0%, #a57a38 100%)',
+                borderColor: 'rgba(255, 240, 200, 0.6)',
+              }}
+            />
+            <div
+              className="w-5 h-9 sm:h-11 rounded-b-[6px] shadow-[0_8px_18px_rgba(0,0,0,0.58)]"
+              style={{
+                background:
+                  'repeating-linear-gradient(90deg, #5d1420 0px, #8c2233 2.5px, #490d17 4.5px)',
+                clipPath: 'polygon(22% 0%, 78% 0%, 100% 100%, 0% 100%)',
+              }}
+            />
+          </div>
         </div>
+      </div>
+
+      {/* Quiet Bottom Status Readout / Error Retry Card */}
+      <div
+        ref={statusPillRef}
+        className="absolute inset-x-0 bottom-[5%] sm:bottom-[5.5%] z-30 flex flex-col items-center px-6 text-center"
+      >
+        {isError ? (
+          <div
+            className="handmade-cotton-paper max-w-[300px] w-full px-5 py-4 rounded-[3px] border shadow-2xl space-y-3"
+            style={{ borderColor: 'rgba(202, 169, 108, 0.68)' }}
+          >
+            <p className="text-[12px] text-[#7d2431] leading-relaxed">
+              {loadState.errorMessage || '阁楼空间资源加载失败，请重试'}
+            </p>
+            {onRetry && (
+              <button
+                type="button"
+                onClick={onRetry}
+                className="inline-flex items-center justify-center gap-1.5 px-4 py-1.5 rounded-[2px] border text-[11.5px] tracking-[0.16em] text-[#25150c] hover:bg-[#8a6c4c]/12 cursor-pointer transition-colors"
+                style={{ borderColor: 'rgba(138, 108, 76, 0.48)' }}
+              >
+                <RotateCcw size={12} strokeWidth={1.6} />
+                <span>重新拉开阁楼</span>
+              </button>
+            )}
+          </div>
+        ) : (
+          <div
+            className="inline-flex items-center gap-2.5 px-4 py-1.5 rounded-full border backdrop-blur-sm shadow-[0_8px_24px_rgba(0,0,0,0.48)]"
+            style={{
+              background: 'rgba(22, 11, 6, 0.78)',
+              borderColor: 'rgba(224, 188, 122, 0.36)',
+            }}
+          >
+            <span className="w-1.5 h-1.5 rounded-full bg-[#f0cd84] shadow-[0_0_8px_rgba(240,205,132,0.9)]" />
+            <span className="text-[11px] tracking-[0.14em] text-[#f5ebd8]">
+              {loadState.stageLabel}
+            </span>
+            <span
+              ref={pctTextRef}
+              className="font-cinzel text-[10.5px] tracking-[0.16em] tabular-nums text-[#ecd092]"
+            >
+              {pct}%
+            </span>
+          </div>
+        )}
       </div>
     </div>
   );

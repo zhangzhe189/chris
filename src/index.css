@@ -40,6 +40,10 @@
   font-family: 'Caveat', 'Noto Serif SC', cursive;
 }
 
+.font-calligraphy {
+  font-family: 'Ma Shan Zheng', 'STKaiti', 'Kaiti SC', 'KaiTi', 'Noto Serif SC', serif;
+}
+
 /* Editorial slim scrollbar */
 .custom-scrollbar::-webkit-scrollbar {
   width: 3px;
@@ -370,4 +374,65 @@
 /* Tactile antique-gold highlight when pointing at a modal button via hand gesture */
 [data-gesture-hovered='true'] {
   box-shadow: 0 0 0 1.5px rgba(216, 183, 123, 0.78), 0 0 14px rgba(216, 183, 123, 0.30) !important;
+}
+
+/* =====================================================================
+   DRIFTING SECRET ATTIC ENVELOPE & HANDMADE COTTON PAPER TEXTURE
+   ===================================================================== */
+.handmade-cotton-paper {
+  background-color: #f3ead8;
+  background-image:
+    radial-gradient(ellipse 92% 88% at 50% 45%, rgba(252, 247, 236, 0.78) 0%, rgba(242, 230, 208, 0.25) 62%, rgba(182, 146, 98, 0.32) 100%),
+    radial-gradient(circle at 14% 12%, rgba(255, 253, 246, 0.62) 0%, transparent 44%),
+    radial-gradient(circle at 88% 90%, rgba(190, 152, 102, 0.24) 0%, transparent 48%),
+    linear-gradient(180deg, transparent 49.4%, rgba(124, 90, 52, 0.085) 50%, rgba(255, 252, 244, 0.22) 50.6%, transparent 51.4%);
+}
+
+@keyframes envelope-drift-down {
+  0% {
+    opacity: 0;
+    transform: translate3d(-44px, -58vh, 0) rotate(-15deg) scale(0.84);
+  }
+  28% {
+    opacity: 1;
+    transform: translate3d(30px, -28vh, 0) rotate(8.5deg) scale(0.93);
+  }
+  58% {
+    opacity: 1;
+    transform: translate3d(-18px, -8vh, 0) rotate(-5.2deg) scale(0.98);
+  }
+  82% {
+    opacity: 1;
+    transform: translate3d(6px, 4px, 0) rotate(1.8deg) scale(1.01);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) rotate(0deg) scale(1);
+  }
+}
+
+.animate-envelope-drift {
+  animation: envelope-drift-down 1320ms cubic-bezier(0.25, 0.78, 0.32, 1) both;
+}
+
+@keyframes secret-letter-rise {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, 22px, 0) scale(0.95);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+.animate-secret-letter-rise {
+  animation: secret-letter-rise 560ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-envelope-drift,
+  .animate-secret-letter-rise {
+    animation: none !important;
+  }
 }
