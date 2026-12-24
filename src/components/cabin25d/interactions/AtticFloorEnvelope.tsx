@@ -132,7 +132,7 @@ export function AtticFloorEnvelope({
           onMouseEnter={() => setHovered(true)}
           onMouseLeave={() => setHovered(false)}
           aria-label="拾起落在地面上的秘密信封并展开"
-          className={`pointer-events-auto relative block w-[126px] sm:w-[152px] h-[82px] sm:h-[96px] rounded-[2px] border cursor-pointer focus:outline-none ${
+          className={`pointer-events-auto relative block w-[126px] sm:w-[152px] h-[82px] sm:h-[96px] rounded-[2px] border cursor-pointer focus:outline-none data-[gesture-hovered=true]:brightness-110 ${
             shouldAnimate ? 'animate-attic-ceiling-drop' : ''
           }`}
           style={{

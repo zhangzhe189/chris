@@ -330,13 +330,13 @@ const WINDOW_SNOW_FRAG = /* glsl */ `
   void main() {
     float mask = texture2D(uMaskTex, vUv).r;
     if (mask < 0.04) discard;
-    // Rich 3-depth winter snowfall outside the attic panes: far fine snow + plump mid flakes + near soft bokeh flakes
-    float farFlakes = snowLayer(vUv, 21.0, 0.18, 0.20, 0.165, 0.54) * 0.62;
-    float midFlakes = snowLayer(vUv + vec2(0.37, 0.19), 11.5, 0.30, 0.26, 0.215, 0.60) * 0.92;
-    float nearFlakes = snowLayer(vUv + vec2(0.71, 0.53), 6.8, 0.44, 0.34, 0.255, 0.72) * 0.96;
+    // Delicate, crisp multi-depth winter snow outside the attic panes (natural scale, zero oversized blobs)
+    float farFlakes = snowLayer(vUv, 30.0, 0.16, 0.16, 0.088, 0.56) * 0.48;
+    float midFlakes = snowLayer(vUv + vec2(0.37, 0.19), 19.5, 0.25, 0.22, 0.108, 0.62) * 0.74;
+    float nearFlakes = snowLayer(vUv + vec2(0.71, 0.53), 13.5, 0.34, 0.28, 0.122, 0.76) * 0.70;
     float snow = clamp(farFlakes + midFlakes + nearFlakes, 0.0, 1.0) * mask * uOpacity;
     if (snow < 0.005) discard;
-    vec3 col = vec3(0.91, 0.95, 1.0);
+    vec3 col = vec3(0.87, 0.92, 1.0);
     gl_FragColor = vec4(col * snow, snow);
   }
 `;
@@ -436,6 +436,8 @@ export interface HiddenAtticGaussianSceneProps {
   soundEnabled?: boolean;
   onTriggerCoreTarget: (targetId: AtticCoreTargetId) => void;
   onTriggerHiddenLetter?: () => void;
+  /** Cycles the global background holiday soundtrack when user interacts with the attic music box */
+  onCycleSoundtrack?: () => string;
   /** Reserved extension hook for future attic objects (bouquet, book, wreath, jewelry box, window) */
   onTriggerExtensionTarget?: (targetId: AtticExtensionTargetId) => void;
   onLoadProgress?: (state: CabinLoadState) => void;
@@ -462,6 +464,7 @@ interface ProjectedPin {
  */
 export function HiddenAtticGaussianScene({
   viewPreset,
+  onSelectViewPreset,
   resetViewNonce,
   showHotspots,
   activeTarget,
@@ -470,6 +473,7 @@ export function HiddenAtticGaussianScene({
   soundEnabled = true,
   onTriggerCoreTarget,
   onTriggerHiddenLetter,
+  onCycleSoundtrack,
   onLoadProgress,
   onFallbackTo25D,
   isLite,
@@ -485,6 +489,8 @@ export function HiddenAtticGaussianScene({
 
   const viewPresetRef = useRef(viewPreset);
   viewPresetRef.current = viewPreset;
+  const onSelectViewPresetRef = useRef(onSelectViewPreset);
+  onSelectViewPresetRef.current = onSelectViewPreset;
   const showHotspotsRef = useRef(showHotspots);
   showHotspotsRef.current = showHotspots;
   const activeTargetRef = useRef(activeTarget);
@@ -499,6 +505,8 @@ export function HiddenAtticGaussianScene({
   onTriggerRef.current = onTriggerCoreTarget;
   const onTriggerHiddenLetterRef = useRef(onTriggerHiddenLetter);
   onTriggerHiddenLetterRef.current = onTriggerHiddenLetter;
+  const onCycleSoundtrackRef = useRef(onCycleSoundtrack);
+  onCycleSoundtrackRef.current = onCycleSoundtrack;
   const onLoadProgressRef = useRef(onLoadProgress);
   onLoadProgressRef.current = onLoadProgress;
   const onFallbackRef = useRef(onFallbackTo25D);
@@ -1113,7 +1121,7 @@ export function HiddenAtticGaussianScene({
               uniforms: {
                 uMaskTex: { value: winMaskTex },
                 uTime: { value: 0 },
-                uOpacity: { value: isLite ? 0.56 : 0.78 },
+                uOpacity: { value: isLite ? 0.42 : 0.60 },
               },
               transparent: true,
               depthTest: false,
@@ -1425,7 +1433,12 @@ export function HiddenAtticGaussianScene({
         } else if (hit === 'jewelry-box') {
           livingCtrl.triggerMusicBox(sfxOn);
           if (pos) triggerSparklesAtPos(pos, 14);
-          showWhisperToast(getAtticLivingTargetById('jewelry-box').toastZh ?? '');
+          const nextTrackTitle = onCycleSoundtrackRef.current?.();
+          showWhisperToast(
+            nextTrackTitle
+              ? `复古唱片音乐盒 · 已切换《${nextTrackTitle}》`
+              : (getAtticLivingTargetById('jewelry-box').toastZh ?? '')
+          );
         } else if (hit === 'bench-book') {
           livingCtrl.triggerBook(sfxOn);
           if (pos) triggerSparklesAtPos(pos, 8);
@@ -1717,6 +1730,17 @@ export function HiddenAtticGaussianScene({
     let lastGestureHoverId: AtticCoreTargetId | AtticLivingTargetId | null = null;
     let lastGestureHoverAt = 0;
     let magnetTargetId: AtticCoreTargetId | AtticLivingTargetId | null = null;
+    let fistOverviewHoldStart = 0;
+    let fistOverviewTriggered = false;
+    let palmHoldStart = 0;
+    let palmAdjustedSinceSnap = false;
+    let palmSnappedThisHold = false;
+    const ATTIC_PRESET_LABELS: Record<AtticViewPreset, string> = {
+      overview: '阁楼全景',
+      desk: '左侧书桌',
+      bed: '窗前床榻',
+      memories: '礼物与相框',
+    };
     const ATTIC_BG_SURFACE_IDS = new Set<string>(['window-view']);
 
     const resolveAtticGestureTargetWithMagnet = (
@@ -2002,7 +2026,32 @@ export function HiddenAtticGaussianScene({
         const isNewSample = gf.timestamp !== lastGestureTimestamp;
         lastGestureTimestamp = gf.timestamp;
 
-        if (gf.gesture === 'FIST' || gf.gesture === 'IDLE') {
+        if (gf.gesture === 'FIST') {
+          if (gestureHoverOwned) {
+            setHoveredState(null);
+            gestureHoverOwned = false;
+          }
+          gf.hoveredTargetId = null;
+          gf.isMagnetSnapped = false;
+          magnetTargetId = null;
+          palmHoldStart = 0;
+          palmAdjustedSinceSnap = false;
+          palmSnappedThisHold = false;
+          // Hold FIST briefly (0.42s) -> smoothly return to Overview (阁楼全景)!
+          if (fistOverviewHoldStart === 0) {
+            fistOverviewHoldStart = now;
+          } else if (!fistOverviewTriggered && now - fistOverviewHoldStart >= 420) {
+            fistOverviewTriggered = true;
+            applyPresetPose('overview');
+            onSelectViewPresetRef.current?.('overview');
+            showWhisperToast('手势视角 · 已切换至阁楼全景');
+          }
+        } else if (gf.gesture === 'IDLE') {
+          fistOverviewHoldStart = 0;
+          fistOverviewTriggered = false;
+          palmHoldStart = 0;
+          palmAdjustedSinceSnap = false;
+          palmSnappedThisHold = false;
           if (gestureHoverOwned) {
             setHoveredState(null);
             gestureHoverOwned = false;
@@ -2011,6 +2060,8 @@ export function HiddenAtticGaussianScene({
           gf.isMagnetSnapped = false;
           magnetTargetId = null;
         } else if (gf.gesture === 'OPEN_PALM') {
+          fistOverviewHoldStart = 0;
+          fistOverviewTriggered = false;
           if (gestureHoverOwned) {
             setHoveredState(null);
             gestureHoverOwned = false;
@@ -2019,6 +2070,14 @@ export function HiddenAtticGaussianScene({
           gf.isMagnetSnapped = false;
           magnetTargetId = null;
           if (isNewSample && !prefersReducedMotion) {
+            const moveMag = Math.hypot(gf.palmDx, gf.palmDy);
+            if (moveMag > 0.0042) {
+              palmAdjustedSinceSnap = true;
+              palmSnappedThisHold = false;
+              palmHoldStart = now;
+            } else if (palmHoldStart === 0) {
+              palmHoldStart = now;
+            }
             const limG = getLimits();
             const yawSens = isMobileProfile ? 1.15 : 1.45;
             const pitchSens = isMobileProfile ? 0.72 : 0.88;
@@ -2033,9 +2092,35 @@ export function HiddenAtticGaussianScene({
               limG.maxPitchRad
             );
           }
+          // Hold open palm steady (0.62s) after adjusting -> snap smoothly to the nearest visual anchor!
+          if (
+            palmAdjustedSinceSnap &&
+            !palmSnappedThisHold &&
+            palmHoldStart > 0 &&
+            now - palmHoldStart >= 620
+          ) {
+            palmSnappedThisHold = true;
+            palmAdjustedSinceSnap = false;
+            const curLookX =
+              presetCur.targetFrac[0] - Math.sin(freeCur.yaw) * 0.95;
+            const nearest: AtticViewPreset =
+              curLookX < -0.075
+                ? 'desk'
+                : curLookX > 0.075
+                  ? 'memories'
+                  : 'bed';
+            applyPresetPose(nearest);
+            onSelectViewPresetRef.current?.(nearest);
+            showWhisperToast(`手势视角 · 已切换至${ATTIC_PRESET_LABELS[nearest]}`);
+          }
           pointerTarget.nx *= 0.88;
           pointerTarget.ny *= 0.88;
         } else if (gf.gesture === 'POINT' || gf.gesture === 'PINCH') {
+          fistOverviewHoldStart = 0;
+          fistOverviewTriggered = false;
+          palmHoldStart = 0;
+          palmAdjustedSinceSnap = false;
+          palmSnappedThisHold = false;
           const rect = renderer.domElement.getBoundingClientRect();
           if (gf.gesture === 'POINT') {
             const res = resolveAtticGestureTargetWithMagnet(
@@ -2089,6 +2174,11 @@ export function HiddenAtticGaussianScene({
         }
         magnetTargetId = null;
         lastGestureHoverId = null;
+        fistOverviewHoldStart = 0;
+        fistOverviewTriggered = false;
+        palmHoldStart = 0;
+        palmAdjustedSinceSnap = false;
+        palmSnappedThisHold = false;
       } else if (gf) {
         gf.isMagnetSnapped = false;
         magnetTargetId = null;
@@ -2213,9 +2303,9 @@ export function HiddenAtticGaussianScene({
       }
       if (windowSnowMat) {
         windowSnowMat.uniforms.uTime.value = snowElapsed;
-        const baseSnowOp = isLite ? 0.56 : 0.78;
+        const baseSnowOp = isLite ? 0.42 : 0.60;
         windowSnowMat.uniforms.uOpacity.value =
-          Math.min(1.0, baseSnowOp + ls.windowFlurry * 0.28) * snowCurtainFade;
+          Math.min(0.92, baseSnowOp + ls.windowFlurry * 0.28) * snowCurtainFade;
       }
       for (let i = 0; i < lightHalos.length; i++) {
         const h = lightHalos[i];

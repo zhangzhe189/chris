@@ -386,6 +386,29 @@ export function CabinGestureOverlay({
       onDismissModalRef.current?.();
     };
 
+    const findLandedFloorEnvelope = (
+      clientX: number,
+      clientY: number,
+      holdLock: boolean
+    ): { el: HTMLElement; cx: number; cy: number } | null => {
+      const layer = document.querySelector('[data-attic-floor-envelope-layer="true"]');
+      if (!layer || layer.getAttribute('data-attic-envelope-landed') !== 'true') return null;
+      const el = layer.querySelector('[data-attic-fallen-envelope="true"]') as HTMLElement | null;
+      if (!el) return null;
+      const r = el.getBoundingClientRect();
+      if (r.width <= 0 || r.height <= 0) return null;
+      const cx = r.left + r.width * 0.5;
+      const cy = r.top + r.height * 0.5;
+      const dx = Math.max(r.left - clientX, 0, clientX - r.right);
+      const dy = Math.max(r.top - clientY, 0, clientY - r.bottom);
+      const edgeDist = Math.hypot(dx, dy);
+      const captureR = holdLock ? 180 : mobile ? 98 : 136;
+      if (edgeDist <= captureR) {
+        return { el, cx, cy };
+      }
+      return null;
+    };
+
     const findNearbyModalButton = (
       clientX: number,
       clientY: number,
@@ -448,9 +471,10 @@ export function CabinGestureOverlay({
       const useSceneMagnet = !interactionLockedRef.current && gf.isMagnetSnapped;
       let drawPxX = (useSceneMagnet ? gf.snappedX : px) * vw;
       let drawPxY = (useSceneMagnet ? gf.snappedY : py) * vh;
-      if (interactionLockedRef.current && modalSnapPx) {
-        drawPxX = px * vw + (modalSnapPx.x - px * vw) * 0.74;
-        drawPxY = py * vh + (modalSnapPx.y - py * vh) * 0.74;
+      if (modalSnapPx) {
+        const pullWeight = interactionLockedRef.current ? 0.74 : 0.80;
+        drawPxX = px * vw + (modalSnapPx.x - px * vw) * pullWeight;
+        drawPxY = py * vh + (modalSnapPx.y - py * vh) * pullWeight;
       }
 
       wrap.style.transform = `translate3d(${drawPxX.toFixed(1)}px, ${drawPxY.toFixed(1)}px, 0)`;
@@ -617,13 +641,41 @@ export function CabinGestureOverlay({
           }
         }
       } else {
-        clearModalHover();
         if (fistHoldStartRef.current !== null) {
           fistHoldStartRef.current = null;
           setFistClosing(false);
           if (fistProgressBarRef.current) {
             fistProgressBarRef.current.style.width = '0%';
           }
+        }
+        // Allow hand-gesture POINT + strong magnetic PINCH directly onto the fallen 1F floor envelope!
+        const vw = window.innerWidth || 1280;
+        const vh = window.innerHeight || 720;
+        if (out.isPresent && (out.gesture === 'POINT' || out.gesture === 'PINCH')) {
+          const hitEnv = findLandedFloorEnvelope(
+            (out.pinchFired ? out.pinchX : out.pointerX) * vw,
+            (out.pinchFired ? out.pinchY : out.pointerY) * vh,
+            out.pinchLockPhase !== 'FREE' || Boolean(modalHoveredElRef.current?.hasAttribute('data-attic-fallen-envelope'))
+          );
+          if (hitEnv) {
+            setModalHoverEl(hitEnv.el);
+            modalHovering = true;
+            modalSnapPx = { x: hitEnv.cx, y: hitEnv.cy };
+            gestureFrameRef.current.isMagnetSnapped = true;
+            gestureFrameRef.current.snappedX = hitEnv.cx / vw;
+            gestureFrameRef.current.snappedY = hitEnv.cy / vh;
+            gestureFrameRef.current.hoveredTargetId = 'attic-floor-envelope';
+            if (out.pinchFired) {
+              gestureFrameRef.current.consumedPinchSequence = gestureFrameRef.current.pinchSequence;
+              gestureFrameRef.current.sceneCooldownUntil = nowMs + 420;
+              clearModalHover();
+              hitEnv.el.click();
+            }
+          } else {
+            clearModalHover();
+          }
+        } else {
+          clearModalHover();
         }
       }
 
@@ -1131,8 +1183,8 @@ export function CabinGestureOverlay({
                 <>
                   <span>食指 · 轻移控光点</span>
                   <span>捏合 · 触发互动</span>
-                  <span>张掌 · 移动镜头</span>
-                  <span>握拳 · 停顿/复位手位</span>
+                  <span>张掌 · 移镜/停顿切锚点</span>
+                  <span>握拳 · 保持回全景</span>
                 </>
               )}
             </div>

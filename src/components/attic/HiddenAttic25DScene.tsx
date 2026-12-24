@@ -29,6 +29,7 @@ interface HiddenAttic25DSceneProps {
   soundEnabled?: boolean;
   onTriggerCoreTarget: (targetId: AtticCoreTargetId) => void;
   onTriggerHiddenLetter?: () => void;
+  onCycleSoundtrack?: () => string;
   onLoadProgress?: (state: CabinLoadState) => void;
   isLite: boolean;
 }
@@ -52,6 +53,7 @@ export function HiddenAttic25DScene({
   soundEnabled = true,
   onTriggerCoreTarget,
   onTriggerHiddenLetter,
+  onCycleSoundtrack,
   onLoadProgress,
   isLite,
 }: HiddenAttic25DSceneProps) {
@@ -162,7 +164,12 @@ export function HiddenAttic25DScene({
       });
     } else if (id === 'jewelry-box') {
       playAtticAcousticCue('music-box', soundEnabled);
-      showToast(getAtticLivingTargetById('jewelry-box').toastZh ?? '');
+      const nextTitle = onCycleSoundtrack?.();
+      showToast(
+        nextTitle
+          ? `复古唱片音乐盒 · 已切换《${nextTitle}》`
+          : (getAtticLivingTargetById('jewelry-box').toastZh ?? '')
+      );
     } else if (id === 'bench-book') {
       playAtticAcousticCue('book', soundEnabled);
       showToast(getAtticLivingTargetById('bench-book').toastZh ?? '');
@@ -268,15 +275,15 @@ export function HiddenAttic25DScene({
     };
     maskImg.src = assets.windowMask;
 
-    const count = isLite ? 42 : 78;
+    const count = isLite ? 34 : 62;
     const flakes = Array.from({ length: count }, (_, i) => {
       const tier = i % 7 === 0 ? 2 : i % 3 === 0 ? 1 : 0;
       return {
         x: ((i * 73.1) % 100) / 100,
         y: ((i * 41.7) % 100) / 100,
-        r: tier === 2 ? 2.7 + (i % 2) * 0.85 : tier === 1 ? 1.85 + (i % 2) * 0.45 : 1.25 + (i % 2) * 0.3,
-        vy: tier === 2 ? 0.115 + (i % 3) * 0.02 : tier === 1 ? 0.082 + (i % 3) * 0.018 : 0.052 + (i % 3) * 0.015,
-        alpha: tier === 2 ? 0.90 : tier === 1 ? 0.78 : 0.62,
+        r: tier === 2 ? 1.55 + (i % 2) * 0.3 : tier === 1 ? 1.15 + (i % 2) * 0.25 : 0.8 + (i % 2) * 0.2,
+        vy: tier === 2 ? 0.088 + (i % 3) * 0.015 : tier === 1 ? 0.064 + (i % 3) * 0.014 : 0.044 + (i % 3) * 0.012,
+        alpha: tier === 2 ? 0.74 : tier === 1 ? 0.62 : 0.48,
         phase: i * 1.7,
       };
     });
@@ -411,7 +418,7 @@ export function HiddenAttic25DScene({
             top: `${wy0 * 100}%`,
             width: `${(wx1 - wx0) * 100}%`,
             height: `${(wy1 - wy0) * 100}%`,
-            opacity: curtainsClosed ? 0 : 0.9,
+            opacity: curtainsClosed ? 0 : 0.78,
           }}
         />
 

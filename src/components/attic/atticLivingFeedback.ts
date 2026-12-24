@@ -133,10 +133,10 @@ export const ATTIC_LIVING_TARGETS: AtticLivingTargetDef[] = [
   },
   {
     id: 'jewelry-box',
-    labelZh: '复古音乐盒',
+    labelZh: '复古唱片音乐盒',
     labelEn: 'Music Box',
-    hintZh: '轻拨发条，奏响一段冬夜八音盒旋律',
-    toastZh: '复古音乐盒 · 响起一段轻柔冬夜旋律',
+    hintZh: '轻触切换下一首圣诞背景音乐',
+    toastZh: '复古唱片音乐盒 · 已切换圣诞旋律',
     desktopUvRect: [0.862, 0.602, 0.935, 0.684],
     mobileUvRect: [0.922, 0.616, 0.998, 0.654],
     auraColor: [1.0, 0.85, 0.52],

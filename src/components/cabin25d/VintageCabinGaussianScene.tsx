@@ -646,6 +646,7 @@ export function VintageCabinGaussianScene({
   ambience,
   onAmbiencePatch,
   viewPreset,
+  onSelectViewPreset,
   resetViewNonce = 0,
   showHotspots = false,
   onTriggerInteractiveTarget,
@@ -681,6 +682,8 @@ export function VintageCabinGaussianScene({
   onExitToOutdoorRef.current = onExitToOutdoor;
   const viewPresetRef = useRef(viewPreset);
   viewPresetRef.current = viewPreset;
+  const onSelectViewPresetRef = useRef(onSelectViewPreset);
+  onSelectViewPresetRef.current = onSelectViewPreset;
   const resetNonceRef = useRef(resetViewNonce);
   resetNonceRef.current = resetViewNonce;
   const showHotspotsRef = useRef(showHotspots);
@@ -2324,6 +2327,11 @@ export function VintageCabinGaussianScene({
     let lastGestureHoverId: CabinInteractiveTarget | CabinLivingTargetId | null = null;
     let lastGestureHoverAt = 0;
     let magnetTargetId: CabinInteractiveTarget | CabinLivingTargetId | null = null;
+    let fistOverviewHoldStart = 0;
+    let fistOverviewTriggered = false;
+    let palmHoldStart = 0;
+    let palmAdjustedSinceSnap = false;
+    let palmSnappedThisHold = false;
     const BACKGROUND_LIVING_IDS = new Set<string>([
       'tree-lights',
       'fireplace-hearth',
@@ -2636,7 +2644,7 @@ export function VintageCabinGaussianScene({
         }
 
         if (gf.gesture === 'FIST') {
-          // Fist: immediately halt camera movement, clear Hover & magnet, act as trackpad clutch
+          // Fist: immediately halt camera movement; holding 0.42s returns cleanly to Overview (全景)!
           freeTarget.yaw = freeCurrent.yaw;
           freeTarget.pitch = freeCurrent.pitch;
           if (gestureHoverOwned || hoveredTargetCur !== null) {
@@ -2648,8 +2656,24 @@ export function VintageCabinGaussianScene({
           magnetTargetId = null;
           lastGestureHoverId = null;
           lastPinchSequence = gf.pinchSequence;
+          palmHoldStart = 0;
+          palmAdjustedSinceSnap = false;
+          palmSnappedThisHold = false;
+          if (fistOverviewHoldStart === 0) {
+            fistOverviewHoldStart = now;
+          } else if (!fistOverviewTriggered && now - fistOverviewHoldStart >= 420) {
+            fistOverviewTriggered = true;
+            if (activePreset !== 'overview' || Math.abs(freeCurrent.yaw) > 0.02 || Math.abs(freeCurrent.pitch) > 0.02) {
+              activePreset = 'overview';
+              resetFreeControls();
+              applyPresetTargets('overview', prefersReducedMotion);
+              onSelectViewPresetRef.current?.('overview');
+            }
+          }
         } else if (gf.gesture === 'OPEN_PALM') {
-          // Open Palm: smooth camera yaw/pitch control clamped strictly inside Gaussian safe angles (no black edges!)
+          fistOverviewHoldStart = 0;
+          fistOverviewTriggered = false;
+          // Open Palm: smooth camera yaw/pitch control; holding steady (0.62s) snaps to nearest visual anchor!
           if (gestureHoverOwned) {
             setHoveredTargetState(null);
             gestureHoverOwned = false;
@@ -2658,6 +2682,14 @@ export function VintageCabinGaussianScene({
           gf.isMagnetSnapped = false;
           magnetTargetId = null;
           if (isNewSample && !prefersReducedMotion) {
+            const moveMag = Math.hypot(gf.palmDx, gf.palmDy);
+            if (moveMag > 0.0042) {
+              palmAdjustedSinceSnap = true;
+              palmSnappedThisHold = false;
+              palmHoldStart = now;
+            } else if (palmHoldStart === 0) {
+              palmHoldStart = now;
+            }
             const yawSens = isMobileProfile ? 1.15 : 1.48;
             const pitchSens = isMobileProfile ? 0.72 : 0.88;
             const maxYaw =
@@ -2687,10 +2719,36 @@ export function VintageCabinGaussianScene({
               maxPitch
             );
           }
+          if (
+            palmAdjustedSinceSnap &&
+            !palmSnappedThisHold &&
+            palmHoldStart > 0 &&
+            now - palmHoldStart >= 620
+          ) {
+            palmSnappedThisHold = true;
+            palmAdjustedSinceSnap = false;
+            const curLookX =
+              activePresets[activePreset].targetFrac[0] - Math.sin(freeCurrent.yaw) * 0.95;
+            const nearest: CabinViewPreset =
+              curLookX < -0.07
+                ? 'fireplace'
+                : curLookX > 0.085
+                  ? 'memories'
+                  : 'tree';
+            activePreset = nearest;
+            resetFreeControls();
+            applyPresetTargets(nearest, prefersReducedMotion);
+            onSelectViewPresetRef.current?.(nearest);
+          }
           // Softly neutralize idle mouse parallax so hand orbit stays smooth & centered
           pointerTarget.nx *= 0.88;
           pointerTarget.ny *= 0.88;
         } else if (gf.gesture === 'POINT' || gf.gesture === 'PINCH') {
+          fistOverviewHoldStart = 0;
+          fistOverviewTriggered = false;
+          palmHoldStart = 0;
+          palmAdjustedSinceSnap = false;
+          palmSnappedThisHold = false;
           const rect = renderer.domElement.getBoundingClientRect();
           if (gf.gesture === 'POINT') {
             const res = resolveGestureTargetWithMagnet(
@@ -2746,6 +2804,11 @@ export function VintageCabinGaussianScene({
         }
         magnetTargetId = null;
         lastGestureHoverId = null;
+        fistOverviewHoldStart = 0;
+        fistOverviewTriggered = false;
+        palmHoldStart = 0;
+        palmAdjustedSinceSnap = false;
+        palmSnappedThisHold = false;
       } else if (gf) {
         gf.isMagnetSnapped = false;
         magnetTargetId = null;

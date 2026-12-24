@@ -7,6 +7,7 @@ import {
   saveAppearanceId,
 } from './config/appearances';
 import {
+  BUILTIN_SOUNDTRACKS,
   getDefaultTrackIdForAppearance,
   getSoundtrackById,
   loadSavedSoundtrackId,
@@ -183,11 +184,11 @@ function detectCabinEngineMode(): CabinEngineMode {
   return 'gaussian';
 }
 
-const OUTDOOR_ATMOSPHERE_STORAGE_KEY = 'christmas-wonderland:outdoor-atmosphere:v1';
+const OUTDOOR_ATMOSPHERE_STORAGE_KEY = 'christmas-wonderland:outdoor-atmosphere:v2';
 
 const DEFAULT_OUTDOOR_ATMOSPHERE: OutdoorAtmosphereState = {
   aurora: true,
-  snowIntensity: 76,
+  snowIntensity: 100,
   smoke: true,
   treeGlow: true,
 };
@@ -231,16 +232,16 @@ function detectInitialCabinView(): CabinViewPreset {
   return 'overview';
 }
 
-const CABIN_AMBIENCE_STORAGE_KEY = 'christmas-wonderland:cabin-ambience:v2';
+const CABIN_AMBIENCE_STORAGE_KEY = 'christmas-wonderland:cabin-ambience:v3';
 
 const DEFAULT_CABIN_AMBIENCE: CabinAmbienceState = {
-  fireIntensity: 62,
-  treeLightBrightness: 74,
+  fireIntensity: 55,
+  treeLightBrightness: 100,
   treeLightsMode: 'twinkle',
   windowBackdrop: 'classic-moon',
-  snowIntensity: 48,
-  fireAmbienceEnabled: false,
-  fireAmbienceVolume: 55,
+  snowIntensity: 100,
+  fireAmbienceEnabled: true,
+  fireAmbienceVolume: 100,
   parallaxEnabled: true,
   deskLampOn: true,
 };
@@ -329,6 +330,7 @@ export function App() {
     'hidden'
   );
   const [atticSecretLetterOpen, setAtticSecretLetterOpen] = useState(false);
+  const cabinGestureBeforeLetterRef = useRef(false);
   const atticRitualStepRef = useRef(0);
   const atticRitualLastAtRef = useRef(0);
   const atticSecretDropTimerRef = useRef<number | null>(null);
@@ -704,8 +706,6 @@ export function App() {
 
       if (atticRitualStepRef.current >= ATTIC_RITUAL_SEQUENCE.length) {
         atticRitualStepRef.current = 0;
-        // Release 1F camera gesture cleanly if open so the secret letter can use camera without conflict
-        setCabinGestureEnabled(false);
         if (atticSecretDropTimerRef.current !== null) {
           window.clearTimeout(atticSecretDropTimerRef.current);
         }
@@ -713,8 +713,7 @@ export function App() {
           atticSecretDropTimerRef.current = null;
           setCabinInteraction(null);
           setAtticSecretLetterOpen(false);
-          // Drop the wax-sealed envelope from the cabin ceiling onto the floor rug;
-          // it unfolds into the editorial magazine letter only after the user clicks it!
+          // Keep 1F hand-gesture tracking ACTIVE so the user can point & pinch the fallen envelope on the rug!
           setAtticFloorEnvelope('dropping');
         }, 360);
       }
@@ -939,6 +938,13 @@ export function App() {
     setIsPlaying(true);
   }, []);
 
+  const handleCycleSoundtrack = useCallback((): string => {
+    const curIdx = BUILTIN_SOUNDTRACKS.findIndex((t) => t.id === activeTrackId);
+    const nextTrack = BUILTIN_SOUNDTRACKS[(curIdx + 1) % BUILTIN_SOUNDTRACKS.length];
+    handleSelectTrack(nextTrack.id);
+    return nextTrack.titleZh;
+  }, [activeTrackId, handleSelectTrack]);
+
   const handleAudioUpload = useCallback((e: ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
@@ -1154,6 +1160,11 @@ export function App() {
               setAtticFloorEnvelope((cur) => (cur === 'dropping' ? 'resting' : cur))
             }
             onPickUp={() => {
+              // Yield 1F webcam stream ONLY when opening the passcode letter modal so its 5-1-4 camera starts cleanly
+              cabinGestureBeforeLetterRef.current = cabinGestureEnabled;
+              if (cabinGestureEnabled) {
+                setCabinGestureEnabled(false);
+              }
               setAtticFloorEnvelope('resting');
               setAtticSecretLetterOpen(true);
             }}
@@ -1162,8 +1173,17 @@ export function App() {
 
       {isVintageCabin && !isHiddenAttic && atticSecretLetterOpen && (
         <AtticSecretLetterModal
-          onClose={() => setAtticSecretLetterOpen(false)}
-          onUnlockSuccess={handleSecretAtticUnlock}
+          onClose={() => {
+            setAtticSecretLetterOpen(false);
+            if (cabinGestureBeforeLetterRef.current) {
+              cabinGestureBeforeLetterRef.current = false;
+              setCabinGestureEnabled(true);
+            }
+          }}
+          onUnlockSuccess={() => {
+            cabinGestureBeforeLetterRef.current = false;
+            handleSecretAtticUnlock();
+          }}
         />
       )}
 
@@ -1250,6 +1270,7 @@ export function App() {
                 soundEnabled={interactiveSoundEnabled}
                 onTriggerCoreTarget={handleTriggerAtticTarget}
                 onTriggerHiddenLetter={() => setAtticInteraction({ kind: 'hidden-letter' })}
+                onCycleSoundtrack={handleCycleSoundtrack}
                 onLoadProgress={setAtticLoadState}
                 onFallbackTo25D={() => setAtticEngine('2.5d')}
                 isLite={isLite}
@@ -1264,6 +1285,7 @@ export function App() {
                 soundEnabled={interactiveSoundEnabled}
                 onTriggerCoreTarget={handleTriggerAtticTarget}
                 onTriggerHiddenLetter={() => setAtticInteraction({ kind: 'hidden-letter' })}
+                onCycleSoundtrack={handleCycleSoundtrack}
                 onLoadProgress={setAtticLoadState}
                 isLite={isLite}
               />

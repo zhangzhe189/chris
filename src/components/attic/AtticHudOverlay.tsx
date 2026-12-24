@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { ArrowDownLeft, Compass, Hand, Image as ImageIcon, Mail, Volume2 } from 'lucide-react';
+import { ArrowDownLeft, Compass, Hand, Mail, Volume2 } from 'lucide-react';
 import type { AtticCoreTargetId, AtticInteractionState, AtticViewPreset } from './atticInteractiveData';
 
 interface AtticHudOverlayProps {
@@ -273,23 +273,6 @@ export function AtticHudOverlay({
                 <span className="hidden md:inline text-[11px] tracking-[0.14em] text-[#F4EBDC]/72">
                   轻览阁楼
                 </span>
-              </span>
-            </button>
-
-            <span className="w-px h-6 bg-[#E8DCC4]/15 shrink-0" aria-hidden="true" />
-
-            <button
-              type="button"
-              data-attic-dock-memories="true"
-              onClick={() => onTriggerTarget('photo-frame-main')}
-              className="editorial-link group flex flex-col items-center justify-center min-h-[44px] px-3 sm:px-5 py-1 transition-colors cursor-pointer"
-            >
-              <span className="font-cinzel text-[7.5px] sm:text-[8.5px] tracking-[0.16em] uppercase text-[#F4EBDC]/58">
-                02 / Memories
-              </span>
-              <span className="mt-1 inline-flex items-center gap-1.5 text-[11.5px] sm:text-[13px] tracking-[0.1em] text-[#F4EBDC]/90 group-hover:text-white">
-                <ImageIcon size={12} strokeWidth={1.45} style={{ color: '#D8B77B' }} />
-                <span>照片回忆</span>
               </span>
             </button>
           </div>
